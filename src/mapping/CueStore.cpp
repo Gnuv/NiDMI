@@ -117,7 +117,7 @@ String _valeurDe(const String& params, const char* cle) {
  * (a player's, a list's, a kit's volume) and an effect's "lp_cutoff@<block>"… */
 namespace {
   constexpr uint8_t kMaxCourbes = 12;
-  constexpr uint8_t kMaxPoints  = 32;
+  constexpr uint8_t kMaxPoints  = 128;   // one every 0.25 s, the app sends 32 to 128 (§274)
   struct Courbe {
     char     param[12] = {0};
     uint32_t bloc = 0;                   // after "@": the block it drives, 0 = Plaits' own names
@@ -127,19 +127,44 @@ namespace {
   Courbe* _courbes = nullptr;            // kMaxCourbes, allocated at the first cue that has any
   uint8_t _nCourbes = 0;
   uint32_t _dernierAppliqueMs = 0;
+  /* THE LEAVING CUE'S (§274): its curves go on through its Release, in its slot only, on its own
+   * clock — they froze at the GO. The two tables swap at each cue: no copy, no allocation. */
+  Courbe* _sortantes = nullptr;
+  uint8_t _nSortantes = 0;
+  int8_t   _slotSortantes = -1;
+  uint32_t _debutSortantesMs = 0;
+  float    _dureeSortantes = 0.0f;
+  uint32_t _debutAvantMs = 0;            // the clock of the cue that played, kept by aller()
+  float    _dureeAvant = 0.0f;
+  uint32_t _dernierSortantesMs = 0;
+  /* The curves' duration: the cue's, or for one that waits for a GO with a duration (« halt »),
+   * its `autodur=` — the browser plays them over it, then holds their end (§274). */
+  float    _dureeCourbes = 0.0f;
 
-  void _oublierCourbes() { _nCourbes = 0; }
+  void _oublierCourbes() { _nCourbes = 0; _nSortantes = 0; }
+
+  /* The cue that played is about to leave: its curves become the leaving ones, from its slot. */
+  void _retirerCourbes() {
+    Courbe* t = _sortantes; _sortantes = _courbes; _courbes = t;
+    _nSortantes = _nCourbes; _nCourbes = 0;
+    _slotSortantes = AudioEngine::slotCourant();
+    _debutSortantesMs = _debutAvantMs;
+    _dureeSortantes = _dureeAvant;
+    if (_slotSortantes < 0 || _dureeSortantes <= 0.0f) _nSortantes = 0;
+  }
 
   /* "harmonics:0.1,0.2;volume:1.0,0.9" — analyse a l'ACTIVATION de la cue,
    * jamais dans la boucle : un changement de cue est rare, la boucle ne l'est
    * pas. */
   void _analyserCourbes(const String& spec) {
-    _oublierCourbes();
+    _nCourbes = 0;
     if (!spec.length()) return;
     if (!_courbes) {
       _courbes = (Courbe*)heap_caps_calloc(kMaxCourbes, sizeof(Courbe), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
       if (!_courbes) { Serial.println("[cues] automation : pas de PSRAM pour les courbes"); return; }
     }
+    if (!_sortantes)   // the second table, for the cue that leaves next (§274)
+      _sortantes = (Courbe*)heap_caps_calloc(kMaxCourbes, sizeof(Courbe), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     int debut = 0;
     while (debut < (int)spec.length() && _nCourbes < kMaxCourbes) {
       int fin = spec.indexOf(';', debut);
@@ -182,21 +207,25 @@ namespace {
     return co.v[i] + (co.v[i + 1] - co.v[i]) * f;
   }
 
-  void _appliquerAutomation(float t) {
-    if (!_nCourbes) return;
-    AudioEngine::Params p = AudioEngine::params();
+  /* A set of curves at its progress t, in ITS slot (§274): the cue that plays, or the one leaving
+   * in its Release. A block's gain and an effect's parameter reach that slot's only — a block that
+   * goes on has passed into the arriving slot (switchSlots), the leaving curve no longer drives it.
+   * `instant`: at the cue's start, the voices take the curve's value at once, without the 10 ms
+   * glide — a curve from 0 began with a burst at the cue's own gain. The output volume
+   * (Plaits' old « volume ») is the cue that plays', never the leaving one's. */
+  void _appliquerAutomation(const Courbe* courbes, uint8_t nCourbes, int8_t slot, float t, bool instant) {
+    if (!nCourbes || slot < 0) return;
+    const int8_t sv = AudioEngine::synthDuSlot((uint8_t)slot), sv2 = AudioEngine::synth2DuSlot((uint8_t)slot);
+    AudioEngine::Params p = (sv >= 0) ? SynthVoice::params((uint8_t)sv) : AudioEngine::params();
     bool toucheParams = false;
-    for (uint8_t k = 0; k < _nCourbes; k++) {
-      const float v = _valeurA(_courbes[k], t);
-      const char* n = _courbes[k].param;
-      if (const uint32_t bl = _courbes[k].bloc) {
-        /* A block's (§271): its gain by the fader's living path, an effect's parameter in the
-         * cue that plays — that block's effect only. */
-        if (!strcmp(n, "gain")) AudioEngine::fixerGainBloc(bl, v);
-        else if (Effects::isParam(n)) {
-          const int8_t sc = AudioEngine::slotCourant();
-          if (sc >= 0) Effects::setParam(n, v, (uint8_t)(1u << sc), 0, bl);
-        }
+    for (uint8_t k = 0; k < nCourbes; k++) {
+      const float v = _valeurA(courbes[k], t);
+      const char* n = courbes[k].param;
+      if (const uint32_t bl = courbes[k].bloc) {
+        /* A block's (§271): its gain by the fader's living path, an effect's parameter — that
+         * block's, in that slot. */
+        if (!strcmp(n, "gain")) AudioEngine::fixerGainBloc(bl, v, slot, instant);
+        else if (Effects::isParam(n)) Effects::setParam(n, v, (uint8_t)(1u << slot), 0, bl);
         continue;
       }
       if      (!strcmp(n, "harmonics"))  { p.harmonics = v; toucheParams = true; }
@@ -205,14 +234,16 @@ namespace {
       else if (!strcmp(n, "decay"))      { p.decay     = v; toucheParams = true; }
       else if (!strcmp(n, "lpg_colour")) { p.lpgColour = v; toucheParams = true; }
       else if (!strcmp(n, "drone"))      { p.drone     = v; toucheParams = true; }
-      else if (!strcmp(n, "volume"))     { AudioEngine::setVolume(v); }
+      else if (!strcmp(n, "volume"))     { if (slot == AudioEngine::slotCourant()) AudioEngine::setVolume(v); }
       else if (!strcmp(n, "synthgain")) {                                                       // §210
-        const int8_t sc = AudioEngine::slotCourant();
-        const int8_t sv = (sc >= 0) ? AudioEngine::synthDuSlot((uint8_t)sc) : -1;
-        if (sv >= 0) SynthVoice::setBlockGain(SynthVoice::bloc((uint8_t)sv), v);
+        for (const int8_t s : {sv, sv2})
+          if (s >= 0) SynthVoice::setVoiceGain((uint8_t)s, v);
       }
     }
-    if (toucheParams) AudioEngine::setParams(p);
+    if (!toucheParams) return;
+    if (slot == AudioEngine::slotCourant()) { AudioEngine::setParams(p); return; }
+    for (const int8_t s : {sv, sv2})
+      if (s >= 0) SynthVoice::setParams((uint8_t)s, p);
   }
 }
 
@@ -383,8 +414,10 @@ void _appliquer(const Cue& c) {
   /* Les courbes d'abord : analysees ICI, a l'activation, jamais dans la boucle.
    * Une cue sans automation en vide la table — sinon la courbe de la cue
    * precedente continuerait de tirer les parametres, exactement le comportement
-   * fantome corrige ailleurs (§89.1). */
+   * fantome corrige ailleurs (§89.1). The ones of the cue that played go on in its slot (§274). */
+  _retirerCourbes();
   _analyserCourbes(c.env);
+  _dureeCourbes = (c.duree > 0.0f) ? c.duree : _valeurDe(c.params, "autodur").toFloat();
   /* 0. THE SLOT (§212) — before the scripts: the links that played become the leaving branch.
    * The Release that applies is the LEAVING cue's, kept when it arrived, capped by this cue's
    * duration as in the browser (D17): releases never pile up across cues. */
@@ -745,6 +778,11 @@ void _appliquer(const Cue& c) {
       if (volumeCue >= 0.f) AudioEngine::setVolume(volumeCue);
     }
   }
+  /* THE CURVES AT t = 0 (§274), once the cue's voices, kits and effects are there: they began at
+   * the cue's own values until the loop's first tick, 20 ms later. */
+  if (_dureeCourbes > 0.0f) _appliquerAutomation(_courbes, _nCourbes, AudioEngine::slotCourant(), 0.0f, true);
+  /* The leaving slot is the one that played, now in its Release; cut, it has no curves to follow. */
+  if (_nSortantes && AudioEngine::etatSlot((uint8_t)_slotSortantes) != AudioEngine::SLOT_SORTANT) _nSortantes = 0;
   Serial.printf("[cues] %d « %s » duree=%.1fs script=%s engine=%d\n",
                 _index, c.nom.c_str(), c.duree,
                 c.script.length() ? c.script.c_str() : "(aucun)", c.engine);
@@ -1016,6 +1054,9 @@ bool aller(int index) {
   Cue c;
   if (!lire(index, c)) return false;
   _index = index;
+  /* The clock of the cue that played, for its curves in its Release (§274); paused, it stood still. */
+  _debutAvantMs = _enPause ? millis() - _ecouleMs : _debutMs;
+  _dureeAvant = _lecture ? _dureeCourbes : 0.0f;
   _dureeCourante = c.duree;
   _debutMs = millis();
   _enPause = false;          // changer de cue annule une pause en cours
@@ -1174,19 +1215,30 @@ static void _servirReleases() {
 void boucle() {
   VerrouSeq verrou;
   _servirReleases();
-  if (!_lecture || _dureeCourante <= 0.0f) return;   // 0 = infinie, on attend un GO
-
+  if (!_lecture) return;
+  const uint32_t maintenant = millis();
   /* L'AUTOMATION, bridee a 50 Hz. `boucle()` tourne a chaque tour de
    * nidmi_loop — soit des milliers de fois par seconde. Appliquer a ce
    * rythme-la reecrirait le patch de Plaits pour rien : 20 ms suffisent
    * largement a l'oreille, et c'est deja plus fin que le tick du sequenceur du
-   * navigateur. */
-  const uint32_t maintenant = millis();
-  if (_nCourbes && (maintenant - _dernierAppliqueMs) >= 20) {
-    _dernierAppliqueMs = maintenant;
-    const float t = (float)(maintenant - _debutMs) / (_dureeCourante * 1000.0f);
-    _appliquerAutomation(t < 0.f ? 0.f : (t > 1.f ? 1.f : t));
+   * navigateur.
+   * THE LEAVING CUE'S CURVES (§274), on its clock, while its slot is in its Release — whatever the
+   * cue that plays (an untimed one too). */
+  if (_nSortantes && (maintenant - _dernierSortantesMs) >= 20) {
+    _dernierSortantesMs = maintenant;
+    if (AudioEngine::etatSlot((uint8_t)_slotSortantes) != AudioEngine::SLOT_SORTANT) _nSortantes = 0;
+    else {
+      const float t = (float)(maintenant - _debutSortantesMs) / (_dureeSortantes * 1000.0f);
+      _appliquerAutomation(_sortantes, _nSortantes, _slotSortantes, t > 1.f ? 1.f : t, false);
+    }
   }
+  if (_nCourbes && _dureeCourbes > 0.0f && (maintenant - _dernierAppliqueMs) >= 20) {
+    _dernierAppliqueMs = maintenant;
+    const float t = (float)(maintenant - _debutMs) / (_dureeCourbes * 1000.0f);
+    _appliquerAutomation(_courbes, _nCourbes, AudioEngine::slotCourant(), t < 0.f ? 0.f : (t > 1.f ? 1.f : t), false);
+  }
+  if (_dureeCourante <= 0.0f) return;   // 0 = infinie, on attend un GO
+
 
   const uint32_t duree = (uint32_t)(_dureeCourante * 1000.0f);
   if ((maintenant - _debutMs) >= duree) {

@@ -277,6 +277,10 @@ uint8_t setBlockGain(uint32_t bloc, float gain) {
   return n;
 }
 
+void setVoiceGain(uint8_t v, float gain) {
+  if (Voice* s = voiceOf(v)) s->gainTarget = fader(gain, 0.0f);
+}
+
 bool active(uint8_t v) { const Voice* s = voiceOf(v); return s && s->enabled && !s->overloaded && s->voice; }
 uint32_t bloc(uint8_t v) { const Voice* s = voiceOf(v); return s ? s->blockId : 0; }
 

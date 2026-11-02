@@ -349,7 +349,10 @@ bool declencherEchantillon(const char* nom, bool boucle = false,
 /* LE VOLUME D'UN BLOC PENDANT QU'IL JOUE (MESURES §165) : toutes ses voix y
  * glissent en ~10 ms, et le clavier le prend si le bloc est le sien. Rend le
  * nombre de voix touchees — 0 : le bloc ne joue pas, ce n'est pas une erreur. */
-uint8_t fixerGainBloc(uint32_t bloc, float gain);
+/* `slot` (§274): only what plays in that cue slot — an automation curve drives its cue's block,
+ * not the same block still sounding in the other slot; -1, everywhere. `instant`: the voices take
+ * it at once, without the glide (a curve at the cue's start). */
+uint8_t fixerGainBloc(uint32_t bloc, float gain, int8_t slot = -1, bool instant = false);
 /* Le bloc que le clavier joue en mode MIDI, et son volume. */
 void fixerClavier(uint32_t bloc, float gain);
 /* LES VU-METRES DES PISTES DE L'APP (MESURES §169) : un onglet ecoute-t-il ?

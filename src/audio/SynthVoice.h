@@ -54,6 +54,7 @@ void setParams(uint8_t v, const AudioEngine::Params& p);
 void setEngine(uint8_t v, int engine);
 AudioEngine::Params params(uint8_t v);
 uint8_t setBlockGain(uint32_t bloc, float gain);   // the voices of that block
+void setVoiceGain(uint8_t v, float gain);          // that voice only (an automation in its slot, §274)
 bool active(uint8_t v);              // a cue names it, and the guard has not stopped it
 uint32_t bloc(uint8_t v);
 String status(uint8_t v);            // JSON

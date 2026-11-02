@@ -91,7 +91,8 @@ void toutEteindre(uint8_t moteur);    // its cue slot is emptied: its voices sto
 void     fixerBloc(uint8_t moteur, uint32_t bloc, float gain);
 uint8_t  fixerGainBloc(uint32_t bloc, float gain);   // the engines of that block
 float    gainLisse(uint8_t moteur);   // audio task only: the gain to apply to THIS block of audio
-uint32_t blocId(uint8_t moteur);      // status: the block that asked for the kit
+uint32_t blocId(uint8_t moteur);
+void     fixerGainMoteur(uint8_t moteur, float gain);   // that engine only (an automation in its slot, §274)      // status: the block that asked for the kit
 float    gainCible(uint8_t moteur);   // status: its target gain
 /* THE KIT'S POLYPHONY (MESURES §220), cue key `sfzpoly`: at most `n` voices (1..SFZ16_MAX_VOICES; 0 =
  * all), the oldest fading in 5 ms beyond — read by the kernel at each note. Any task writes it. */

@@ -708,6 +708,8 @@ uint8_t fixerGainBloc(uint32_t bloc, float gain) {
   return n ? 1 : 0;
 }
 
+void fixerGainMoteur(uint8_t m, float gain) { if (m < MOTEURS) _gain[m] = _borne(gain); }
+
 uint32_t blocId(uint8_t m)    { return m < MOTEURS ? _blocId[m] : 0; }
 float    gainCible(uint8_t m) { return m < MOTEURS ? _gain[m] : 0.0f; }
 

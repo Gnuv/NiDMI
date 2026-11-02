@@ -2550,25 +2550,44 @@ bool declencherEchantillon(const char* nom, bool boucle, float gain, float demiT
  * glisse dans rendreSample() — et le gain que le clavier donnera aux notes
  * suivantes, si le bloc est le sien. Un seul flottant par voix : l'ecriture est
  * atomique, la tache audio lit l'ancienne valeur ou la nouvelle. */
-uint8_t fixerGainBloc(uint32_t bloc, float gain) {
+uint8_t fixerGainBloc(uint32_t bloc, float gain, int8_t slot, bool instant) {
+  const bool tous = slot < 0 || slot >= (int8_t)CUE_SLOTS;
   /* The SFZ kit is one block's too: its fader is the same living path (§208). The count of voices
    * stays the sampler's own — the kit answers through SfzStore. */
-  SfzStore::fixerGainBloc(bloc, gain);
-  SynthVoice::setBlockGain(bloc, gain);    // the synth voice is one block's too (§210)
+  if (tous) {
+    SfzStore::fixerGainBloc(bloc, gain);
+    SynthVoice::setBlockGain(bloc, gain);    // the synth voice is one block's too (§210)
+  } else if (bloc) {
+    /* One slot's (§274): its kits and its synth voices, by what they are. */
+    for (uint8_t i = 0; i < KITS_PER_SLOT; i++) {
+      const int8_t k = slots[slot].kit[i];
+      if (k >= 0 && SfzStore::blocId((uint8_t)k) == bloc) SfzStore::fixerGainMoteur((uint8_t)k, gain);
+    }
+    for (const int8_t sv : {slots[slot].synth, slots[slot].synth2})
+      if (sv >= 0 && SynthVoice::bloc((uint8_t)sv) == bloc) SynthVoice::setVoiceGain((uint8_t)sv, gain);
+  }
   if (!bloc) return 0;                     // 0 = voix sans bloc : on n'y touche pas
   const float g = _borneGain(gain);
   /* Une play list de ce bloc (§196) : ses clips A VENIR aussi. Un flottant
    * aligne, ecrit d'un coup : la tache audio lit l'ancien ou le nouveau. */
   if (banques) {
     Banque& b = banques[banqueActive];
-    for (uint8_t li = 0; li < b.n; li++) if (b.listes[li].bloc == bloc) b.listes[li].gain = g;
+    for (uint8_t li = 0; li < b.n; li++)
+      if (b.listes[li].bloc == bloc && (tous || b.listes[li].slot == (uint8_t)slot)) b.listes[li].gain = g;
   }
   uint8_t n = 0;
   for (uint8_t v = 0; v < VOIX_MAX; v++) {
     VoixEch& vo = voixEch[v];
-    if (vo.actif && vo.bloc == bloc) { vo.cible = vo.velo * g; n++; }
+    if (vo.actif && vo.bloc == bloc && (tous || vo.slot == (uint8_t)slot)) {
+      vo.cible = vo.velo * g;
+      /* At once (§274): one float, read by the audio task at its next sample — the old glide or
+       * the new value, never a torn one. Not while it fades out in 5 ms. */
+      if (instant && vo.fondu <= 0.0f) vo.gain = vo.cible;
+      n++;
+    }
   }
-  for (CueSlot& c : slots) if (c.clavier.bloc == bloc) c.clavier.gain = g;   // each cue's keyboard (§212)
+  for (uint8_t s = 0; s < CUE_SLOTS; s++)   // each cue's keyboard (§212)
+    if (slots[s].clavier.bloc == bloc && (tous || s == (uint8_t)slot)) slots[s].clavier.gain = g;
   return n;
 }
 
