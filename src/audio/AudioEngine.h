@@ -158,6 +158,9 @@ int8_t  slotCourant();                // -1: no cue has played yet (or STOP free
 int8_t  slotSortant();                // -1: none in a Release
 void arriverSlot(uint8_t slot, float delayS, float attackS, float sustain);
 void quitterSlot(uint8_t slot, float releaseS);
+/* The cue that played leaves WITHOUT a case Release (§272): its output holds for `holdS` — the
+ * longest of its blocks' Releases, which shape their own fall — then it is drained. */
+void holdSlot(uint8_t slot, float holdS);
 void couperSlot(uint8_t slot);
 void libererSlot(uint8_t slot);
 /* WHAT GOES ON FROM THE LEAVING CUE (§212, MESURES §238): its instruments of a block the arriving
@@ -169,13 +172,37 @@ struct HandOver {
   bool     synth = false;                    // the leaving slot's synth voice, or its two
   uint32_t lists[LISTES_MAX] = {};           // the blocks of the play lists that go on, 0: none
 };
+/* THE ENVELOPE OF A BLOCK (MESURES §272) — the app's DASDR of a block, cue key
+ * `benv=<bloc>:<delay ms>:<attack ms>:<sustain>:<release ms>,…`, one per block whose envelope is
+ * not neutral. It follows the TRANSITION, as in the browser (`loadCase`): a block that ENTERS
+ * waits its Delay and rises in its Attack to its Sustain; one that GOES ON (the same block in the
+ * cue that played) is untouched; one that LEAVES falls in its Release, from where it is. An
+ * instrument's envelope is its volume (sample voices, play lists, keyboard, kits, synth voice); an
+ * effect's is its wet/dry mix at constant power (wet e, dry √(1 − e²)) — a Delay is the dry signal.
+ * It multiplies the faders and the case's envelope (on the slot's output): three stages. */
+constexpr uint8_t BLOCK_ENVS = 16;           // per slot; beyond, a block has no envelope (said)
+struct BlockEnvSpec { uint32_t bloc = 0; float delayS = 0, attackS = 0, sustain = 1, releaseS = 0; };
+/* Parses a cue's `benv=` into `out` (at most `max`): how many — the rest is said in `dropped`. */
+uint8_t parseBlockEnvs(const String& benv, BlockEnvSpec* out, uint8_t max, uint8_t& dropped);
+/* Block `bloc`'s envelope over the block being rendered in `slot`: its level at the first sample
+ * and its step per sample (1, 0 for a block without one). Audio task only. */
+void blockRamp(uint8_t slot, uint32_t bloc, float& start, float& step);
+/* An edit while the cue plays (the cue list arrives again, §239): the Sustain and the Release of
+ * the blocks the CURRENT slot already holds, glided in 20 ms. A block it does not hold waits for
+ * its next arrival. */
+void retargetBlockEnvs(const BlockEnvSpec* specs, uint8_t n);
 /* THE SWITCH (§212, §238): `to` arrives (arriverSlot), takes from `from` what `h` says goes on,
- * and `from` leaves in `releaseS` (quitterSlot) or, at 0, is cut (couperSlot); `from` -1: no cue
- * plays. In one section the audio task cannot cut into — no block hears what goes on in neither
- * slot, in both, or in the one being cut. Its groups and effects are the arriving cue's, posted
- * before. */
+ * and `from` leaves; `from` -1: no cue plays. In one section the audio task cannot cut into — no
+ * block hears what goes on in neither slot, in both, or in the one being cut. Its groups and
+ * effects are the arriving cue's, posted before. `envs`: the arriving cue's block envelopes.
+ * HOW `from` LEAVES (§272, the browser's rule): a case Release (`releaseS` > 0) is a master fade —
+ * its blocks without a Release of their own fall with it (quitterSlot), those with one fall in
+ * theirs, whichever reaches 0 first. Without one, the blocks govern: each falls in its own Release
+ * (`capS` > 0 caps them: the arriving cue's duration, D17), the others are cut in 10 ms, and the
+ * slot holds for the longest; none: the slot is cut (couperSlot). */
 void switchSlots(int8_t from, uint8_t to, const HandOver& h, float releaseS,
-                 float delayS, float attackS, float sustain);
+                 float delayS, float attackS, float sustain,
+                 const BlockEnvSpec* envs = nullptr, uint8_t nEnvs = 0, float capS = 0.0f);
 /* The slot's SFZ engines (its kit `i` < KITS_PER_SLOT) and synth voice (-1: none) — the cue
  * picks them (a kit or a voice that goes on from the leaving cue is handed over: switchSlots). */
 int8_t kitDuSlot(uint8_t slot, uint8_t i = 0);

@@ -375,6 +375,7 @@ struct CueSlot {
   /* What the cue posts (loopTask), applied at the next block. */
   volatile uint8_t  req = REQ_NONE;
   volatile float    reqDelayS = 0.0f, reqAttackS = 0.0f, reqSustain = 1.0f, reqReleaseS = 0.0f;
+  volatile bool     reqHold = false;        // REQ_LEAVE without a case Release: held, then drained (§272)
   volatile uint32_t gen = 0;                // bumps when a cue arrives in it (STOP spares a newer one)
   /* Its instruments, written by the cue while the slot is free or just arrived. */
   Clavier           clavier;                // the play-sf keyboard (nom "": none)
@@ -461,6 +462,64 @@ static inline void envLeave(EnvCue& e, float releaseS) {
   if (e.step == 0.0f) e.now = 0.0f;
 }
 
+/* Held at its level for `holdS`, then 0 — the slot empties (§272: its blocks shape their fall). */
+static inline void envHold(EnvCue& e, float holdS) {
+  e.target = 0.0f; e.step = 0.0f; e.stop = true;
+  e.wait = (holdS > 0.0f) ? (uint32_t)(holdS * float(srReel)) : 0;
+}
+
+/* THE BLOCKS' ENVELOPES (MESURES §272), one table per slot, in PSRAM (taken once, at the first
+ * switch: every byte of .bss is paid on the largest internal block). The loop writes a table only
+ * inside the switch's section (or retargetBlockEnvs, under it too); the audio task advances it at
+ * the start of each block (_beginBlockEnvs) and reads the ramps. `others`: the blocks without an
+ * entry — neutral, but cut with the rest when a slot leaves without a case Release. */
+struct BlockEnv {
+  uint32_t bloc;
+  EnvCue   env;
+  float    releaseS;
+  bool     goesOn;                           // the arriving cue plays it too: it does not leave
+  float    start, step;                      // this block's ramp (audio task)
+};
+struct BlockEnvTable {
+  BlockEnv e[BLOCK_ENVS];
+  uint8_t  n;
+  EnvCue   others;
+  float    othersStart, othersStep;
+};
+static BlockEnvTable* volatile blockEnvs = nullptr;   // [CUE_SLOTS]
+
+static void _resetBlockEnvs(BlockEnvTable& t) {
+  t.n = 0;
+  t.others = EnvCue{};
+  t.othersStart = 1.0f; t.othersStep = 0.0f;
+}
+static bool _ensureBlockEnvs() {
+  if (blockEnvs) return true;
+  auto* t = (BlockEnvTable*)heap_caps_calloc(CUE_SLOTS, sizeof(BlockEnvTable), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  if (!t) return false;
+  for (uint8_t s = 0; s < CUE_SLOTS; s++) _resetBlockEnvs(t[s]);
+  __sync_synchronize();
+  blockEnvs = t;
+  return true;
+}
+/* The ramps of this block (audio task): each envelope's level at its first sample, then advanced
+ * by a block — linear in between; a Delay that ends inside a block starts over that block. */
+static void _beginBlockEnvs(uint8_t s) {
+  BlockEnvTable* tb = blockEnvs;
+  if (!tb) return;
+  BlockEnvTable& t = tb[s];
+  constexpr float INV = 1.0f / float(FRAMES);
+  for (uint8_t i = 0; i < t.n; i++) {
+    BlockEnv& e = t.e[i];
+    e.start = e.env.now;
+    envAdvance(e.env, FRAMES);
+    e.step = (e.env.now - e.start) * INV;
+  }
+  t.othersStart = t.others.now;
+  envAdvance(t.others, FRAMES);
+  t.othersStep = (t.others.now - t.othersStart) * INV;
+}
+
 /* The slot the keyboard setters, the inspector and the boot speak to: the cue that plays, or
  * slot 0 before any (§212). */
 static inline uint8_t _slotIci() {
@@ -479,6 +538,7 @@ static void _drainSlot(uint8_t s) {
   Effects::clear(s);
   slots[s].env = EnvCue{};
   slots[s].cut = 1.0f;
+  if (blockEnvs) _resetBlockEnvs(blockEnvs[s]);
   __sync_synchronize();
   slots[s].state = SLOT_DRAINED;
 }
@@ -497,7 +557,8 @@ static void _appliquerDemandes() {
       c.cut = 1.0f;
       c.state = SLOT_CURRENT;
     } else if (r == REQ_LEAVE) {
-      envLeave(c.env, c.reqReleaseS);
+      if (c.reqHold) envHold(c.env, c.reqReleaseS);
+      else           envLeave(c.env, c.reqReleaseS);
       c.state = SLOT_LEAVING;
     } else if (r == REQ_CUT) {
       c.state = SLOT_CUTTING;
@@ -919,8 +980,9 @@ void _notePeak(PeakBlock& p, uint32_t bloc, const float* l, const float* r, floa
 
 /* ONE VOICE OF A SLOT, its whole block, added into `l`/`r` — the sum it belongs to (§230: a
  * voice renders once, into its group's sum or straight into the slot's mix). What it read past
- * its data marks `underruns`. */
-static void _mixVoice(uint8_t v, float* l, float* r, uint8_t& underruns, bool mesurer) {
+ * its data marks `underruns`. `env`, `envStep`: its block's envelope over this block (§272). */
+static void _mixVoice(uint8_t v, float* l, float* r, uint8_t& underruns, bool mesurer,
+                      float env = 1.0f, float envStep = 0.0f) {
   constexpr float IN = 1.0f / 32768.0f;
   constexpr float FRACTION = 1.0f / 4294967296.0f;
   VoixEch& vo = voixEch[v];
@@ -986,7 +1048,8 @@ static void _mixVoice(uint8_t v, float* l, float* r, uint8_t& underruns, bool me
     } else {
       eg = ed = (int32_t)(pcm[k] + f * (pcm[k+1] - pcm[k]));
     }
-    const float   gv = vo.gain;
+    const float   gv = vo.gain * env;
+    env += envStep;
     const int32_t sg = (int32_t)(eg * gv), sd = (int32_t)(ed * gv);
     l[i] += sg * IN; r[i] += sd * IN;
     if (mesurer) {
@@ -1013,7 +1076,8 @@ void rendreSlot(uint8_t s, uint8_t& underruns) {
   for (uint8_t v = 0; v < VOIX_MAX; v++) voix = voix || (voixEch[v].actif && voixEch[v].slot == s);
   /* A free slot has nothing armed: only what the inspector plays in it. */
   if (c.state == SLOT_FREE && !voix) return;
-  Effects::beginBlock(s);                     // the chain a writer posted, adopted whole
+  Effects::beginBlock(s);
+  _beginBlockEnvs(s);                         // its blocks' envelopes, this block's ramps (§272)                     // the chain a writer posted, adopted whole
   /* WHICH SUM EACH INSTRUMENT GOES INTO (§230): its group's, when that group has FX of its own;
    * else straight into the slot's mix. Asked once per block. */
   constexpr uint8_t DIRECT = 0xFF;
@@ -1043,10 +1107,11 @@ void rendreSlot(uint8_t s, uint8_t& underruns) {
   if (sv >= 0)  synthSonne |= SynthVoice::take((uint8_t)sv, synthMono, FRAMES);
   if (sv2 >= 0) synthSonne |= SynthVoice::take((uint8_t)sv2, synthMono, FRAMES);
   uint8_t synthLane = DIRECT;
+  uint32_t synthBloc = 0;
   if (synthSonne) {
-    const uint32_t sb = SynthVoice::bloc((uint8_t)(sv >= 0 ? sv : sv2));
-    synthLane = laneOf(sb);
-    if (mesurer) _notePeak(synthPeak[s], sb, synthMono, synthMono, 1.0f);   // its meter (§220)
+    synthBloc = SynthVoice::bloc((uint8_t)(sv >= 0 ? sv : sv2));
+    synthLane = laneOf(synthBloc);
+    if (mesurer) _notePeak(synthPeak[s], synthBloc, synthMono, synthMono, 1.0f);   // its meter (§220)
   }
   /* One sum: the voices of that lane, and the kits and the synth voice when they are in it. */
   auto sum = [&](uint8_t want, float* l, float* r) {
@@ -1055,8 +1120,10 @@ void rendreSlot(uint8_t s, uint8_t& underruns) {
     for (uint8_t v = 0; v < VOIX_MAX; v++) {
       if (!(lane[v] == want && voixEch[v].actif && voixEch[v].slot == s)) continue;
       const uint32_t bloc = voixEch[v].bloc;
+      float e0, de;
+      blockRamp(s, bloc, e0, de);
       const uint32_t t = ESP.getCycleCount();
-      _mixVoice(v, l, r, underruns, mesurer);
+      _mixVoice(v, l, r, underruns, mesurer, e0, de);
       const uint32_t dt = ESP.getCycleCount() - t;
       BlockLoads::add(1, bloc, dt);                  // its block's load, live (§235)
       /* What a voice costs (§231), a whole block only: one that ended during it rendered less. */
@@ -1071,10 +1138,16 @@ void rendreSlot(uint8_t s, uint8_t& underruns) {
       if (m < 0 || kitLane[k] != want || !SfzStore::rendreBloc((uint8_t)m, sfzG, sfzD, FRAMES)) continue;
       const float g = kitK[k];
       if (mesurer) _notePeak(kitPeak[m], SfzStore::blocId((uint8_t)m), sfzG, sfzD, g);   // §220
-      for (size_t i = 0; i < FRAMES; i++) { l[i] += sfzG[i] * g; r[i] += sfzD[i] * g; }
+      float e, de;
+      blockRamp(s, SfzStore::blocId((uint8_t)m), e, de);
+      e *= g; de *= g;
+      for (size_t i = 0; i < FRAMES; i++, e += de) { l[i] += sfzG[i] * e; r[i] += sfzD[i] * e; }
     }
-    if (synthSonne && synthLane == want)
-      for (size_t i = 0; i < FRAMES; i++) { l[i] += synthMono[i]; r[i] += synthMono[i]; }
+    if (synthSonne && synthLane == want) {
+      float e, de;
+      blockRamp(s, synthBloc, e, de);
+      for (size_t i = 0; i < FRAMES; i++, e += de) { l[i] += synthMono[i] * e; r[i] += synthMono[i] * e; }
+    }
   };
   sum(DIRECT, mixL, mixR);
   for (uint32_t m = fxGroups; m; m &= m - 1) {
@@ -2084,16 +2157,19 @@ void arriverSlot(uint8_t slot, float delayS, float attackS, float sustain) {
   slotCurrent = (int8_t)slot;
 }
 
-void quitterSlot(uint8_t slot, float releaseS) {
+static void _leaveSlot(uint8_t slot, float releaseS, bool hold) {
   if (slot >= CUE_SLOTS) return;
   CueSlot& c = slots[slot];
   c.reqReleaseS = releaseS > 0.0f ? releaseS : 0.0f;
+  c.reqHold = hold;
   __sync_synchronize();
   c.req = REQ_LEAVE;
   slotLeaving = (int8_t)slot;
   if (slotCurrent == (int8_t)slot) slotCurrent = -1;
   if (!demarre) { c.req = REQ_NONE; _drainSlot(slot); }
 }
+void quitterSlot(uint8_t slot, float releaseS) { _leaveSlot(slot, releaseS, false); }
+void holdSlot(uint8_t slot, float holdS) { _leaveSlot(slot, holdS, true); }
 
 void couperSlot(uint8_t slot) {
   if (slot >= CUE_SLOTS) return;
@@ -2137,21 +2213,151 @@ static void _handOver(uint8_t from, uint8_t to, const HandOver& h) {
   }
 }
 
+/* THE ARRIVING CUE'S BLOCKS (§272): one that the cue that played held goes on as it was (its
+ * entry there is marked: it does not leave); the others enter — their Delay, then their Attack
+ * to their Sustain (at once: nobody renders). In the switch's section. */
+static void _arriveBlockEnvs(uint8_t to, int8_t from, const BlockEnvSpec* specs, uint8_t n) {
+  BlockEnvTable* tb = blockEnvs;
+  if (!tb) return;
+  BlockEnvTable& t = tb[to];
+  BlockEnvTable* f = (from >= 0 && from < (int8_t)CUE_SLOTS) ? &tb[from] : nullptr;
+  if (f) for (uint8_t j = 0; j < f->n; j++) f->e[j].goesOn = false;
+  _resetBlockEnvs(t);
+  for (uint8_t i = 0; i < n && t.n < BLOCK_ENVS; i++) {
+    const BlockEnvSpec& sp = specs[i];
+    if (!sp.bloc) continue;
+    BlockEnv& e = t.e[t.n++];
+    e.bloc = sp.bloc;
+    e.releaseS = sp.releaseS > 0.0f ? sp.releaseS : 0.0f;
+    e.goesOn = false;
+    e.start = 1.0f; e.step = 0.0f;
+    const float sus = (sp.sustain >= 0.0f) ? (sp.sustain > 1.0f ? 1.0f : sp.sustain) : 1.0f;
+    BlockEnv* was = nullptr;
+    if (f) for (uint8_t j = 0; j < f->n && !was; j++) if (f->e[j].bloc == sp.bloc) was = &f->e[j];
+    if (was) {
+      e.env = was->env;                      // it goes on: untouched (in the browser, `continue`)
+      was->goesOn = true;
+    } else if (!demarre) {
+      e.env = EnvCue{}; e.env.now = e.env.target = sus;
+    } else {
+      const bool shaped = sp.delayS > 0.0f || sp.attackS > 0.0f;
+      envFrom(e.env, shaped ? 0.0f : sus, sp.delayS, sp.attackS, sus);
+    }
+  }
+}
+
+/* THE LEAVING CUE'S BLOCKS (§272): each that does not go on falls in its Release (capped by
+ * `capS`), from where it is; one without a Release holds when the case fades them all
+ * (`master`), else it is cut in 10 ms — the blocks without an entry with it. Returns the longest
+ * fall, what the slot must hold for. In the switch's section. */
+static float _leaveBlockEnvs(uint8_t from, bool master, float capS) {
+  BlockEnvTable* tb = blockEnvs;
+  if (!tb) return 0.0f;
+  BlockEnvTable& t = tb[from];
+  float longest = 0.0f;
+  for (uint8_t i = 0; i < t.n; i++) {
+    BlockEnv& e = t.e[i];
+    if (e.goesOn) continue;
+    float rel = e.releaseS;
+    if (capS > 0.0f && rel > capS) rel = capS;
+    if (rel > 0.0f) {
+      envLeave(e.env, rel);
+      if (rel > longest) longest = rel;
+    } else if (!master) {
+      envLeave(e.env, SLOT_CUT_S);
+    }
+  }
+  if (!master) envLeave(t.others, SLOT_CUT_S);
+  return longest;
+}
+
 void switchSlots(int8_t from, uint8_t to, const HandOver& h, float releaseS,
-                 float delayS, float attackS, float sustain) {
+                 float delayS, float attackS, float sustain,
+                 const BlockEnvSpec* envs, uint8_t nEnvs, float capS) {
   if (to >= CUE_SLOTS) return;
   const bool leaves = from >= 0 && from < (int8_t)CUE_SLOTS && from != (int8_t)to;
+  if (nEnvs && !_ensureBlockEnvs())
+    Serial.println("[audio] block envelopes: no PSRAM, the blocks play without theirs");
   /* Nobody renders: nothing to hold off — and a slot that leaves is drained at once (its kit's
    * voices, its effects), which is no work for a section with interrupts off. */
   const bool hold = demarre;
   if (hold) portENTER_CRITICAL(&slotsMux);
   if (leaves) _handOver((uint8_t)from, to, h);
+  _arriveBlockEnvs(to, leaves ? from : -1, envs, nEnvs);
   arriverSlot(to, delayS, attackS, sustain);
   if (leaves) {
-    if (releaseS > 0.0f) quitterSlot((uint8_t)from, releaseS);
-    else                 couperSlot((uint8_t)from);
+    const bool master = releaseS > 0.0f;
+    const float blocksS = _leaveBlockEnvs((uint8_t)from, master, capS);
+    if (master)            quitterSlot((uint8_t)from, releaseS);
+    else if (blocksS > 0)  holdSlot((uint8_t)from, blocksS);
+    else                   couperSlot((uint8_t)from);
   }
   if (hold) portEXIT_CRITICAL(&slotsMux);
+}
+
+uint8_t parseBlockEnvs(const String& benv, BlockEnvSpec* out, uint8_t max, uint8_t& dropped) {
+  uint8_t n = 0;
+  dropped = 0;
+  int start = 0;
+  const int len = benv.length();
+  while (start < len) {
+    int end = benv.indexOf(',', start);
+    if (end < 0) end = len;
+    const String item = benv.substring(start, end);
+    start = end + 1;
+    float f[5] = {0, 0, 0, 1, 0};
+    int a = 0;
+    for (uint8_t k = 0; k < 5; k++) {
+      const int b = item.indexOf(':', a);
+      const String v = item.substring(a, b < 0 ? item.length() : b);
+      if (v.length()) f[k] = v.toFloat();
+      if (b < 0) break;
+      a = b + 1;
+    }
+    const uint32_t bloc = (uint32_t)item.toInt();
+    if (!bloc) continue;
+    if (n >= max) { dropped++; continue; }
+    BlockEnvSpec& sp = out[n++];
+    sp.bloc = bloc;
+    sp.delayS   = f[1] > 0 ? f[1] / 1000.0f : 0.0f;
+    sp.attackS  = f[2] > 0 ? f[2] / 1000.0f : 0.0f;
+    sp.sustain  = !(f[3] >= 0.0f) ? 1.0f : (f[3] > 1.0f ? 1.0f : f[3]);
+    sp.releaseS = f[4] > 0 ? f[4] / 1000.0f : 0.0f;
+  }
+  return n;
+}
+
+void blockRamp(uint8_t slot, uint32_t bloc, float& start, float& step) {
+  start = 1.0f; step = 0.0f;
+  BlockEnvTable* tb = blockEnvs;
+  if (!tb || slot >= CUE_SLOTS) return;
+  const BlockEnvTable& t = tb[slot];
+  for (uint8_t i = 0; i < t.n; i++)
+    if (t.e[i].bloc == bloc) { start = t.e[i].start; step = t.e[i].step; return; }
+  start = t.othersStart; step = t.othersStep;
+}
+
+void retargetBlockEnvs(const BlockEnvSpec* specs, uint8_t n) {
+  BlockEnvTable* tb = blockEnvs;
+  const int8_t s = slotCurrent;
+  if (!tb || s < 0 || s >= (int8_t)CUE_SLOTS) return;
+  BlockEnvTable& t = tb[s];
+  const float glide = 0.020f * float(srReel);
+  portENTER_CRITICAL(&slotsMux);
+  for (uint8_t i = 0; i < n; i++)
+    for (uint8_t j = 0; j < t.n; j++) {
+      BlockEnv& e = t.e[j];
+      if (e.bloc != specs[i].bloc) continue;
+      e.releaseS = specs[i].releaseS;
+      const float sus = specs[i].sustain;
+      if (e.env.target != sus) {
+        e.env.target = sus;
+        /* Past its Delay, it glides there in 20 ms (an Attack under way gives way to the glide);
+         * in its Delay, its Attack will rise to the new Sustain. */
+        if (!e.env.wait) e.env.step = (sus - e.env.now) / glide;
+      }
+    }
+  portEXIT_CRITICAL(&slotsMux);
 }
 
 void libererSlot(uint8_t slot) {
@@ -2235,7 +2441,20 @@ String etatSlots() {
     j += ",\"groups\":\"";
     for (uint8_t i = 0; i < c.nGroups && i < GROUPS_PER_SLOT; i++)
       j += String(i ? "," : "") + String((unsigned long)c.groups[i].bloc) + ":" + String((unsigned)c.groups[i].group);
-    j += "\"}";
+    /* Its blocks' envelopes (§272): "bloc:level:target,…", then the level of the others. */
+    j += "\",\"blocks\":\"";
+    BlockEnvTable* tb = blockEnvs;
+    float others = 1.0f;
+    if (tb) {
+      const BlockEnvTable& t = tb[s];
+      for (uint8_t i = 0; i < t.n && i < BLOCK_ENVS; i++) {
+        char e[48];
+        snprintf(e, sizeof e, "%s%lu:%.3f:%.3f", i ? "," : "", (unsigned long)t.e[i].bloc, t.e[i].env.now, t.e[i].env.target);
+        j += e;
+      }
+      others = t.others.now;
+    }
+    j += "\",\"blocks_others\":" + String(others, 3) + "}";
   }
   return j + String("],\"current\":") + (int)slotCurrent + ",\"leaving\":" + (int)slotLeaving;
 }

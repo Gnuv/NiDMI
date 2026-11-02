@@ -232,16 +232,31 @@ bool setChain(uint8_t slot, const String& params, String& reason) {
 
 inline bool runs(uint8_t kind) { return kind == LOWPASS ? shedLevel < 2 : (kind == REVERB && shedLevel < 1); }
 
-/* One effect on a sum, in place — and what it cost (§231). */
-void run(Unit& u, uint8_t kind, float* l, float* r, size_t frames) {
+/* One effect on a sum, in place — and what it cost (§231). Its block's envelope (§272) is its
+ * wet/dry mix at constant power: wet e, dry √(1 − e²), e glided over the block; neutral, the
+ * effect alone, as before. */
+void run(uint8_t slot, Unit& u, uint8_t kind, float* l, float* r, size_t frames) {
   float* in[2]  = {l, r};
   float* out[2] = {tmpL, tmpR};
   const uint32_t t = ESP.getCycleCount();
   if (kind == LOWPASS && u.lp)     u.lp->compute((int)frames, in, out);
   else if (kind == REVERB && u.rv) u.rv->compute((int)frames, in, out);
   else return;
-  memcpy(l, tmpL, frames * sizeof(float));
-  memcpy(r, tmpR, frames * sizeof(float));
+  float e0, de;
+  AudioEngine::blockRamp(slot, u.bloc, e0, de);
+  if (e0 >= 1.0f && de == 0.0f) {
+    memcpy(l, tmpL, frames * sizeof(float));
+    memcpy(r, tmpR, frames * sizeof(float));
+  } else {
+    const float e1 = e0 + de * float(frames);
+    const float d0 = sqrtf(fmaxf(0.0f, 1.0f - e0 * e0)), d1 = sqrtf(fmaxf(0.0f, 1.0f - e1 * e1));
+    const float dd = (d1 - d0) / float(frames);
+    float w = e0, d = d0;
+    for (size_t i = 0; i < frames; i++, w += de, d += dd) {
+      l[i] = l[i] * d + tmpL[i] * w;
+      r[i] = r[i] * d + tmpR[i] * w;
+    }
+  }
   const uint32_t dt = ESP.getCycleCount() - t;
   ProcessCosts::note(kind == LOWPASS ? ProcessCosts::LOW_PASS : ProcessCosts::AMBIENCE, dt, (uint32_t)frames);
   BlockLoads::add(1, u.bloc, dt);        // its block's load, live (§235)
@@ -345,7 +360,7 @@ void processGroup(uint8_t slot, uint8_t group, float* l, float* r, size_t frames
   if (!s || frames > MAX_FRAMES || group == s->running.mixGroup) return;
   for (uint8_t j = 0; j < s->running.n; j++) {
     const Entry& x = s->running.e[j];
-    if (x.group == group && runs(x.kind)) run(s->unit[x.unit], x.kind, l, r, frames);
+    if (x.group == group && runs(x.kind)) run(slot, s->unit[x.unit], x.kind, l, r, frames);
   }
 }
 
@@ -354,7 +369,7 @@ void processMix(uint8_t slot, float* l, float* r, size_t frames) {
   if (!s || frames > MAX_FRAMES || s->running.mixGroup == NO_GROUP) return;
   for (uint8_t j = 0; j < s->running.n; j++) {
     const Entry& x = s->running.e[j];
-    if (x.group == s->running.mixGroup && runs(x.kind)) run(s->unit[x.unit], x.kind, l, r, frames);
+    if (x.group == s->running.mixGroup && runs(x.kind)) run(slot, s->unit[x.unit], x.kind, l, r, frames);
   }
 }
 

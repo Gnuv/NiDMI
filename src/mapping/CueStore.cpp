@@ -339,9 +339,19 @@ static AudioEngine::HandOver _continued(uint8_t from, const Cue& c) {
   return h;
 }
 
-/* THE CUE ARRIVES (§211-212): in the other slot, emptied first; the one that played leaves in
- * `releaseSortant` (its scripts become the leaving branch) or is cut. Its Delay, Attack and
- * Sustain shape the new slot's output. WHAT GOES ON passes to it at the switch itself, its
+/* A cue's block envelopes (§272, `benv=`): how many, into `out`; the ones beyond BLOCK_ENVS said. */
+static uint8_t _blockEnvs(const Cue& c, AudioEngine::BlockEnvSpec* out) {
+  uint8_t dropped = 0;
+  const uint8_t n = AudioEngine::parseBlockEnvs(_valeurDe(c.params, "benv"), out, AudioEngine::BLOCK_ENVS, dropped);
+  if (dropped)
+    Serial.printf("[cues] %u block envelope(s) left out: a cue holds %u\n", (unsigned)dropped, (unsigned)AudioEngine::BLOCK_ENVS);
+  return n;
+}
+
+/* THE CUE ARRIVES (§211-212): in the other slot, emptied first; the one that played leaves —
+ * in its case Release, or in its blocks' (§272) — its scripts becoming the leaving branch, or is
+ * cut. Its Delay, Attack and Sustain shape the new slot's output, its blocks' envelopes their
+ * own. WHAT GOES ON passes to it at the switch itself, its
  * groups and effects posted just before (§238): the rest of the cue — its scripts first — takes
  * tens of ms, and a slot being cut is silent in 10, then stops what it still holds. `suite` says
  * what was handed over. Returns the new slot. */
@@ -352,11 +362,14 @@ static uint8_t _changerDeSlot(const Cue& c, float releaseSortant, AudioEngine::H
   if (c.engine == -2) _routerSlot(nouveau, c.params);
   const bool joue = avant >= 0 && AudioEngine::etatSlot((uint8_t)avant) == AudioEngine::SLOT_COURANT;
   suite = joue ? _continued((uint8_t)avant, c) : AudioEngine::HandOver{};
+  AudioEngine::BlockEnvSpec envs[AudioEngine::BLOCK_ENVS];
+  const uint8_t nEnvs = _blockEnvs(c, envs);
   AudioEngine::switchSlots(joue ? avant : -1, nouveau, suite, releaseSortant,
                            _valeurDe(c.params, "cdelay").toFloat() / 1000.0f,
                            _valeurDe(c.params, "cattack").toFloat() / 1000.0f,
-                           _valeurDe(c.params, "csustain").length() ? _valeurDe(c.params, "csustain").toFloat() : 1.0f);
-  if (joue && releaseSortant > 0.0f) {
+                           _valeurDe(c.params, "csustain").length() ? _valeurDe(c.params, "csustain").toFloat() : 1.0f,
+                           envs, nEnvs, c.duree);
+  if (joue && AudioEngine::etatSlot((uint8_t)avant) == AudioEngine::SLOT_SORTANT) {
     g_midiRouter.ouvrirSortie();
     _slotScriptsSortants = avant;
   } else {
@@ -938,8 +951,13 @@ bool ecrireTout(const String& contenuTexte) {
      * arrived, it ignored an edit made while it played: a Release set on the cue being played
      * only counted once that cue was played again, and the next GO still cut it in 10 ms. */
     Cue c;
-    if ((_lecture || _enPause) && lire(_index, c))
+    if ((_lecture || _enPause) && lire(_index, c)) {
       _releaseSortant = _valeurDe(c.params, "crelease").toFloat() / 1000.0f;
+      /* Its blocks' Sustain and Release too (§272): what the slot already holds. */
+      AudioEngine::BlockEnvSpec envs[AudioEngine::BLOCK_ENVS];
+      const uint8_t n = _blockEnvs(c, envs);
+      if (n) AudioEngine::retargetBlockEnvs(envs, n);
+    }
   }
   Serial.printf("[cues] liste recue : %u o, %d cues (flash au premier silence)\n", (unsigned)n, total);
   annoncerEtat();                 // le compte et la cue suivante ont pu changer (§181)
