@@ -266,7 +266,7 @@ void off(uint8_t slot) {
   portEXIT_CRITICAL(&mux);
 }
 
-bool setParam(const char* name, float value, uint8_t mask, uint8_t group) {
+bool setParam(const char* name, float value, uint8_t mask, uint8_t group, uint32_t bloc) {
   if (!name) return false;
   uint8_t kind = NONE, i = 0;
   const Setting* set = nullptr;
@@ -280,7 +280,9 @@ bool setParam(const char* name, float value, uint8_t mask, uint8_t group) {
     Chain& c = slots[s].posted;
     bool any = false;
     for (uint8_t j = 0; j < c.n; j++)
-      if (c.e[j].kind == kind && (group == 0 || c.e[j].group == group)) { c.e[j].p[i] = v; any = true; }
+      if (c.e[j].kind == kind && (group == 0 || c.e[j].group == group) && (bloc == 0 || c.e[j].bloc == bloc)) {
+        c.e[j].p[i] = v; any = true;
+      }
     if (any) slots[s].postedSeq = slots[s].postedSeq + 1;
   }
   portEXIT_CRITICAL(&mux);

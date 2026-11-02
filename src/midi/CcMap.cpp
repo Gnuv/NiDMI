@@ -101,6 +101,12 @@ static void poser(const Entree& e, uint8_t valeur, AudioEngine::Pour pour = Audi
         return;
     }
     const float v = etaler(valeur, e.min, e.max);
+    /* A block's gain (§271): "gain@<block>" — a sample player's, a play list's, a kit's or the
+     * synth voice's volume, by the fader's living path (MESURES §165). */
+    if (!strncmp(e.cible, "gain@", 5)) {
+        AudioEngine::fixerGainBloc((uint32_t)strtoul(e.cible + 5, nullptr, 10), v);
+        return;
+    }
     if (!estParamAudio(e.cible)) {
         // Parametre de script : meme chemin que /api/midi/script?params=.
         FluxRegistry::update(e.cible, v);

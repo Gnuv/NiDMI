@@ -14,7 +14,8 @@
 //                    Vide = passage direct du MIDI, chaine entierement liberee.
 //   engine -1      = pas d'audio  (une carte sans audio n'ecrit que ca)
 //   params         = "harmonics=0.2;timbre=0.5", facultatif
-//   env            = "harmonics:0.1,0.2,...;volume:1.0,0.9,...", facultatif
+//   env            = "harmonics:0.1,0.2,...;volume:1.0,0.9,...", facultatif ; a block's
+//                    after "@" (§271) : "gain@12:..." (son volume), "lp_cutoff@40:..." (son effet)
 //
 // LES ENVELOPPES SONT REECHANTILLONNEES PAR L'APP, pas evaluees ici.
 // Une enveloppe y est une liste de points PLUS des courbes de Bezier par

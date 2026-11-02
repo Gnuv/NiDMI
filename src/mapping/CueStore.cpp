@@ -112,17 +112,19 @@ String _valeurDe(const String& params, const char* cle) {
 /* ── AUTOMATION : LES COURBES DE LA CUE COURANTE ───────────────────────────
  * Reechantillonnees par l'app (voir CueStore.h), donc ici : un tableau de
  * nombres par parametre, et une interpolation lineaire sur la duree de la cue.
- * STATIQUE et borne : 6 parametres x 32 points = 768 octets en .bss. Le tas de
- * cette carte est la ressource rare ; une automation ne doit pas y toucher. */
+ * Borne, and in PSRAM (§271): the card's internal RAM is the scarce resource, and only the loop
+ * reads them, every 20 ms. Plaits' continuous params and volume, then a block's: "gain@<block>"
+ * (a player's, a list's, a kit's volume) and an effect's "lp_cutoff@<block>"… */
 namespace {
-  constexpr uint8_t kMaxCourbes = 6;     // les cinq continus de Plaits + volume
+  constexpr uint8_t kMaxCourbes = 12;
   constexpr uint8_t kMaxPoints  = 32;
   struct Courbe {
-    char    param[12] = {0};
-    uint8_t n = 0;
-    float   v[kMaxPoints] = {0};
+    char     param[12] = {0};
+    uint32_t bloc = 0;                   // after "@": the block it drives, 0 = Plaits' own names
+    uint8_t  n = 0;
+    float    v[kMaxPoints] = {0};
   };
-  Courbe  _courbes[kMaxCourbes];
+  Courbe* _courbes = nullptr;            // kMaxCourbes, allocated at the first cue that has any
   uint8_t _nCourbes = 0;
   uint32_t _dernierAppliqueMs = 0;
 
@@ -133,6 +135,11 @@ namespace {
    * pas. */
   void _analyserCourbes(const String& spec) {
     _oublierCourbes();
+    if (!spec.length()) return;
+    if (!_courbes) {
+      _courbes = (Courbe*)heap_caps_calloc(kMaxCourbes, sizeof(Courbe), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+      if (!_courbes) { Serial.println("[cues] automation : pas de PSRAM pour les courbes"); return; }
+    }
     int debut = 0;
     while (debut < (int)spec.length() && _nCourbes < kMaxCourbes) {
       int fin = spec.indexOf(';', debut);
@@ -142,10 +149,14 @@ namespace {
       const int deuxPoints = bloc.indexOf(':');
       if (deuxPoints <= 0) continue;
       String nom = bloc.substring(0, deuxPoints); nom.trim();
+      uint32_t cible = 0;
+      const int at = nom.indexOf('@');
+      if (at > 0) { cible = (uint32_t)strtoul(nom.c_str() + at + 1, nullptr, 10); nom = nom.substring(0, at); }
       if (!nom.length() || nom.length() >= (int)sizeof(Courbe::param)) continue;
       Courbe& co = _courbes[_nCourbes];
       co = Courbe{};
       strlcpy(co.param, nom.c_str(), sizeof co.param);
+      co.bloc = cible;
       String liste = bloc.substring(deuxPoints + 1);
       int d2 = 0;
       while (d2 < (int)liste.length() && co.n < kMaxPoints) {
@@ -178,6 +189,16 @@ namespace {
     for (uint8_t k = 0; k < _nCourbes; k++) {
       const float v = _valeurA(_courbes[k], t);
       const char* n = _courbes[k].param;
+      if (const uint32_t bl = _courbes[k].bloc) {
+        /* A block's (§271): its gain by the fader's living path, an effect's parameter in the
+         * cue that plays — that block's effect only. */
+        if (!strcmp(n, "gain")) AudioEngine::fixerGainBloc(bl, v);
+        else if (Effects::isParam(n)) {
+          const int8_t sc = AudioEngine::slotCourant();
+          if (sc >= 0) Effects::setParam(n, v, (uint8_t)(1u << sc), 0, bl);
+        }
+        continue;
+      }
       if      (!strcmp(n, "harmonics"))  { p.harmonics = v; toucheParams = true; }
       else if (!strcmp(n, "timbre"))     { p.timbre    = v; toucheParams = true; }
       else if (!strcmp(n, "morph"))      { p.morph     = v; toucheParams = true; }

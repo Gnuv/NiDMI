@@ -42,10 +42,10 @@ constexpr uint8_t PER_SLOT = 4;
 bool configureFromCue(uint8_t slot, const String& params, String& reason);
 void off(uint8_t slot);                      // no effect in that slot
 /* One parameter, live, in the slots of `slots` (a bit each), on the effects of its kind in
- * `group` (0: every group): "lp_cutoff" (Hz), "lp_q", "rv_wet" (0..1), "rv_decay" (s),
- * "rv_damp" (0..1) — a learnt CC moves the effects of the cue whose branch it came out of
- * (§212, §228). False: unknown name. */
-bool setParam(const char* name, float value, uint8_t slots = 0xFF, uint8_t group = 0);
+ * `group` (0: every group) — or of `bloc` alone (0: any), an envelope's (§271): "lp_cutoff" (Hz),
+ * "lp_q", "rv_wet" (0..1), "rv_decay" (s), "rv_damp" (0..1) — a learnt CC moves the effects of
+ * the cue whose branch it came out of (§212, §228). False: unknown name. */
+bool setParam(const char* name, float value, uint8_t slots = 0xFF, uint8_t group = 0, uint32_t bloc = 0);
 /* Is `name` one of setParam's? The CC table asks (§228): such a target is an effect's. */
 bool isParam(const char* name);
 /* Does that parameter move by octaves? The cutoff does — the app's slider is `log` (§228): a
