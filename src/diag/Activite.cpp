@@ -61,6 +61,19 @@ void publier(uint32_t maintenant) {
       if (nidmi_ws_pousser(liste)) g_genListesPubliee = gl;
     }
   }
+  /* WHERE EACH SOUND READS (§278): its own frame, only while a sample voice plays — the app's
+   * play bar. Beside the activity frame, which is already near its 216 characters. */
+  if (ecoute) {
+    uint32_t pb[BLOCS_VU]; uint16_t pp[BLOCS_VU];
+    const uint8_t np = AudioEngine::readPositions(pb, pp, BLOCS_VU);
+    if (np) {
+      char pos[216];
+      int k = snprintf(pos, sizeof pos, "NIDMI_POS:");
+      for (uint8_t i = 0; i < np && k > 0 && k < (int)sizeof pos - 16; i++)
+        k += snprintf(pos + k, sizeof pos - k, "%s%lu:%u", i ? "," : "", (unsigned long)pb[i], (unsigned)pp[i]);
+      nidmi_ws_pousser(pos);   // a full queue drops it: the next one comes in 100 ms
+    }
+  }
   if ((!s && !n) || !ecoute) return;
   /* UNE trame pour l'activite ET les vu-metres : autant de paquets de moins.
    * Les cretes en millemes de la pleine echelle (32 767), bornees a 1000 :

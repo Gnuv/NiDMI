@@ -361,6 +361,10 @@ void fixerClavier(uint32_t bloc, float gain);
  * de blocs ecrits, au plus `max`. 32 767 = pleine echelle. */
 void fixerMesureVu(bool oui);
 uint8_t releverCretes(uint32_t* blocs, uint16_t* cretesG, uint16_t* cretesD, uint8_t max);
+/* WHERE EACH SAMPLE BLOCK READS (MESURES §278): for every block a sample voice plays, its newest
+ * voice's place in its sound — or in its clip's selection — in thousandths. The app draws a play
+ * bar from it. Read without a lock: a torn position is a wrong frame for one tenth of a second. */
+uint8_t readPositions(uint32_t* blocks, uint16_t* permille, uint8_t max);
 void arreterEchantillonNomme(const char* nom);   // ce que CETTE cue avait lance
 /* Toutes les voix — ou, `listesComprises` faux, toutes SAUF celles des play
  * list : une cue qui arrive laisse poserListes() decider des siennes (une

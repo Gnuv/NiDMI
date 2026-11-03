@@ -2642,6 +2642,31 @@ uint8_t releverCretes(uint32_t* blocs, uint16_t* cretesG, uint16_t* cretesD, uin
   return n;
 }
 
+uint8_t readPositions(uint32_t* blocks, uint16_t* permille, uint8_t max) {
+  uint8_t n = 0;
+  uint32_t ages[VOIX_MAX];
+  for (uint8_t i = 0; i < VOIX_MAX; i++) {
+    const VoixEch& vo = voixEch[i];
+    if (!vo.actif || !vo.bloc || vo.fondu > 0.0f) continue;
+    const size_t len = SampleStore::trames(vo.iEch);
+    if (len < 2) continue;
+    const size_t end = (vo.finT > 1 && vo.finT < len) ? vo.finT : len;
+    const size_t start = (vo.debutT < end) ? vo.debutT : 0;
+    const size_t frame = (size_t)(vo.pos >> 32);
+    const uint32_t span = (uint32_t)(end - start);
+    const uint16_t p = (frame <= start) ? 0
+                     : (frame >= end) ? 1000 : (uint16_t)((uint64_t)(frame - start) * 1000u / span);
+    uint8_t k = 0;
+    while (k < n && blocks[k] != vo.bloc) k++;
+    if (k == n) {
+      if (n >= max) continue;
+      blocks[n] = vo.bloc; ages[n] = 0; n++;
+    }
+    if (vo.age >= ages[k]) { ages[k] = vo.age; permille[k] = p; }
+  }
+  return n;
+}
+
 /* Le bloc que le CLAVIER joue, et son volume : le premier son d'une cue, ou
  * celui d'un apercu. */
 void fixerClavier(uint32_t bloc, float gain) {

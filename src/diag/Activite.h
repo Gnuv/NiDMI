@@ -14,6 +14,10 @@
  * La seconde partie nourrit les VU-METRES des pistes (MESURES §169) : la crete
  * de chaque bloc qui sonne depuis la trame precedente — les voix ne la
  * mesurent que si un onglet ecoute.
+ * Beside it, while a sample voice plays (MESURES §278):
+ *
+ *     NIDMI_POS:<bloc>:<position>,…        (decimal, thousandths of the sound or clip)
+ *
  * En headless, noter coute un OU, et rien n'est mesure ni publie. Avec un
  * onglet ouvert : au plus 10 petites trames par seconde, et seulement pendant
  * qu'il y a du trafic ou du son. Un resume, pas un flux.
