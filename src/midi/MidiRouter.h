@@ -285,6 +285,7 @@ public:
      * Called by whoever ran the scripts: the notes, the clock, the deferred emissions, OSC. */
     void appliquerCcEmis();
     uint32_t ccEmisPerdus() const { return _ccEmisPerdus; }   // /api/diag/reservoirs
+    uint32_t notesInputDirectes() const { return _notesInputDirectes; }   // §280, idem
 
     // Réception MIDI pour piloter les LEDs
     void handleMidiNoteOn(uint8_t channel, uint8_t note, uint8_t velocity);
@@ -355,6 +356,22 @@ private:
     uint8_t  _nCcEmis = 0;
     uint32_t _ccEmisPerdus = 0;
     void _retenirCcEmis(uint8_t c, uint8_t n, uint8_t v, AudioEngine::Pour pour, uint8_t groupe);
+    /* THE NOTES AN INPUT LINK EMITS (§280) — a metro(), a del(), an OSC message — are what leaves
+     * INPUT: they go through the groups' links like an incoming note, after the lock (the
+     * interpreter is not re-entered from inside a script). In PSRAM, in order; when it is full
+     * (or was never allocated) a note goes straight to every instrument — never lost, counted. */
+    struct NoteInput { uint8_t c, n, v; bool off; AudioEngine::Pour pour; };
+    static constexpr uint8_t kNotesInputMax = 64;
+    NoteInput* _notesInput = nullptr;
+    uint8_t  _nNotesInput = 0;
+    uint32_t _notesInputDirectes = 0;
+    /* True while a link of INPUT holds a script: without one, nothing is walked for it. */
+    bool _aDesInput() const;
+    /* An incoming note through INPUT (MAIN's links of INPUT, then the cue's): false if swallowed. */
+    bool _passerInput(uint8_t& c, uint8_t& n, uint8_t& v, bool estNoteOff);
+    /* A note from INPUT (or as it came, without INPUT) through each group's links, then played.
+     * `seul`: the branch an INPUT link's emission is for — TOUS: both cues, as an incoming note. */
+    void _noteDesGroupes(uint8_t c, uint8_t n, uint8_t v, bool estNoteOff, AudioEngine::Pour seul, bool leds);
     /* A message other than a note (§222): its kind and its fields, as MappingEngine reads
      * them — a: CC number, pressure, program, a pad's note; b: CC value, a pad's pressure;
      * v14: pitch bend. */
@@ -375,8 +392,11 @@ private:
      * answered and gave nothing of its kind: it swallowed it, or made a CC of it (`cc`). */
     bool _passerMessage(std::vector<Emplacement*>& v, size_t de, size_t a, Message& m, CcFait& cc,
                         const char* branche, AudioEngine::Pour pour, uint8_t groupe);
-    /* Every group's walk, then what comes out of them (§222). */
+    /* INPUT once (§280), then every group's walk, then what comes out of them (§222). */
     void _messageEntrant(const Message& m);
+    /* The groups' part of it: a message from INPUT — or a CC an INPUT link emitted — through each
+     * group's links; `seul` as for _noteDesGroupes. */
+    void _messageDesGroupes(const Message& m, AudioEngine::Pour seul);
     void _passerOsc(std::vector<Emplacement*>& v, size_t de, size_t a, const char* adresse, float valeur,
                     const char* branche, AudioEngine::Pour pour);
     /* La note jouee — les LEDs appairees, puis les instruments de la cue `pour`. */

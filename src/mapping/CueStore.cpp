@@ -476,13 +476,16 @@ void _appliquer(const Cue& c) {
       g_midiRouter.chargerScriptNomme(nom.c_str(), false, e);
     }
     /* THE GROUP OF EVERY LINK (§221), by position like the scripts, MAIN included: a link's
-     * notes go to its group's instruments only. Absent: every link in group 0. */
+     * notes go to its group's instruments only. Absent: every link in group 0. `i` (§280): a
+     * link of the INPUT zone — walked once before the groups, its output to every group. */
     uint8_t groupes[MidiRouter::PLAFOND_SCRIPTS_MAP] = {0};
     const String sgrp = _valeurDe(c.params, "sgrp");
     uint8_t ng = 0;
     for (int d = 0; d < (int)sgrp.length() && ng < MidiRouter::PLAFOND_SCRIPTS_MAP;) {
       const int v = sgrp.indexOf(',', d);
-      groupes[ng++] = (uint8_t)constrain(sgrp.substring(d, v < 0 ? sgrp.length() : v).toInt(), 0, AudioEngine::GROUP_MAX);
+      String jeton = sgrp.substring(d, v < 0 ? sgrp.length() : v); jeton.trim();
+      groupes[ng++] = (jeton == "i") ? AudioEngine::GROUP_INPUT
+                                     : (uint8_t)constrain(jeton.toInt(), 0, AudioEngine::GROUP_MAX);
       if (v < 0) break;
       d = v + 1;
     }

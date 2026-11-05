@@ -91,6 +91,9 @@ MidiRouter::MidiRouter()
 MidiRouter::~MidiRouter() {}
 
 void MidiRouter::begin() {
+    if (!_notesInput)   // §280: what INPUT links emit, in PSRAM (no internal RAM for it)
+        _notesInput = (NoteInput*)heap_caps_malloc(kNotesInputMax * sizeof(NoteInput),
+                                                   MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     if (!g_fileRtp) {
         /* La file du RTP sortant, en PSRAM : seules des taches y touchent. */
         uint8_t* stock = (uint8_t*)heap_caps_malloc(kEnvoisRtpMax * sizeof(EnvoiRtp),
@@ -125,7 +128,14 @@ void MidiRouter::sendNoteOn(uint8_t channel, uint8_t note, uint8_t velocity) {
     // Écho AUDIO : le boîtier s'entend lui-même. Le moteur démarre à la
     // première note (init paresseuse) — rien au boot, l'OTA reste sauf.
     // Vers les instruments de la cue du maillon qui l'emet (§212), et de son groupe (§221).
-    AudioEngine::noteOn(ch, note, velocity, pourCourant(), groupeCourant());
+    /* An INPUT link's note (§280) goes through the groups first, after the lock. */
+    if (groupeCourant() == AudioEngine::GROUP_INPUT && _notesInput && _nNotesInput < kNotesInputMax)
+        _notesInput[_nNotesInput++] = NoteInput{ch, note, velocity, false, pourCourant()};
+    else {
+        if (groupeCourant() == AudioEngine::GROUP_INPUT) _notesInputDirectes++;
+        AudioEngine::noteOn(ch, note, velocity, pourCourant(),
+                            groupeCourant() == AudioEngine::GROUP_INPUT ? AudioEngine::GROUP_ALL : groupeCourant());
+    }
 
     #ifdef NIDMI_ENABLE_OSC_ROUTER
     if (oscEnabled) {
@@ -149,7 +159,13 @@ void MidiRouter::sendNoteOff(uint8_t channel, uint8_t note, uint8_t velocity) {
     // Écho local (cf. sendNoteOn) : éteint les LEDs appairées à cette note.
     g_componentManager.handleMidiNoteOff(ch, note, velocity);
 
-    AudioEngine::noteOff(ch, note, pourCourant(), groupeCourant());
+    if (groupeCourant() == AudioEngine::GROUP_INPUT && _notesInput && _nNotesInput < kNotesInputMax)
+        _notesInput[_nNotesInput++] = NoteInput{ch, note, velocity, true, pourCourant()};   // §280
+    else {
+        if (groupeCourant() == AudioEngine::GROUP_INPUT) _notesInputDirectes++;
+        AudioEngine::noteOff(ch, note, pourCourant(),
+                             groupeCourant() == AudioEngine::GROUP_INPUT ? AudioEngine::GROUP_ALL : groupeCourant());
+    }
 
     #ifdef NIDMI_ENABLE_OSC_ROUTER
     if (oscEnabled) {
@@ -357,10 +373,11 @@ uint8_t MidiRouter::groupeCourant() const {
                                                                             : AudioEngine::GROUP_ALL;
 }
 
-/* A tag: the branch in bits 5-6, the group in bits 0-4 (31 = every group); TAG_NONE (bit 7) when
- * nobody said. */
+/* A tag: the branch in bits 5-6, the group in bits 0-4 (30 = INPUT, 31 = every group); TAG_NONE
+ * (bit 7) when nobody said. */
 uint8_t MidiRouter::tagDe(AudioEngine::Pour pour, uint8_t groupe) {
-    return (uint8_t)((((uint8_t)pour & 3u) << 5) | (groupe > AudioEngine::GROUP_MAX ? 31u : groupe));
+    const uint8_t g = groupe == AudioEngine::GROUP_INPUT ? groupe : (groupe > AudioEngine::GROUP_MAX ? 31u : groupe);
+    return (uint8_t)((((uint8_t)pour & 3u) << 5) | g);
 }
 
 void MidiRouter::emissionDifferee(uint8_t tag) {
@@ -384,14 +401,17 @@ void MidiRouter::setLinkGroups(const uint8_t* groups, uint8_t n) {
     MappingEngine::Verrou verrou;   // a link's group does not change under a note (§170)
     for (size_t e = 0; e < emplacements.size(); e++) {
         const uint8_t g = (e < n) ? groups[e] : 0;
-        emplacements[e]->groupe = (g > AudioEngine::GROUP_MAX) ? AudioEngine::GROUP_MAX : g;
+        emplacements[e]->groupe = (g > AudioEngine::GROUP_MAX && g != AudioEngine::GROUP_INPUT) ? AudioEngine::GROUP_MAX : g;
     }
 }
 
 String MidiRouter::linkGroupsJson() {
     MappingEngine::Verrou verrou;
     String j = "[";
-    for (size_t e = 0; e < emplacements.size(); e++) j += String(e ? "," : "") + String((unsigned)emplacements[e]->groupe);
+    for (size_t e = 0; e < emplacements.size(); e++) {
+        const uint8_t g = emplacements[e]->groupe;   // "i": the INPUT zone (§280), as sgrp= says it
+        j += String(e ? "," : "") + (g == AudioEngine::GROUP_INPUT ? String("\"i\"") : String((unsigned)g));
+    }
     return j + "]";
 }
 
@@ -443,7 +463,10 @@ bool MidiRouter::chaineScriptsCc(uint8_t groupe, uint8_t& c, uint8_t& n, uint8_t
     MappingEngine::Verrou verrou;   // un maillon ne se remplace pas sous un CC (§170)
     Message m; m.type = MappingEngine::Evenement::Cc; m.c = c; m.a = n; m.b = v;
     CcFait cc;
-    const bool passe = _passerMessage(emplacements, 0, _nPermanents, m, cc, "map", AudioEngine::Pour::TOUS, groupe)
+    /* INPUT first (§280): what leaves it is what the group sees. */
+    const bool passe = _passerMessage(emplacements, 0, emplacements.size(), m, cc, "map", AudioEngine::Pour::TOUS,
+                                      AudioEngine::GROUP_INPUT)
+                    && _passerMessage(emplacements, 0, _nPermanents, m, cc, "map", AudioEngine::Pour::TOUS, groupe)
                     && _passerMessage(emplacements, _nPermanents, emplacements.size(), m, cc, "map",
                                       AudioEngine::Pour::TOUS, groupe);
     c = m.c; n = m.a; v = m.b;
@@ -453,8 +476,8 @@ bool MidiRouter::chaineScriptsCc(uint8_t groupe, uint8_t& c, uint8_t& n, uint8_t
 uint32_t MidiRouter::groupesDesMessages() {
     MappingEngine::Verrou verrou;
     uint32_t groupes = AudioEngine::instrumentGroups() | CcMap::groupes();
-    for (Emplacement* em : emplacements) if (em->repond) groupes |= 1u << em->groupe;
-    for (Emplacement* em : sortants)     if (em->repond) groupes |= 1u << em->groupe;
+    for (Emplacement* em : emplacements) if (em->repond && em->groupe <= AudioEngine::GROUP_MAX) groupes |= 1u << em->groupe;
+    for (Emplacement* em : sortants)     if (em->repond && em->groupe <= AudioEngine::GROUP_MAX) groupes |= 1u << em->groupe;
     return groupes ? groupes : 1u;   // nothing anywhere: one walk all the same (the components)
 }
 
@@ -473,10 +496,30 @@ void MidiRouter::_passerOsc(std::vector<Emplacement*>& liste, size_t de, size_t 
 
 void MidiRouter::_messageEntrant(const Message& m) {
     noterTrafic();   // le moment d'ecrire en flash attend aussi le MIDI (§170)
+    /* INPUT FIRST (§280): its links, MAIN's then the cue's, once — what leaves it goes to every
+     * group. A CC it makes of the message is what the groups see; swallowed, nothing goes on. */
+    Message mi = m;
+    {
+        MappingEngine::Verrou verrou;
+        if (_aDesInput()) {
+            CcFait cc;
+            if (!_passerMessage(emplacements, 0, emplacements.size(), mi, cc, "map", AudioEngine::Pour::TOUS,
+                                AudioEngine::GROUP_INPUT)) {
+                if (!cc.fait) { mi.type = MappingEngine::Evenement::Aucun; }
+                else { mi = Message(); mi.type = MappingEngine::Evenement::Cc; mi.c = cc.c; mi.a = cc.n; mi.b = cc.v; }
+            }
+        }
+    }
+    if (mi.type != MappingEngine::Evenement::Aucun) _messageDesGroupes(mi, AudioEngine::Pour::TOUS);
+    appliquerCcEmis();   // what INPUT's links emitted on the way (§280)
+}
+
+void MidiRouter::_messageDesGroupes(const Message& m, AudioEngine::Pour seul) {
     /* EVERY GROUP APART (§222), as a note (§221): MAIN, then a branch per cue — the one that
      * plays and, during its Release, the one that leaves (§212) —, each from the message as it
      * came, through that group's links only. A CC MAIN makes of it, or swallows, ends that
-     * group's walk, as before. What comes out is applied after the lock. */
+     * group's walk, as before. What comes out is applied after the lock. `seul` (§280): a CC
+     * an INPUT link of one cue emitted walks that cue's branch only. */
     struct Issue { Message m; CcFait cc; bool passe; uint8_t groupe; AudioEngine::Pour pour; };
     Issue issues[2 * (AudioEngine::GROUP_MAX + 1)];
     uint8_t nIssues = 0;
@@ -484,18 +527,21 @@ void MidiRouter::_messageEntrant(const Message& m) {
         MappingEngine::Verrou verrou;   // un maillon ne se remplace pas sous un message (§170)
         const uint32_t groupes = groupesDesMessages();
         const bool deux = !sortants.empty();
+        if (!deux) seul = AudioEngine::Pour::TOUS;   // the leaving cue is gone: as an incoming message
         const AudioEngine::Pour ici = deux ? AudioEngine::Pour::COURANTE : AudioEngine::Pour::TOUS;
         for (uint8_t g = 0; g <= AudioEngine::GROUP_MAX; g++) {
             if (!(groupes & (1u << g))) continue;
             Message mg = m; CcFait cc;
             if (!_passerMessage(emplacements, 0, _nPermanents, mg, cc, "map", AudioEngine::Pour::TOUS, g)) {
-                if (cc.fait) issues[nIssues++] = Issue{mg, cc, false, g, AudioEngine::Pour::TOUS};
+                if (cc.fait) issues[nIssues++] = Issue{mg, cc, false, g, seul};
                 continue;
             }
             Message m2 = mg; CcFait cc2;
-            const bool passe = _passerMessage(emplacements, _nPermanents, emplacements.size(), mg, cc, "map", ici, g);
-            if (passe || cc.fait) issues[nIssues++] = Issue{mg, cc, passe, g, ici};
-            if (deux) {
+            if (seul != AudioEngine::Pour::SORTANTE) {
+                const bool passe = _passerMessage(emplacements, _nPermanents, emplacements.size(), mg, cc, "map", ici, g);
+                if (passe || cc.fait) issues[nIssues++] = Issue{mg, cc, passe, g, ici};
+            }
+            if (deux && seul != AudioEngine::Pour::COURANTE) {
                 const bool passe2 = _passerMessage(sortants, 0, sortants.size(), m2, cc2, "out",
                                                    AudioEngine::Pour::SORTANTE, g);
                 if (passe2 || cc2.fait) issues[nIssues++] = Issue{m2, cc2, passe2, g, AudioEngine::Pour::SORTANTE};
@@ -577,18 +623,30 @@ void MidiRouter::_retenirCcEmis(uint8_t c, uint8_t n, uint8_t v, AudioEngine::Po
 }
 
 void MidiRouter::appliquerCcEmis() {
-    CcEmis copie[kCcEmisMax];
-    uint8_t n;
-    {
-        MappingEngine::Verrou verrou;   // the task that runs a script writes them under it
-        n = _nCcEmis;
-        if (!n) return;
-        memcpy(copie, _ccEmis, n * sizeof(CcEmis));
-        _nCcEmis = 0;
+    /* Also what INPUT's links emitted (§280): their notes and CCs go through the groups' links,
+     * which may emit in turn — a few rounds; what is left waits for the next caller. */
+    for (uint8_t tour = 0; tour < 4; tour++) {
+        CcEmis copie[kCcEmisMax];
+        NoteInput notes[kNotesInputMax];
+        uint8_t n, nn;
+        {
+            MappingEngine::Verrou verrou;   // the task that runs a script writes them under it
+            n = _nCcEmis; nn = _nNotesInput;
+            if (!n && !nn) return;
+            memcpy(copie, _ccEmis, n * sizeof(CcEmis));
+            if (nn) memcpy(notes, _notesInput, nn * sizeof(NoteInput));
+            _nCcEmis = 0; _nNotesInput = 0;
+        }
+        for (uint8_t i = 0; i < nn; i++)   // the LEDs saw them at sendNoteOn
+            _noteDesGroupes(notes[i].c, notes[i].n, notes[i].v, notes[i].off, notes[i].pour, false);
+        /* No components: a CC a script sends out never lit them (sendControlChange). */
+        for (uint8_t i = 0; i < n; i++) {
+            if (copie[i].groupe == AudioEngine::GROUP_INPUT) {
+                Message m; m.type = MappingEngine::Evenement::Cc; m.c = copie[i].c; m.a = copie[i].n; m.b = copie[i].v;
+                _messageDesGroupes(m, copie[i].pour);
+            } else appliquerCc(copie[i].c, copie[i].n, copie[i].v, copie[i].pour, copie[i].groupe, false);
+        }
     }
-    /* No components: a CC a script sends out never lit them (sendControlChange). */
-    for (uint8_t i = 0; i < n; i++)
-        appliquerCc(copie[i].c, copie[i].n, copie[i].v, copie[i].pour, copie[i].groupe, false);
 }
 
 // ── Script .nms sur le MIDI entrant ────────────────────────────────────────
@@ -846,7 +904,31 @@ void MidiRouter::noteEntrante(uint8_t channel, uint8_t note, uint8_t velocity, b
     /* A TRANSPORT NOTE (§215) — a pedal on the next cue — does its gesture and plays nothing:
      * before the scripts, on every input. */
     if (TransportNotes::take(channel, note, velocity, estNoteOff)) return;
+    /* INPUT FIRST (§280): once, and what leaves it goes to every group. */
+    bool passe;
+    {
+        MappingEngine::Verrou verrou;
+        passe = _passerInput(c, n, v, estNoteOff);
+    }
+    if (passe) _noteDesGroupes(c, n, v, estNoteOff, AudioEngine::Pour::TOUS, true);
+    else appliquerCcEmis();   // swallowed by INPUT: what it emitted all the same (§280)
+}
 
+bool MidiRouter::_aDesInput() const {
+    for (const Emplacement* em : emplacements)
+        if (em->groupe == AudioEngine::GROUP_INPUT && em->repond) return true;
+    return false;
+}
+
+bool MidiRouter::_passerInput(uint8_t& c, uint8_t& n, uint8_t& v, bool estNoteOff) {
+    /* MAIN's links of INPUT, then the cue's: emplacements is in that order. The leaving cue's
+     * INPUT links do not run on what comes in: at the GO the cue that plays has INPUT. */
+    if (!_aDesInput()) return true;
+    return _passerNote(emplacements, 0, emplacements.size(), c, n, v, estNoteOff, "map",
+                       AudioEngine::Pour::TOUS, AudioEngine::GROUP_INPUT);
+}
+
+void MidiRouter::_noteDesGroupes(uint8_t c, uint8_t n, uint8_t v, bool estNoteOff, AudioEngine::Pour seul, bool leds) {
     /* LES DEUX CUES (§212) : MAIN d'abord, puis une branche par cue — celle qui joue et,
      * pendant son Release, celle qui part — chacune vers SES instruments. Une seule cue :
      * comme avant, la chaine entiere, et la note a tous.
@@ -861,28 +943,33 @@ void MidiRouter::noteEntrante(uint8_t channel, uint8_t note, uint8_t velocity, b
         const uint16_t genre = MappingEngine::masqueDe(estNoteOff ? MappingEngine::Evenement::NoteOff
                                                                   : MappingEngine::Evenement::NoteOn);
         uint32_t groupes = AudioEngine::instrumentGroups();
-        for (Emplacement* em : emplacements) if (em->repond & genre) groupes |= 1u << em->groupe;
-        for (Emplacement* em : sortants)     if (em->repond & genre) groupes |= 1u << em->groupe;
+        for (Emplacement* em : emplacements) if ((em->repond & genre) && em->groupe <= AudioEngine::GROUP_MAX) groupes |= 1u << em->groupe;
+        for (Emplacement* em : sortants)     if ((em->repond & genre) && em->groupe <= AudioEngine::GROUP_MAX) groupes |= 1u << em->groupe;
         if (!groupes) groupes = 1u;   // nothing anywhere: one walk all the same (the LEDs, the test tone)
         const bool deux = !sortants.empty();
+        if (!deux) seul = AudioEngine::Pour::TOUS;   // the leaving cue is gone: as an incoming note
         for (uint8_t g = 0; g <= AudioEngine::GROUP_MAX; g++) {
             if (!(groupes & (1u << g))) continue;
             uint8_t cg = c, ng = n, vg = v;
             if (!_passerNote(emplacements, 0, _nPermanents, cg, ng, vg, estNoteOff, "map",
                              AudioEngine::Pour::TOUS, g)) continue;   // MAIN l'a avalee, pour ce groupe
             uint8_t c2 = cg, n2 = ng, v2 = vg;
-            if (_passerNote(emplacements, _nPermanents, emplacements.size(), cg, ng, vg, estNoteOff, "map",
-                            deux ? AudioEngine::Pour::COURANTE : AudioEngine::Pour::TOUS, g))
+            if (seul != AudioEngine::Pour::SORTANTE
+                && _passerNote(emplacements, _nPermanents, emplacements.size(), cg, ng, vg, estNoteOff, "map",
+                               deux ? AudioEngine::Pour::COURANTE : AudioEngine::Pour::TOUS, g))
                 coups[nCoups++] = Coup{cg, ng, vg, g, deux ? AudioEngine::Pour::COURANTE : AudioEngine::Pour::TOUS};
-            if (deux && _passerNote(sortants, 0, sortants.size(), c2, n2, v2, estNoteOff, "out",
-                                    AudioEngine::Pour::SORTANTE, g))
+            if (deux && seul != AudioEngine::Pour::COURANTE
+                && _passerNote(sortants, 0, sortants.size(), c2, n2, v2, estNoteOff, "out",
+                               AudioEngine::Pour::SORTANTE, g))
                 coups[nCoups++] = Coup{c2, n2, v2, g, AudioEngine::Pour::SORTANTE};
         }
     }
-    appliquerCcEmis();   // what the links made of it, after the lock (§225)
+    /* What the links made of it, after the lock and before it sounds (§225) — an incoming note
+     * only: from appliquerCcEmis (an INPUT link's note), its next round does it. */
+    if (leds) appliquerCcEmis();
     for (uint8_t i = 0; i < nCoups; i++) {
         /* The paired LEDs once per note played, however many groups play it. */
-        bool vue = false;
+        bool vue = !leds;
         for (uint8_t k = 0; k < i && !vue; k++) vue = coups[k].c == coups[i].c && coups[k].n == coups[i].n;
         _jouerNote(coups[i].c, coups[i].n, coups[i].v, estNoteOff, coups[i].pour, coups[i].groupe, !vue);
     }

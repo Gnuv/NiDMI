@@ -116,9 +116,13 @@ enum class Pour : uint8_t { TOUS = 0, COURANTE, SORTANTE };
 /* WHICH GROUP A NOTE IS FOR (MESURES §221): what came out of a group's map scripts is for that
  * group's instruments only — each group its own chain, as in the browser. A cue places each of
  * its instrument blocks in a group (grp=<bloc>:<group>,…; one it does not place is in group 0).
- * GROUP_ALL reaches every instrument: a sensor's script, the API. Groups 0..GROUP_MAX. */
+ * GROUP_ALL reaches every instrument: a sensor's script, the API. Groups 0..GROUP_MAX.
+ * GROUP_INPUT is a LINK's group only (MESURES §280): the INPUT zone, walked once before the
+ * groups, whose output goes to every group — no instrument is in it. 30 is also its code in a
+ * script's tag (MidiRouter::tagDe: 5 bits, 31 = every group). */
 constexpr uint8_t GROUP_ALL = 0xFF;
-constexpr uint8_t GROUP_MAX = 30;
+constexpr uint8_t GROUP_MAX = 29;
+constexpr uint8_t GROUP_INPUT = 30;
 void noteOn(uint8_t canal, uint8_t note, uint8_t velocity, Pour pour = Pour::TOUS, uint8_t group = GROUP_ALL);
 void noteOff(uint8_t canal, uint8_t note, Pour pour = Pour::TOUS, uint8_t group = GROUP_ALL);
 /* The group of each instrument block of a cue, in its slot (at most GROUPS_PER_SLOT) — posted
