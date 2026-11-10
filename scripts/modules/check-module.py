@@ -1,0 +1,241 @@
+#!/usr/bin/env python3
+"""LE BANC DE CONFORMITÉ D'UN MODULE (MESURES §284) : ce qui rend FIABLE un module porté —
+par une IA ou par quiconque. Vert, il peut entrer dans une recette ; rouge, il dit pourquoi.
+
+    python3 scripts/modules/check-module.py <id> [--carte 192.168.7.1]
+
+  1. son module.json (modulelib.check : ids, bornes, licence permissive ou propre, picture) ;
+  2. compilé SUR L'ORDINATEUR avec son adaptateur (FaustModule<T> ou sa classe), avec -Wall ;
+  3. exécuté : create dans un tampon de `bytes` octets, puis
+     - compute sans allocation (operator new compté autour) ;
+     - chaque paramètre balayé de sa borne basse à sa borne haute (par octaves s'il en a), et
+       des sauts brusques min <-> max d'un bloc à l'autre, sur du bruit et des impulsions :
+       ni NaN, ni infini, ni sortie au-delà de +36 dB (la leçon du biquad à 20 Hz, §229) ;
+     - le silence en entrée, après le bruit : la sortie revient finie, sans valeurs
+       dénormales (le coût caché d'une queue qui décroît, sur la carte) ;
+     - clear() : après lui, du silence donne du silence ;
+  4. avec --carte : ce que la CARTE a mesuré de ce module (GET /api/audio/costs), s'il a déjà
+     joué — le coût réel, cycles par échantillon, et la part du cœur 1.
+
+La dernière ligne est du JSON ({"ok":…, "id":…, "errors":[…], "warnings":[…], …}) pour le
+serveur de construction. Le compilateur : c++ de l'ordinateur (clang sur un Mac)."""
+import argparse
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import urllib.request
+
+sys.dont_write_bytecode = True   # no __pycache__ in the repositories
+sys.path.insert(0, os.path.dirname(__file__))
+import modulelib as ml  # noqa: E402
+
+HARNESS = r'''
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <new>
+#include "Module.h"
+#include "FaustModule.h"
+#include "@ID@/@HEADER@"
+
+static long g_news = 0;
+void* operator new(std::size_t n) { g_news++; void* p = std::malloc(n ? n : 1); if (!p) throw std::bad_alloc(); return p; }
+void* operator new[](std::size_t n) { g_news++; void* p = std::malloc(n ? n : 1); if (!p) throw std::bad_alloc(); return p; }
+void operator delete(void* p) noexcept { std::free(p); }
+void operator delete[](void* p) noexcept { std::free(p); }
+void operator delete(void* p, std::size_t) noexcept { std::free(p); }
+void operator delete[](void* p, std::size_t) noexcept { std::free(p); }
+
+namespace Modules {
+const Param P[] = { @PARAMS@ };
+using Ops = @OPS@;
+const Module M = {"@ID@", "@PREFIX@", P, @NP@, Ops::bytes(), Ops::create, Ops::compute, Ops::clear, Ops::set};
+}
+using namespace Modules;
+
+static const int N = 128, SR = 48000;
+static float inL[N], inR[N], outL[N], outR[N];
+static unsigned rng = 22222;
+static float noise() { rng = rng * 1664525u + 1013904223u; return ((rng >> 8) / 8388608.0f - 1.0f) * 0.5f; }
+
+struct Stat { long nan = 0, inf = 0, loud = 0, denorm = 0, news = 0; float peak = 0; };
+static void run(void* h, int blocks, int kind, Stat& s) {    // kind 0 noise, 1 impulses, 2 silence
+  for (int b = 0; b < blocks; b++) {
+    for (int i = 0; i < N; i++) {
+      float x = kind == 0 ? noise() : (kind == 1 ? ((b * N + i) % 4800 == 0 ? 1.0f : 0.0f) : 0.0f);
+      inL[i] = x; inR[i] = kind == 0 ? noise() : x;
+    }
+    float* in[2] = {inL, inR};
+    float* out[2] = {outL, outR};
+    long before = g_news;
+    M.compute(h, N, in, out);
+    s.news += g_news - before;
+    for (int i = 0; i < N; i++)
+      for (float y : {outL[i], outR[i]}) {
+        if (std::isnan(y)) s.nan++;
+        else if (std::isinf(y)) s.inf++;
+        else {
+          float a = std::fabs(y);
+          if (a > 64.0f) s.loud++;
+          if (a > s.peak) s.peak = a;
+          if (a != 0.0f && a < 1.17549435e-38f) s.denorm++;
+        }
+      }
+  }
+}
+static float at(const Param& p, float f) {
+  return p.octaves && p.lo > 0 ? p.lo * std::pow(p.hi / p.lo, f) : p.lo + (p.hi - p.lo) * f;
+}
+
+int main() {
+  void* mem = std::malloc(M.bytes);
+  long before = g_news;
+  void* h = M.create(mem, SR, M);
+  long createNews = g_news - before;
+  if (!h) { std::printf("{\"create\":false}\n"); return 0; }
+  Stat sweep, jumps, tail, cleared;
+  for (int k = 0; k < M.paramCount; k++) {
+    for (int step = 0; step <= 8; step++) {
+      for (int j = 0; j < M.paramCount; j++) M.set(h, j, M.params[j].def);
+      M.set(h, k, at(M.params[k], step / 8.0f));
+      run(h, 40, 0, sweep);
+      run(h, 40, 1, sweep);
+    }
+    for (int b = 0; b < 200; b++) { M.set(h, k, (b & 1) ? M.params[k].hi : M.params[k].lo); run(h, 1, b % 3 == 2 ? 1 : 0, jumps); }
+    M.set(h, k, M.params[k].def);
+  }
+  for (int j = 0; j < M.paramCount; j++) M.set(h, j, M.params[j].def);
+  run(h, 400, 0, tail);
+  Stat silence;
+  run(h, 3750, 2, silence);           // 10 s of silence: the tail must stay finite and normal
+  M.clear(h);
+  run(h, 40, 2, cleared);
+  std::printf("{\"create\":true,\"bytes\":%u,\"create_news\":%ld,"
+              "\"sweep\":{\"nan\":%ld,\"inf\":%ld,\"loud\":%ld,\"news\":%ld,\"peak\":%g},"
+              "\"jumps\":{\"nan\":%ld,\"inf\":%ld,\"loud\":%ld,\"news\":%ld,\"peak\":%g},"
+              "\"silence\":{\"nan\":%ld,\"inf\":%ld,\"denorm\":%ld,\"peak\":%g},"
+              "\"cleared\":{\"peak\":%g}}\n",
+              (unsigned)M.bytes, createNews,
+              sweep.nan, sweep.inf, sweep.loud, sweep.news, sweep.peak,
+              jumps.nan, jumps.inf, jumps.loud, jumps.news, jumps.peak,
+              silence.nan, silence.inf, silence.denorm, silence.peak, cleared.peak);
+  return 0;
+}
+'''
+
+
+def cfloat(v):
+    return repr(float(v)) + "f"
+
+
+def main():
+    a = argparse.ArgumentParser()
+    a.add_argument("id")
+    a.add_argument("--carte")
+    o = a.parse_args()
+    mid = o.id
+    res = {"ok": False, "id": mid, "errors": [], "warnings": []}
+    folder = os.path.join(ml.MODULES_DIR, mid)
+    if not os.path.isfile(os.path.join(folder, "module.json")):
+        res["errors"].append("pas de module « %s » (src/audio/modules/%s/module.json)" % (mid, mid))
+        print(json.dumps(res, ensure_ascii=False))
+        return 1
+    m = ml.load(mid)
+    res["errors"] += ml.check(m, folder)
+    if res["errors"]:
+        for e in res["errors"]:
+            print("  ✗ " + e)
+        print(json.dumps(res, ensure_ascii=False))
+        return 1
+    print("  ✓ module.json")
+
+    params = ", ".join("{%s, %s, %s, %s, %s, %s, %s}" % (
+        json.dumps(p["id"]), json.dumps(ml.card_name(m, p)), json.dumps(p["zone"]) if p.get("zone") else "nullptr",
+        cfloat(p["def"]), cfloat(p["min"]), cfloat(p["max"]), "true" if p.get("scale") == "log" else "false")
+        for p in m["params"])
+    ops = ("FaustModule<%s>" % m["class"]) if m["kind"] == "faust" else m["class"]
+    src = (HARNESS.replace("@ID@", mid).replace("@HEADER@", m["header"]).replace("@PARAMS@", params)
+           .replace("@OPS@", ops).replace("@PREFIX@", m["prefix"]).replace("@NP@", str(len(m["params"]))))
+    with tempfile.TemporaryDirectory() as tmp:
+        cpp, exe = os.path.join(tmp, "check.cpp"), os.path.join(tmp, "check")
+        with open(cpp, "w") as f:
+            f.write(src)
+        cc = subprocess.run(["c++", "-std=c++17", "-O2", "-Wall", "-Wno-unused-function", "-I", ml.MODULES_DIR,
+                             "-o", exe, cpp], capture_output=True, text=True)
+        if cc.returncode:
+            res["errors"].append("ne compile pas sur l'ordinateur : " + (cc.stderr.strip().splitlines() or ["?"])[0])
+            res["compiler"] = cc.stderr[-3000:]
+            print("  ✗ compilation\n" + cc.stderr[-1500:])
+            print(json.dumps(res, ensure_ascii=False))
+            return 1
+        warn = [l for l in cc.stderr.splitlines() if "warning:" in l and "/" + mid + "/" in l]
+        if warn:
+            res["warnings"].append("%d avertissement(s) du compilateur dans le module" % len(warn))
+        print("  ✓ compile sur l'ordinateur (%s)" % ops)
+        run = subprocess.run([exe], capture_output=True, text=True, timeout=120)
+    if run.returncode:
+        res["errors"].append("l'exécution s'arrête (code %d) : %s" % (run.returncode, run.stderr.strip()[:200]))
+        print(json.dumps(res, ensure_ascii=False))
+        return 1
+    r = json.loads(run.stdout.strip().splitlines()[-1])
+    res["measures"] = r
+    E, W = res["errors"], res["warnings"]
+    if not r.get("create"):
+        E.append("create() rend null")
+    else:
+        res["bytes"] = r["bytes"]
+        if r["bytes"] > 512 * 1024:
+            E.append("%d octets : plus de 512 Ko de PSRAM pour un effet" % r["bytes"])
+        elif r["bytes"] > 32 * 1024:
+            W.append("%d octets : au-delà de 32 Ko, l'état ne tient plus dans le cache de la carte (la leçon de freeverb, §209)" % r["bytes"])
+        for phase, label in (("sweep", "balayage des paramètres"), ("jumps", "sauts min <-> max")):
+            s = r[phase]
+            if s["nan"] or s["inf"]:
+                E.append("%s : %d NaN, %d infini(s) — un NaN ne quitte jamais une récursion (§229)" % (label, s["nan"], s["inf"]))
+            if s["loud"]:
+                E.append("%s : %d échantillon(s) au-delà de +36 dB (crête %.3g)" % (label, s["loud"], s["peak"]))
+            if s["news"]:
+                E.append("%s : %d allocation(s) dans compute() — interdit sur le chemin audio" % (label, s["news"]))
+        s = r["silence"]
+        if s["nan"] or s["inf"]:
+            E.append("silence après le bruit : %d NaN, %d infini(s)" % (s["nan"], s["inf"]))
+        if s["denorm"]:
+            W.append("silence après le bruit : %d valeur(s) dénormale(s) en sortie — sur la carte, une queue qui coûte" % s["denorm"])
+        if r["cleared"]["peak"] > 1e-6:
+            E.append("après clear(), le silence ne donne pas le silence (crête %.3g)" % r["cleared"]["peak"])
+    if not E:
+        print("  ✓ exécuté : %d octets, crête %.3g au balayage, %.3g aux sauts" % (
+            r["bytes"], r["sweep"]["peak"], r["jumps"]["peak"]))
+
+    if o.carte:
+        try:
+            with urllib.request.urlopen("http://%s/api/audio/costs" % o.carte, timeout=5) as f:
+                costs = json.load(f)
+            c = (costs.get("processes") or {}).get(mid)
+            if c is None:
+                W.append("la carte ne porte pas ce module (son image ne l'a pas dans sa recette)")
+            elif not c.get("measures"):
+                W.append("la carte porte ce module mais ne l'a pas encore joué : le placer dans une cue, jouer, relancer")
+            else:
+                budget = costs.get("budget") or 5000
+                res["card"] = {"mean": c["mean"], "p99": c["p99"], "budget": budget,
+                               "percent": round(100.0 * c["mean"] / budget, 1)}
+                print("  ✓ sur la carte : %.0f cycles/échantillon (p99 %.0f), %.1f %% du cœur 1" % (
+                    c["mean"], c["p99"], 100.0 * c["mean"] / budget))
+        except Exception as e:  # noqa: BLE001
+            W.append("carte injoignable (%s)" % e)
+    for w in W:
+        print("  ! " + w)
+    for e in E:
+        print("  ✗ " + e)
+    res["ok"] = not E
+    print(("  VERT : " if res["ok"] else "  ROUGE : ") + mid)
+    print(json.dumps(res, ensure_ascii=False))
+    return 0 if res["ok"] else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
