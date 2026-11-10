@@ -1,5 +1,6 @@
 #!/bin/bash
-# scripts/faust2cpp.sh — a Faust .dsp translated to a C++ class for the firmware.
+# scripts/faust2cpp.sh — a Faust .dsp translated to a C++ class for the firmware: the bench's
+# (freeverb). An EFFECT of the card is a module: scripts/modules/import-faust.py (MESURES §284).
 #
 #   bash scripts/faust2cpp.sh src/audio/faust/freeverb.dsp FaustFreeverb
 #   -> src/audio/faust/FaustFreeverb.h

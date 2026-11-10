@@ -1,6 +1,7 @@
 #pragma once
-/* THE EFFECTS OF THE CARD (MESURES §209-210, §230): low-passes and light reverbs, both
- * Faust (src/audio/faust/), placed as in the web version — an FX track treats the SUM of its
+/* THE EFFECTS OF THE CARD (MESURES §209-210, §230, §284): the MODULES this firmware carries
+ * (src/audio/modules/<id>/, the registry generated from a recipe — today a low-pass and a light
+ * reverb, both Faust), placed as in the web version — an FX track treats the SUM of its
  * group's instruments, and an FX of the MIX zone the sum of all the groups:
  *
  *   group 1's instruments ─ + ─ its FX, in track order ─┐
@@ -8,13 +9,14 @@
  *   instruments of a group without FX, of no group ─────┘
  *
  * Per cue slot (§212) a CHAIN of at most PER_SLOT effects. The cue says it (engine -2):
- *   fx=low-pass:<block>:<group>:<cutoff>:<q>,ambience:<block>:<group>:<wet>:<decay>:<damp>,…
+ *   fx=<module>:<block>:<group>:<setting 1>:<setting 2>…,…   (settings in module.json order)
+ *   e.g. fx=low-pass:<block>:<group>:<cutoff>:<q>,ambience:<block>:<group>:<wet>:<decay>:<damp>
  *   fxmix=<the MIX zone's group>
  * in the order the signal takes them; the group is the app's rank (1 for the first group, the
  * MIX zone after them — the numbering of the instruments' grp= and of the learnt-CC table, §221).
  * A cue without `fx` has no effect. Live: POST /api/audio/fx, the same two keys — the whole
  * chain of the cue that plays. A learnt CC (CcMap, §228) moves the effects of its kind in the
- * FX block's group: "lp_cutoff", "lp_q", "rv_wet", "rv_decay", "rv_damp".
+ * FX block's group, by its card name: the module's prefix, "_", the parameter ("lp_cutoff").
  *
  * Writers (the cue, the route, a CC) post a chain; the audio task adopts it at the start of a
  * block. An effect that stays the same block keeps its state — removing a neighbour does not
@@ -25,7 +27,7 @@
  * cache, §209). Measured on core 1: reverb 360-730 cycles/sample (7-15 % of the budget); the
  * low-pass 230-310 (5-6 %) — a state-variable filter since §229 (the biquad went unstable near
  * 20 Hz and killed the cue's sound). Four reverbs in a cue: up to 60 % of core 1 — the guard
- * (shed) drops the reverbs, then the low-passes, until the next cue. */
+ * (shed) drops the dearest kind measured, then the next, until the next cue. */
 #include <Arduino.h>
 
 namespace Effects {
@@ -42,8 +44,8 @@ constexpr uint8_t PER_SLOT = 4;
 bool configureFromCue(uint8_t slot, const String& params, String& reason);
 void off(uint8_t slot);                      // no effect in that slot
 /* One parameter, live, in the slots of `slots` (a bit each), on the effects of its kind in
- * `group` (0: every group) — or of `bloc` alone (0: any), an envelope's (§271): "lp_cutoff" (Hz),
- * "lp_q", "rv_wet" (0..1), "rv_decay" (s), "rv_damp" (0..1) — a learnt CC moves the effects of
+ * `group` (0: every group) — or of `bloc` alone (0: any), an envelope's (§271): its card name,
+ * "lp_cutoff" (Hz), "rv_wet" (0..1)… — a learnt CC moves the effects of
  * the cue whose branch it came out of (§212, §228). False: unknown name. */
 bool setParam(const char* name, float value, uint8_t slots = 0xFF, uint8_t group = 0, uint32_t bloc = 0);
 /* Is `name` one of setParam's? The CC table asks (§228): such a target is an effect's. */
@@ -70,8 +72,8 @@ void processMix(uint8_t slot, float* l, float* r, size_t frames);
 /* The slot is emptied (its Release over, or cut): what its effects still hold goes — the next
  * cue in that slot starts from silence. */
 void clear(uint8_t slot);
-/* The guard (AudioEngine): core 1 is over budget — drop the reverbs, then the low-passes,
- * until the next cue. Says so once. */
+/* The guard (AudioEngine): core 1 is over budget — drop the dearest kind of effect that runs
+ * (measured by ProcessCosts; the heaviest in PSRAM when nothing is measured), until the next cue. */
 void shed();
 
 }  // namespace Effects

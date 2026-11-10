@@ -1,0 +1,117 @@
+"""What a module is, read and checked (MESURES §284): shared by generate-registry.py,
+import-faust.py and check-module.py. A module is a folder src/audio/modules/<id>/ holding its
+module.json; see src/audio/modules/Module.h and MODULES_PORTAGE.md."""
+import json
+import os
+import re
+
+ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+MODULES_DIR = os.path.join(ROOT, "src", "audio", "modules")
+
+ID_RE = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
+PREFIX_RE = re.compile(r"^[a-z][a-z0-9]{0,5}$")
+PARAM_RE = re.compile(r"^[a-z][a-z0-9_]*$")
+CARD_NAME_MAX = 15            # CcMap: char cible[16]
+PARAMS_MAX = 8                # FaustModule ZONES_MAX
+ROLES = {"fx"}
+KINDS = {"faust", "cpp"}
+# The project's rule (25/10): permissive licences only — or our own.
+LICENSES = {"proprietary", "mit", "bsd-2-clause", "bsd-3-clause", "isc", "zlib", "apache-2.0",
+            "unlicense", "public-domain", "cc0-1.0"}
+# The pictures the app's grid knows how to draw (js/ui/block-view.js), and the parameters each reads.
+PICTURES = {"lowpass": ("f", "q"), "decay": ("decay", "damp", "wet")}
+# What the card declares of a module (GET /api/audio/modules): module.json without the build's fields.
+BUILD_ONLY = {"kind", "source", "class", "header"}
+
+
+def module_ids():
+    """Every folder of src/audio/modules that holds a module.json, sorted."""
+    if not os.path.isdir(MODULES_DIR):
+        return []
+    return sorted(d for d in os.listdir(MODULES_DIR)
+                  if os.path.isfile(os.path.join(MODULES_DIR, d, "module.json")))
+
+
+def load(mid):
+    with open(os.path.join(MODULES_DIR, mid, "module.json"), encoding="utf-8") as f:
+        return json.load(f)
+
+
+def card_name(m, p):
+    return m["prefix"] + "_" + p["id"]
+
+
+def check(m, folder=None):
+    """The list of what is wrong with a module.json (empty: it is fine)."""
+    e = []
+    mid = m.get("id", "")
+    if not ID_RE.match(mid):
+        e.append("id « %s » : des minuscules, des chiffres et des tirets" % mid)
+    if folder and os.path.basename(folder.rstrip("/")) != mid:
+        e.append("le dossier doit porter l'id (« %s »)" % mid)
+    if not m.get("label"):
+        e.append("label manquant")
+    if m.get("role") not in ROLES:
+        e.append("role « %s » : seulement %s pour l'instant" % (m.get("role"), sorted(ROLES)))
+    if m.get("kind") not in KINDS:
+        e.append("kind « %s » : %s" % (m.get("kind"), sorted(KINDS)))
+    if not PREFIX_RE.match(m.get("prefix", "")):
+        e.append("prefix « %s » : une lettre puis 0 à 5 lettres ou chiffres" % m.get("prefix"))
+    if m.get("inputs", 2) != 2 or m.get("outputs", 2) != 2:
+        e.append("un effet est stéréo : 2 entrées, 2 sorties (Faust : process = fx, fx;)")
+    if not m.get("class"):
+        e.append("class manquante (la classe C++)")
+    if not m.get("header"):
+        e.append("header manquant (le .h de la classe)")
+    elif folder and not os.path.isfile(os.path.join(folder, m["header"])):
+        e.append("header « %s » absent du dossier" % m["header"])
+    params = m.get("params")
+    if not isinstance(params, list) or not params:
+        e.append("params : au moins un paramètre")
+        params = []
+    if len(params) > PARAMS_MAX:
+        e.append("au plus %d paramètres" % PARAMS_MAX)
+    seen = set()
+    for p in params:
+        pid = p.get("id", "")
+        if not PARAM_RE.match(pid):
+            e.append("paramètre « %s » : minuscules, chiffres, _" % pid)
+        if pid in seen:
+            e.append("paramètre « %s » en double" % pid)
+        seen.add(pid)
+        if pid == "volume":
+            e.append("« volume » est le gain du bloc, pas un paramètre de module")
+        if m.get("prefix") and len(card_name(m, p)) > CARD_NAME_MAX:
+            e.append("« %s » : %d caractères au plus pour le nom de carte" % (card_name(m, p), CARD_NAME_MAX))
+        try:
+            lo, hi, d = float(p["min"]), float(p["max"]), float(p["def"])
+            if not lo < hi:
+                e.append("« %s » : min < max" % pid)
+            if not lo <= d <= hi:
+                e.append("« %s » : le défaut hors des bornes" % pid)
+            if p.get("scale") == "log" and lo <= 0:
+                e.append("« %s » : une échelle log exige min > 0" % pid)
+        except (KeyError, TypeError, ValueError):
+            e.append("« %s » : min, max et def numériques" % pid)
+        if m.get("kind") == "faust" and not p.get("zone"):
+            e.append("« %s » : zone (le libellé du curseur Faust) manquante" % pid)
+    pic = m.get("picture")
+    if pic is not None:
+        if pic.get("type") not in PICTURES:
+            e.append("picture.type « %s » : %s (ou pas d'image : la grille montre ses paramètres)" % (pic.get("type"), sorted(PICTURES)))
+        else:
+            for role in PICTURES[pic["type"]]:
+                if pic.get(role) not in seen:
+                    e.append("picture.%s : l'id d'un paramètre du module" % role)
+    prov = m.get("provenance") or {}
+    lic = str(prov.get("license", "")).lower()
+    if lic not in LICENSES:
+        e.append("provenance.license « %s » : une licence permissive (%s)" % (lic, ", ".join(sorted(LICENSES))))
+    if not prov.get("author"):
+        e.append("provenance.author manquant")
+    return e
+
+
+def declared(m):
+    """What the card declares of it."""
+    return {k: v for k, v in m.items() if k not in BUILD_ONLY}

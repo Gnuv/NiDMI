@@ -12,7 +12,8 @@ extern "C" void nidmi_requestCrash();   // NiDMI.cpp: the loop panics (§244)
 #include "../audio/SfzStore.h"
 #include "../audio/DspBench.h"
 #include "../audio/SynthVoice.h"    // the synth voice beside the sampler (§210)
-#include "../audio/Effects.h"       // the low-pass and the reverb (§210)
+#include "../audio/Effects.h"       // the effects of the card (§210)
+#include "../audio/modules/Module.h" // the modules this firmware carries (§284)
 #include "../audio/ProcessCosts.h"  // what each process costs on this card (§231)
 #include "../midi/MidiRouter.h"
 #include "../midi/CcMap.h"
@@ -383,15 +384,24 @@ void setupAudioAPI(AsyncWebServer& server) {
         request->send(200, "application/json", ProcessCosts::json());
     });
 
+    /* THE MODULES THIS FIRMWARE CARRIES (§284): each one's module.json, as the registry was
+     * generated from the recipe of the build — the app draws its menus, faceplates, CC prefixes
+     * and cue keys from it; a module the image does not carry does not exist in the app. Read
+     * once when the app starts; a constant of the flash, never walked. */
+    server.on("/api/audio/modules", HTTP_GET, [](AsyncWebServerRequest *request){
+        request->send(200, "application/json", Modules::json());
+    });
+
     /* WHAT EACH BLOCK HOLDS IN MEMORY (§235), for the blocks of the grid: each sound in PSRAM
      * (a streamed one holds 0: its clips' heads are counted apart, `heads`), each kit held, what
      * one effect and one synth voice hold once allocated. The app reads it when it connects and
      * when NIDMI_MEM changes — never polled. Single words of the stores: nothing walked on the SD. */
     server.on("/api/audio/memory", HTTP_GET, [](AsyncWebServerRequest *request){
         String j = String("{\"sounds\":") + SampleStore::memoryJson() + ",\"kits\":" + SfzStore::memoryJson()
-                 + ",\"effects\":{\"low-pass\":" + String((unsigned)Effects::bytesOf("low-pass"))
-                 + ",\"ambience\":" + String((unsigned)Effects::bytesOf("ambience"))
-                 + "},\"synth_voice\":" + String((unsigned)SynthVoice::bytesPerVoice())
+                 + ",\"effects\":{";
+        for (uint8_t i = 0; i < Modules::FX_COUNT; i++)          // the modules this firmware carries (§284)
+            j += String(i ? "," : "") + "\"" + Modules::FX[i]->id + "\":" + String((unsigned)Modules::FX[i]->bytes);
+        j += String("},\"synth_voice\":") + String((unsigned)SynthVoice::bytesPerVoice())
                  + ",\"heads\":" + String((unsigned)SdStream::headsBytes()) + "}";
         request->send(200, "application/json", j);
     });

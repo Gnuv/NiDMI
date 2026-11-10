@@ -1,5 +1,6 @@
 // src/audio/ProcessCosts.cpp — what each process costs on this card (MESURES §231). See the header.
 #include "ProcessCosts.h"
+#include "modules/Module.h"
 #include "../config/EcrituresDifferees.h"
 #include "../diag/SurveillantFlash.h"
 #include <Preferences.h>
@@ -153,8 +154,12 @@ String json() {
   j += "{\"budget\":" + String(budget) + ",\"firmware\":\"" NIDMI_FW_VERSION "\",\"processes\":{";
   if (meters) {
     struct Simple { const char* id; uint8_t kind; uint8_t core; const char* per; };
+    for (uint8_t i = 0; i < Modules::FX_COUNT; i++) {   // the effects this firmware carries (§284)
+      j += "\""; j += Modules::FX[i]->id; j += "\":{\"core\":1,\"per\":\"effect\",";
+      meterJson(j, meters[FX + i]);
+      j += "},";
+    }
     static const Simple simple[] = {
-      {"low-pass", LOW_PASS, 1, "effect"}, {"ambience", AMBIENCE, 1, "effect"},
       {"play-sf", PLAY_SF, 1, "voice"}, {"play-list", PLAY_LIST, 1, "voice"},
       {"play-sfz", PLAY_SFZ, 1, "voice"},
     };
@@ -179,5 +184,7 @@ String json() {
   j += "}}";
   return j;
 }
+
+float mean(uint8_t kind) { return (meters && kind < KINDS && meters[kind].n) ? meters[kind].mean : 0.0f; }
 
 }  // namespace ProcessCosts

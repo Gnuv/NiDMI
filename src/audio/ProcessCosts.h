@@ -21,16 +21,17 @@
  * not announced (Differe::nvsQuietString): a measurement is not something the user made, the
  * title bar's "waiting for the silence" does not wait for it. */
 #include <Arduino.h>
+#include "modules/Modules.gen.h"
 
 namespace ProcessCosts {
 
 enum Kind : uint8_t {
-  LOW_PASS, AMBIENCE,            // an effect (core 1)
   PLAY_SF,                       // a sample voice (core 1)
   PLAY_LIST, PLAY_LIST_STREAM,   // a clip of a play list: from memory, streamed from the SD
   PLAY_SFZ,                      // a kit voice (core 1)
   PLAITS,                        // a Plaits voice, engine 0 (core 0) — engine e is PLAITS + e
-  KINDS = PLAITS + 24
+  FX = PLAITS + 24,              // an effect (core 1): module i of the registry is FX + i (§284)
+  KINDS = FX + Modules::FX_COUNT
 };
 
 /* At start: the meters (PSRAM), and what this firmware measured before. Once. */
@@ -50,6 +51,9 @@ void noteSynth(int engine, uint32_t cycles, uint32_t frames);
 // ── Loop ─────────────────────────────────────────────────────────────────────
 /* What was measured since the last time, posted for the silence once a minute at most. */
 void loop();
+
+/* The mean measured for `kind`, in cycles per sample; 0 when not measured yet (Effects::shed). */
+float mean(uint8_t kind);
 
 /* JSON for GET /api/audio/costs. */
 String json();

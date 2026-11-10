@@ -11,9 +11,9 @@
 #include <new>
 #include <PlaitsDSP.h>
 #include "AudioEngine.h"
-#include "faust/FaustLowpass.h"
+#include "modules/low-pass/FaustLowpass.h"   // the bench needs both modules in its image
 #include "faust/FaustFreeverb.h"
-#include "faust/FaustAmbience.h"
+#include "modules/ambience/FaustAmbience.h"
 
 namespace DspBench {
 namespace {

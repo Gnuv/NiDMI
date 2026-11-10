@@ -1,0 +1,81 @@
+{
+  "id": "ambience",
+  "label": "Ambience",
+  "role": "fx",
+  "family": "reverb",
+  "kind": "faust",
+  "source": "ambience.dsp",
+  "class": "FaustAmbience",
+  "header": "FaustAmbience.h",
+  "prefix": "rv",
+  "inputs": 2,
+  "outputs": 2,
+  "params": [
+    {
+      "id": "wet",
+      "zone": "wet",
+      "label": "Dosage",
+      "min": 0,
+      "max": 1,
+      "def": 0.25,
+      "step": 0.01
+    },
+    {
+      "id": "decay",
+      "zone": "decay",
+      "label": "Durée (s)",
+      "min": 0.1,
+      "max": 4,
+      "def": 1.2,
+      "step": 0.01,
+      "unit": "s"
+    },
+    {
+      "id": "damp",
+      "zone": "damp",
+      "label": "Amortissement",
+      "min": 0,
+      "max": 0.9,
+      "def": 0.35,
+      "step": 0.01
+    }
+  ],
+  "ui": {
+    "sections": [
+      {
+        "label": "Réverbe",
+        "params": [
+          {
+            "id": "decay",
+            "label": "Durée"
+          },
+          {
+            "id": "damp",
+            "label": "Amorti"
+          },
+          "wet"
+        ]
+      },
+      {
+        "label": "Sortie",
+        "params": [
+          "volume"
+        ]
+      }
+    ]
+  },
+  "picture": {
+    "type": "decay",
+    "decay": "decay",
+    "damp": "damp",
+    "wet": "wet"
+  },
+  "provenance": {
+    "tool": "faust",
+    "origin": "own",
+    "license": "proprietary",
+    "author": "NiDMI",
+    "notes": "Réverbe légère faite pour la carte : deux passe-tout diffusants, puis quatre lignes en réseau à rétroaction (Hadamard), amorties ; 18 Ko, tient dans le cache (MESURES §209).",
+    "compiler": "FAUST Version 2.88.0"
+  }
+}

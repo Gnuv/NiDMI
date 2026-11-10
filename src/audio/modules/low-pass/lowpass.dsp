@@ -23,7 +23,7 @@
 declare name "nidmi-lowpass";
 import("stdfaust.lib");
 
-cutoff = hslider("cutoff[unit:Hz]", 800, 20, 20000, 1);
+cutoff = hslider("cutoff[unit:Hz]", 1200, 20, 20000, 1);
 q      = hslider("q", 0.707, 0.5, 20, 0.01);
 
 g = tan(ma.PI * min(cutoff, 0.45 * ma.SR) / ma.SR) : si.smoo;
