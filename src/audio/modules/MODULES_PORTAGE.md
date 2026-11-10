@@ -1,0 +1,105 @@
+# Porter un module pour la carte NiDMI
+
+> Pour une IA comme pour quiconque (MESURES §284). Un module est un EFFET stéréo que la carte
+> fait tourner sur son cœur audio. Ce guide dit quoi écrire ; le **banc de conformité** dit si
+> c'est juste. Un module n'est fini que lorsque le banc est VERT.
+
+## 1. Le plus court chemin : Faust
+
+Écrire un `.dsp` dont le `process` a **deux entrées et deux sorties**, puis :
+
+```bash
+python3 scripts/modules/import-faust.py mon-effet.dsp mon-effet --prefix me --label "Mon effet" \
+        --family filter --license mit --author "Qui l'a écrit"
+python3 scripts/modules/check-module.py mon-effet
+```
+
+L'importeur écrit `src/audio/modules/mon-effet/` : le `.dsp`, la classe C++ (`FaustMonEffet.h`, jamais
+éditée à la main) et `module.json`. Les paramètres viennent des curseurs : `hslider("cutoff[unit:Hz][scale:log]",
+1200, 20, 20000, 1)`. Rien d'autre à écrire.
+
+Règles pour un `.dsp` qui tient sur la carte :
+
+- **un effet mono se double** : `process = fx, fx;` ;
+- **pas de `tan`, `exp`, `pow` par échantillon** quand on peut les calculer une fois par bloc puis lisser
+  (`: si.smoo`) — sur la carte, une division coûte un appel de fonction (`__divsf3`) : l'inverse d'un nombre
+  passe par `ffunction(float nidmi_inverse(float), "FaustArch.h", "")` (voir `low-pass/lowpass.dsp`) ;
+- **l'état tient dans le cache** : au-delà de 32 Ko de lignes à retard, chaque lecture va chercher la PSRAM
+  (la freeverb de 149 Ko prenait 75 % d'un cœur, §209) ; des longueurs premières et courtes ;
+- **un filtre récursif doit rester stable à toutes ses bornes** : le biquad lissé coefficient par coefficient
+  divergeait près de 20 Hz, et un NaN ne quitte jamais une récursion (§229) — préférer un filtre à variables
+  d'état (Simper / Zavalishin) ;
+- les défauts des curseurs sont ceux que l'app proposera.
+
+## 2. Le C++ à la main (`"kind": "cpp"`)
+
+Pour du code qui n'est pas du Faust (Airwindows, STK, une réécriture d'après une spécification) : une classe
+qui offre, en **statique**, ce que `FaustModule<T>` offre (voir `FaustModule.h`) :
+
+```cpp
+struct MonEffet {
+  static void* create(void* mem, int sampleRate, const Modules::Module& self); // placement new dans mem
+  static void  compute(void* h, int frames, float** in, float** out);          // in[0..1] -> out[0..1]
+  static void  clear(void* h);                                                 // repartir du silence
+  static void  set(void* h, uint8_t i, float v);                               // paramètre i, déjà borné
+  static constexpr uint32_t bytes();                                           // sizeof de l'état
+};
+```
+
+et dans `module.json` : `"kind": "cpp"`, `"class": "MonEffet"`, `"header": "MonEffet.h"`, des paramètres sans
+`zone`. Sur le chemin audio (`compute`) : **aucune allocation, aucun verrou, aucune entrée-sortie, aucun
+`double`** (le S3 n'a d'unité flottante que simple précision), `sinf`/`expf` plutôt que leurs versions
+`double`. Tout l'état dans la mémoire que `create` reçoit (la carte la prend en PSRAM).
+
+## 3. Le `module.json`
+
+```json
+{
+  "id": "mon-effet", "label": "Mon effet", "role": "fx", "family": "filter",
+  "kind": "faust", "source": "mon-effet.dsp", "class": "FaustMonEffet", "header": "FaustMonEffet.h",
+  "prefix": "me", "inputs": 2, "outputs": 2,
+  "params": [
+    { "id": "cutoff", "zone": "cutoff", "label": "Coupure (Hz)", "min": 20, "max": 20000, "def": 1200,
+      "step": 1, "unit": "Hz", "scale": "log" }
+  ],
+  "ui": { "sections": [ { "label": "Filtre", "params": ["cutoff"] }, { "label": "Sortie", "params": ["volume"] } ] },
+  "picture": { "type": "lowpass", "f": "cutoff", "q": "q" },
+  "provenance": { "tool": "faust", "origin": "own", "license": "mit", "author": "…", "notes": "…" },
+  "upstream": "aw-…"
+}
+```
+
+- `id` en tirets (la clé de cue, le `procFile` de l'app) ; le dossier porte l'id ;
+- `prefix` : 1 à 6 caractères ; `<prefix>_<param>` est le nom de carte d'un paramètre (un CC appris, une
+  automation) et tient en **15 caractères** ; unique parmi les modules ;
+- **l'ordre des `params` est celui de la ligne de cue** (`fx=mon-effet:<bloc>:<groupe>:<v1>:<v2>…`) : ne pas
+  le changer après coup ; au plus 8 paramètres ; `volume` est le gain du bloc, jamais un paramètre de module ;
+- `family` : une famille FX du catalogue de l'app (`app/shared/catalogue.json`, `fxFamilies`) ;
+- `ui` : la façade (la forme de `PROC_UI`, js/constants.js de l'app) ; facultatif ;
+- `picture` : l'image de la grille, `lowpass` (f, q) ou `decay` (decay, damp, wet) ; sans elle, les
+  paramètres en barres ;
+- **licence permissive** (MIT, BSD, ISC, zlib, Apache-2.0, CC0, domaine public) ou `proprietary` (le nôtre) :
+  jamais de LGPL ni de GPL — on réécrit d'après la spécification (règle du 25/10) ;
+- `upstream` : l'entrée du catalogue d'où il vient (`aw-*`, `stk-*`, `cdp-*`), le cas échéant.
+
+## 4. Le banc
+
+```bash
+python3 scripts/modules/check-module.py mon-effet                    # sur l'ordinateur
+python3 scripts/modules/check-module.py mon-effet --carte 192.168.7.1  # + le coût mesuré par la carte
+```
+
+Il vérifie le `module.json`, compile le module avec son adaptateur sur l'ordinateur, puis l'exécute :
+aucune allocation dans `compute`, chaque paramètre balayé (par octaves s'il en a) et sauté de borne à borne
+sur du bruit et des impulsions — ni NaN, ni infini, rien au-delà de +36 dB —, le silence qui suit (fini, sans
+dénormaux), `clear()`. **Rouge : corriger et relancer, ne pas livrer.** Les avertissements (`!`) se lisent :
+un état de plus de 32 Ko, des dénormaux.
+
+Vert, le module entre dans une recette (`recettes/*.json` du dépôt app, ou le panneau FIRMWARE) ; la carte le
+mesure en le jouant, et le banc avec `--carte` dit ce qu'il coûte réellement (part du cœur 1 : au-delà de
+~15 %, une cue ne peut en porter que peu).
+
+## 5. Ce qui n'est pas encore un module
+
+Les instruments (play-sf, play-list, play-sfz, Plaits), les effets à entrée latérale, les modules mono, les
+adaptateurs RNBO, Heavy et Cmajor : à venir (CONSTRUCTEUR_FIRMWARE.md, §8).
