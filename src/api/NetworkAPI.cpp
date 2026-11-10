@@ -78,6 +78,20 @@ void setupNetworkAPI(AsyncWebServer& server) {
         json += ",\"fw_variant\":\"" NIDMI_FW_VARIANT "\"";
         json += ",\"app_version\":\"" NIDMI_APP_VERSION "\"";
         json += ",\"sd\":\"" + String(SdCard::state()) + "\"";
+        /* The card's identity for the park app (nidmi-salle): the base MAC burnt in
+         * eFuse, the same through the cable and the WiFi, across reflashes and
+         * renames. Read from eFuse, not from the radio: valid with the WiFi off. */
+        {
+            const uint64_t mac = ESP.getEfuseMac();
+            char id[13];
+            snprintf(id, sizeof id, "%02x%02x%02x%02x%02x%02x",
+                     (unsigned)(mac & 0xff), (unsigned)((mac >> 8) & 0xff),
+                     (unsigned)((mac >> 16) & 0xff), (unsigned)((mac >> 24) & 0xff),
+                     (unsigned)((mac >> 32) & 0xff), (unsigned)((mac >> 40) & 0xff));
+            json += ",\"chip_id\":\"";
+            json += id;
+            json += "\"";
+        }
         json += "}";
         request->send(200, "application/json", json);
     });
