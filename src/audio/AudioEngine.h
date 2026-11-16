@@ -385,6 +385,9 @@ void arreterEchantillon(bool listesComprises = true);
  * how long the WHOLE sound lasts. False, with the reason: absent, or refused at its arrival. */
 bool previewSound(const char* name, uint32_t startMs, uint32_t& durationMs, String& reason);
 void stopPreview();
+/* A measured cue's click (§329): one short blip in the next audio block, higher and louder for the
+ * first beat of a bar. From any task: it only leaves a byte. */
+void click(bool accent);
 
 /* ── LES PLAY LIST (MESURES §196) ──────────────────────────────────────────
  * Une variante de playlist~ (Max) : une liste de CLIPS — un son, une

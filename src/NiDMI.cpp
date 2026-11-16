@@ -1033,6 +1033,11 @@ static void publierEtatsTransport(const Cues::Etat& e){
     FluxRegistry::update("sys.nextcue",  (float)(e.suivante + 1));   // 0 : pas de suivante
     FluxRegistry::update("sys.cueloop",  e.boucle ? 1 : 0);
     FluxRegistry::update("sys.autoplay", e.auDemarrage ? 1 : 0);
+    /* The measured cue (§329), said on each beat: 0 when the cue that plays has no measure. Three
+     * names only — the registry holds 32, the scripts' own settings included. */
+    FluxRegistry::update("sys.bpm",      e.bpm);
+    FluxRegistry::update("sys.bar",      (float)e.bar);
+    FluxRegistry::update("sys.beat",     (float)e.beat);
 }
 
 /* THE CUE THE BOARD PLAYS BY ITSELF — at boot, or when a composition opens — WAITS FOR THE SD'S

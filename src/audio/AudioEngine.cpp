@@ -1383,6 +1383,33 @@ static void _mixPreview() {
   }
 }
 
+/* THE CLICK OF A MEASURED CUE (MESURES §329). The sequencer asks (click(), one atomic byte: 1 a
+ * beat, 2 the first of a bar); the audio task plays it here, after the gate like the listening
+ * path: a damped resonator — two multiplications a frame for some 40 ms, no table, no memory,
+ * one sinf and one cosf per click. Silent, it costs a comparison. */
+volatile uint8_t clickAsked = 0;
+static void _mixClick() {
+  static float s1 = 0.0f, s2 = 0.0f, k1 = 0.0f, k2 = 0.0f;
+  const uint8_t asked = __atomic_exchange_n(&clickAsked, (uint8_t)0, __ATOMIC_RELAXED);
+  if (asked) {
+    const float sr = (float)(srReel ? srReel : SAMPLE_RATE);
+    const float w = 6.2831853f * (asked == 2 ? 1760.0f : 1175.0f) / sr;
+    const float r = expf(-1.0f / (0.007f * sr));               // falls to 1/e in 7 ms
+    k1 = 2.0f * r * cosf(w); k2 = r * r;
+    s1 = (asked == 2 ? 0.5f : 0.32f) * sinf(w); s2 = 0.0f;
+  }
+  if (s1 == 0.0f && s2 == 0.0f) return;
+  const float g = gVolume * 32767.0f;
+  for (size_t i = 0; i < FRAMES; i++) {
+    const float y = s1, n = k1 * s1 - k2 * s2;
+    s2 = s1; s1 = n;
+    const float l = entrelace[2 * i] + y * g, r = entrelace[2 * i + 1] + y * g;
+    entrelace[2 * i]     = (int16_t)(l > 32767.f ? 32767.f : (l < -32768.f ? -32768.f : l));
+    entrelace[2 * i + 1] = (int16_t)(r > 32767.f ? 32767.f : (r < -32768.f ? -32768.f : r));
+  }
+  if (fabsf(s1) + fabsf(s2) < 1e-4f) { s1 = 0.0f; s2 = 0.0f; }   // over: no denormals left to chew
+}
+
 void boucleAudio(void*) {
   /* 95 % of a block's cycles: 240 MHz, 120 frames at the real rate. */
   const uint32_t budgetBloc = (uint32_t)((uint64_t)getCpuFrequencyMhz() * 1000000ULL * FRAMES
@@ -1478,6 +1505,7 @@ void boucleAudio(void*) {
       gateGain = 1.0f;
     }
     _mixPreview();                       // the listening path: after the gate, STOP does not silence it (§252)
+    _mixClick();                         // a measured cue's click (§329)
     /* The gate closed (or opened again before: STOP stops them all the same): the slots that
      * were playing are drained — not one a cue arrived in since (§212). */
     if (stopVoices && (gateGain <= 0.0f || !gSilence)) {
@@ -2691,6 +2719,8 @@ void arreterEchantillon(bool listesComprises) {
   for (uint8_t v = 0; v < VOIX_MAX; v++)
     if (listesComprises || voixEch[v].liste < 0) voixEch[v].actif = false;
 }
+
+void click(bool accent) { __atomic_store_n(&clickAsked, (uint8_t)(accent ? 2 : 1), __ATOMIC_RELAXED); }
 
 void stopPreview() {
   portENTER_CRITICAL(&previewMux);

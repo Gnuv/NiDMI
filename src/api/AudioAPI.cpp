@@ -917,7 +917,7 @@ void setupAudioAPI(AsyncWebServer& server) {
                       + "\",\"index\":" + Cues::indexCourant()
                       + ",\"lecture\":" + String(Cues::enLecture() ? "true" : "false")
                       + ",\"restant\":" + String(Cues::restantSec(), 2)
-                      + ",\"pause\":" + String(Cues::enPause() ? "true" : "false") + "}");
+                      + ",\"pause\":" + String(Cues::enPause() ? "true" : "false") + Cues::meterJson() + "}");
     });
     /* PAUSE : le TEMPS gele, le SON continue. La porte de silence ne bouge
      * pas — seul l'arret la ferme — donc une note tenue reste tenue.
@@ -928,32 +928,34 @@ void setupAudioAPI(AsyncWebServer& server) {
                       String("{\"status\":\"ok\",\"index\":") + Cues::indexCourant()
                       + ",\"lecture\":" + String(Cues::enLecture() ? "true" : "false")
                       + ",\"restant\":" + String(Cues::restantSec(), 2)
-                      + ",\"pause\":" + String(Cues::enPause() ? "true" : "false") + "}");
+                      + ",\"pause\":" + String(Cues::enPause() ? "true" : "false") + Cues::meterJson() + "}");
     });
     server.on("/api/cues/stop", HTTP_POST, [](AsyncWebServerRequest *request){
         Cues::arreter();
         request->send(200, "application/json", String("{\"status\":\"ok\",\"index\":") + Cues::indexCourant()
                       + ",\"lecture\":" + String(Cues::enLecture() ? "true" : "false")
                       + ",\"restant\":" + String(Cues::restantSec(), 2)
-                      + ",\"pause\":" + String(Cues::enPause() ? "true" : "false") + "}");
+                      + ",\"pause\":" + String(Cues::enPause() ? "true" : "false") + Cues::meterJson() + "}");
     });
     server.on("/api/cues/go", HTTP_POST, [](AsyncWebServerRequest *request){
         Cues::suivant();
         request->send(200, "application/json", String("{\"status\":\"ok\",\"index\":") + Cues::indexCourant()
                       + ",\"lecture\":" + String(Cues::enLecture() ? "true" : "false")
                       + ",\"restant\":" + String(Cues::restantSec(), 2)
-                      + ",\"pause\":" + String(Cues::enPause() ? "true" : "false") + "}");
+                      + ",\"pause\":" + String(Cues::enPause() ? "true" : "false") + Cues::meterJson() + "}");
     });
     server.on("/api/cues/goto", HTTP_POST, [](AsyncWebServerRequest *request){
         const int i = request->hasParam("i", true)
                     ? request->getParam("i", true)->value().toInt() : 0;
-        const bool ok = Cues::aller(i);
+        /* `bar=1`: a GO by hand, not a jump — held for the barline of a measured cue (§329). */
+        const bool held = request->hasParam("bar", true) && request->getParam("bar", true)->value() == "1";
+        const bool ok = held ? Cues::go(i) : Cues::aller(i);
         request->send(ok ? 200 : 404, "application/json",
                       String("{\"status\":\"") + (ok ? "ok" : "hors liste")
                       + "\",\"index\":" + Cues::indexCourant()
                       + ",\"lecture\":" + String(Cues::enLecture() ? "true" : "false")
                       + ",\"restant\":" + String(Cues::restantSec(), 2)
-                      + ",\"pause\":" + String(Cues::enPause() ? "true" : "false") + "}");
+                      + ",\"pause\":" + String(Cues::enPause() ? "true" : "false") + Cues::meterJson() + "}");
     });
     server.on("/api/cues/texte", HTTP_GET, [](AsyncWebServerRequest *request){
         request->send(200, "text/plain; charset=utf-8", Cues::contenu());
@@ -967,7 +969,7 @@ void setupAudioAPI(AsyncWebServer& server) {
         request->send(200, "application/json", String("{\"status\":\"ok\",\"index\":") + Cues::indexCourant()
                       + ",\"lecture\":" + String(Cues::enLecture() ? "true" : "false")
                       + ",\"restant\":" + String(Cues::restantSec(), 2)
-                      + ",\"pause\":" + String(Cues::enPause() ? "true" : "false") + "}");
+                      + ",\"pause\":" + String(Cues::enPause() ? "true" : "false") + Cues::meterJson() + "}");
     });
     /* LES OPTIONS DU TRANSPORT (MESURES §181) : `boucle` (apres la derniere cue,
      * la suivante est la premiere) et `au_demarrage` (la carte lance la cue 1 a
@@ -1005,6 +1007,7 @@ void setupAudioAPI(AsyncWebServer& server) {
                   * ferme. Le deduire d'un decompte non nul etait faux pour une
                   * cue infinie, qui ne decompte rien. */
                  + ",\"pause\":" + String(Cues::enPause() ? "true" : "false")
+                 + Cues::meterJson()   // the measured cue's count, the GO it holds (§329)
                  // Les options du transport (§181).
                  + ",\"boucle\":" + String(Cues::boucleActive() ? "true" : "false")
                  + ",\"au_demarrage\":" + String(Cues::lectureAuDemarrage() ? "true" : "false") + "}";

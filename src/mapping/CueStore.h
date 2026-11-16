@@ -90,6 +90,9 @@ void  pauser();
 void  suivant();           // GO   : cue suivante — la premiere apres la derniere si la liste boucle, rien sinon
 void  precedent();         // cue precedente (la derniere avant la premiere si la liste boucle)
 bool  aller(int index);    // saut direct
+/* A GO by hand to cue N (§329): held for the barline when the cue that plays is measured and asks
+ * for it — like suivant() ; otherwise the jump, at once. */
+bool  go(int index);
 bool  placeHead(int index);   // the head on cue N, nothing applied: the next PLAY plays it (resume after a crash, §244)
 void  boucle();            // appelee par nidmi_loop : avance les cues minutees
 
@@ -119,6 +122,10 @@ void  restaurerOptions();
 struct Etat {
   bool lecture, pause, boucle, auDemarrage;
   int  index, suivante, nombre;
+  /* A measured cue that plays (§329), said again on each beat: its tempo in quarter notes, one
+   * beat of its signature in ms, its bar and its beat from 1. All 0 otherwise. */
+  float bpm, beatMs;
+  int   bar, beat;
 };
 void  surChangement(void (*rappel)(const Etat&));
 void  annoncerEtat();      // republie l'etat (au demarrage, apres une liste)
@@ -127,6 +134,11 @@ bool  enLecture();
 bool  enPause();           // gelee — DIFFERENT d'arretee, et le son y coule encore
 int   indexCourant();
 float restantSec();        // temps restant sur la cue courante (0 si infinie)
+/* THE MEASURED CUE (§329): seconds since its first barline (0: not measured, or stopped), whether
+ * it holds a GO for a barline, and both as the tail of a transport answer's JSON. */
+float  elapsedSec();
+bool   goHeld();
+String meterJson();
 
 /* The synth voice's velocity gain in the cue that plays, live (§214): 0 or 1 (each note's
  * velocity sets the level). Under the sequencer's lock: a cue that arrives picks the voices too. */

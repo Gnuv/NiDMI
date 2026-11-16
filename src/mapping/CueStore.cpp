@@ -17,6 +17,7 @@
 #include <freertos/semphr.h>
 #include "../diag/Chronos.h"     // le retard des cues minutees, et ce que coute une cue (§172)
 #include <Preferences.h>          // les options du transport (§181)
+#include <esp_timer.h>            // the measured cue counts in microseconds (§329)
 
 namespace Cues {
 namespace {
@@ -61,6 +62,40 @@ float    _releaseSortant = 0.0f;
 bool     _enPause  = false;
 uint32_t _ecouleMs = 0;     // ce qui s'etait ecoule au moment de la pause
 float _dureeCourante = 0.0f;
+
+/* ── THE MEASURED CUE (MESURES §329) ──────────────────────────────────────────
+ * A cue's parameters may say `bars=8;sig=7/8;bpm=168` — a number of bars, a time signature, and
+ * the tempo of the signature's DENOMINATOR note (the app converts: the card needs no notion of a
+ * dotted quarter). The card then counts from the cue's first barline, in microseconds, each
+ * barline computed from that origin (never added up: nothing drifts) :
+ *   barend=follow  the next cue at the last barline (the line's duration says so too)
+ *   barend=hold    the bars go on, it waits for a GO
+ *   barend=loop    the count starts again at bar 1 until a GO
+ *   goat=bar|turn  a GO (the app's, a pedal's, s("sys.nextcue")) is HELD and leaves at the next
+ *                  barline, or at the end of the turn; absent, at once. A second GO while one is
+ *                  held leaves at once: the way out. A jump (goto, previous) is never held.
+ *   mclock=1       MIDI clock, 24 per quarter note, Start when it begins and Stop when it ends
+ *   click=1        a click on each beat, the first of the bar accented
+ * On each beat the bus says where the count is (r("sys.bar"), r("sys.beat"), r("sys.bpm") in
+ * quarter notes). All of it runs in the loop (1 ms a turn): the clock's ticks are right to the
+ * millisecond, no finer. */
+struct Meter {
+  bool     on = false;
+  uint16_t bars = 0;
+  uint8_t  num = 4, den = 4;
+  uint8_t  end = 0;        // 0 hold · 1 follow · 2 loop
+  uint8_t  goAt = 0;       // 0 at once · 1 the next barline · 2 the end of the turn
+  bool     clock = false, click = false;
+  double   beatUs = 0.0;   // one beat of the signature
+};
+Meter    _meter;
+int64_t  _meterT0Us = 0;         // the first barline
+int64_t  _meterPausedUs = 0;     // what had elapsed when the pause froze it
+int64_t  _beatSeen = -1;         // the last beat said (click, bus)
+int64_t  _clockSent = 0;         // MIDI clock ticks sent since the first barline
+bool     _clockRunning = false;  // Start was sent, Stop is owed
+int      _goHeld = -1;           // the cue a held GO goes to; -1: none
+int64_t  _goAtUs = 0;            // when it leaves
 
 // Decoupe "a|b|c" sans allouer de tableau : on avance de separateur en
 // separateur. Retourne le champ n (vide si absent).
@@ -1031,24 +1066,80 @@ String contenu() {
  *
  * Appele sous le verrou du sequenceur, depuis la boucle ou le serveur web :
  * `nidmi_ws_pousser` ne fait qu'empiler dans une file, loopTask envoie. */
+/* ── The measured cue: its parameters, its count ─────────────────────────── */
+static void _readMeter(const Cue& c) {
+  Meter m;
+  const int   bars = _valeurDe(c.params, "bars").toInt();
+  const float bpm  = _valeurDe(c.params, "bpm").toFloat();
+  const String sig = _valeurDe(c.params, "sig");
+  const int slash  = sig.indexOf('/');
+  const int num = slash > 0 ? sig.substring(0, slash).toInt() : 0;
+  const int den = slash > 0 ? sig.substring(slash + 1).toInt() : 0;
+  if (bars > 0 && bars <= 9999 && num > 0 && num <= 64 && den > 0 && den <= 64 && bpm >= 5.0f && bpm <= 2000.0f) {
+    m.on = true; m.bars = (uint16_t)bars; m.num = (uint8_t)num; m.den = (uint8_t)den;
+    m.beatUs = 60000000.0 / (double)bpm;
+    const String end = _valeurDe(c.params, "barend"), goat = _valeurDe(c.params, "goat");
+    m.end  = (end == "follow") ? 1 : (end == "loop") ? 2 : 0;
+    m.goAt = (goat == "bar") ? 1 : (goat == "turn") ? 2 : 0;
+    m.clock = _valeurDe(c.params, "mclock").toInt() > 0;
+    m.click = _valeurDe(c.params, "click").toInt() > 0;
+  }
+  _meter = m;
+}
+/* Microseconds since the first barline; frozen by a pause. */
+static int64_t _meterElapsedUs() {
+  if (!_meter.on) return 0;
+  if (_enPause) return _meterPausedUs;
+  return _lecture ? esp_timer_get_time() - _meterT0Us : 0;
+}
+/* A GO on the measured cue that plays: true when it is HELD for its barline. */
+static bool _holdGo(int target) {
+  if (!_lecture || !_meter.on || _meter.goAt == 0) return false;
+  if (_goHeld >= 0) { _goHeld = -1; return false; }             // the second GO leaves at once
+  const double el = (double)(esp_timer_get_time() - _meterT0Us);
+  const double unit = _meter.beatUs * _meter.num * (_meter.goAt == 2 ? _meter.bars : 1);
+  const double at = ceil(el / unit - 1e-6) * unit;
+  if (at - el < 20000.0) return false;                          // on the barline
+  _goHeld = target;
+  _goAtUs = _meterT0Us + (int64_t)at;
+  Serial.printf("[cues] GO tenu : la cue %d part a la barre, dans %.0f ms\n", target, (at - el) / 1000.0);
+  return true;
+}
+
+static void _fillEtat(Etat& e) {
+  const int n = nombre();
+  e.lecture = _lecture; e.pause = _enPause; e.boucle = _boucle; e.auDemarrage = _auDemarrage;
+  e.index = _index; e.nombre = n;
+  e.suivante = (n <= 0) ? -1 : ((_index + 1 < n) ? _index + 1 : (_boucle ? 0 : -1));
+  e.bpm = 0.0f; e.beatMs = 0.0f; e.bar = 0; e.beat = 0;
+  if (_meter.on && (_lecture || _enPause)) {
+    const int64_t beats = (int64_t)((double)_meterElapsedUs() / _meter.beatUs);
+    int64_t bar = beats / _meter.num;
+    if (_meter.end == 2) bar %= _meter.bars;
+    else if (_meter.end == 1 && bar >= _meter.bars) bar = _meter.bars - 1;
+    e.bar = (int)bar + 1; e.beat = (int)(beats % _meter.num) + 1;
+    e.beatMs = (float)(_meter.beatUs / 1000.0);
+    e.bpm = (float)(60000000.0 / _meter.beatUs * 4.0 / _meter.den);   // in quarter notes
+  }
+}
+
 static void _annoncer() {
   const int n = nombre();
   /* L'ETAT POUR LE BUS (§181), TOUJOURS : un bouton lit r("sys.cue") qu'un
    * onglet ecoute ou non. */
   if (_rappelEtat) {
     Etat e;
-    e.lecture = _lecture; e.pause = _enPause; e.boucle = _boucle; e.auDemarrage = _auDemarrage;
-    e.index = _index; e.nombre = n;
-    e.suivante = (n <= 0) ? -1 : ((_index + 1 < n) ? _index + 1 : (_boucle ? 0 : -1));
+    _fillEtat(e);
     _rappelEtat(e);
   }
   if (!nidmi_ws_quelqu_un_ecoute()) return;   // personne n'ecoute : rien a dire
-  char trame[80];
+  char trame[112];
   /* CINQ CHAMPS : le dernier dit GELEE. Ajoute en queue — l'app destructure,
-   * une trame a quatre champs reste donc lisible par une app a jour. */
-  snprintf(trame, sizeof trame, "NIDMI_CUE:%d\x1f%s\x1f%.2f\x1f%d\x1f%s",
+   * une trame a quatre champs reste donc lisible par une app a jour.
+   * SIX AND SEVEN (§329): a measured cue's seconds since its first barline, and the GO it holds. */
+  snprintf(trame, sizeof trame, "NIDMI_CUE:%d\x1f%s\x1f%.2f\x1f%d\x1f%s\x1f%.3f\x1f%s",
            _index, _lecture ? "1" : "0", restantSec(), n,
-           _enPause ? "1" : "0");
+           _enPause ? "1" : "0", (double)_meterElapsedUs() / 1000000.0, _goHeld >= 0 ? "1" : "0");
   nidmi_ws_pousser(trame);
 }
 
@@ -1062,6 +1153,10 @@ bool aller(int index) {
   _dureeAvant = _lecture ? _dureeCourbes : 0.0f;
   _dureeCourante = c.duree;
   _debutMs = millis();
+  /* Its measure, if it has one: the first barline is now (§329). A held GO dies with the cue. */
+  _readMeter(c);
+  _meterT0Us = esp_timer_get_time();
+  _beatSeen = -1; _clockSent = 0; _goHeld = -1;
   _enPause = false;          // changer de cue annule une pause en cours
   const uint32_t t0 = micros();
   _appliquer(c);
@@ -1087,6 +1182,7 @@ void demarrer() {
   if (_enPause) {
     _enPause = false;
     _debutMs = millis() - _ecouleMs;
+    _meterT0Us = esp_timer_get_time() - _meterPausedUs;   // the count goes on from where it froze
     _lecture = true;
     /* La porte est deja ouverte — la pause n'y touche plus. On la rouvre
      * quand meme : /api/audio/stop peut l'avoir fermee pendant la pause, et
@@ -1140,6 +1236,8 @@ void pauser() {
   VerrouSeq verrou;
   if (!_lecture) return;
   _ecouleMs = millis() - _debutMs;
+  _meterPausedUs = esp_timer_get_time() - _meterT0Us;
+  _goHeld = -1;              // a GO held for a barline does not wait through a pause
   _enPause = true;
   _lecture = false;
   g_midiRouter.fixerTransport(false);
@@ -1153,6 +1251,7 @@ void arreter() {
   VerrouSeq verrou;
   _enPause = false;          // un arret franc oublie la position gelee
   _lecture = false;
+  _goHeld = -1;
   _releaseSortant = 0.0f;    // STOP fades out in 10 ms: the next PLAY releases nothing (§211)
   AudioEngine::couperSon();
   g_midiRouter.fixerTransport(false);   // idem : l'horloge des scripts s'arrete
@@ -1184,7 +1283,18 @@ static bool _avancer(bool aLaMain) {
 
 void suivant() {
   VerrouSeq verrou;
+  /* A GO on a measured cue leaves at its barline when it asks for it (§329). */
+  const int n = nombre();
+  const int target = (n <= 0) ? -1 : ((_index + 1 < n) ? _index + 1 : (_boucle ? 0 : -1));
+  if (target >= 0 && _holdGo(target)) { _annoncer(); return; }
   _avancer(/*aLaMain=*/true);
+}
+
+bool go(int index) {
+  VerrouSeq verrou;
+  if (index < 0 || index >= nombre()) return false;
+  if (_holdGo(index)) { _annoncer(); return true; }
+  return aller(index);
 }
 
 /* La cue precedente. A la premiere : la derniere si la liste boucle, rien sinon
@@ -1215,9 +1325,61 @@ static void _servirReleases() {
     }
 }
 
+/* The new cue's clocks start at the instant the one before was DUE, not when the loop saw it:
+ * no lateness adds up from cue to cue (§172). */
+static void _rebase(int64_t dueUs) {
+  const int64_t late = esp_timer_get_time() - dueUs;
+  _meterT0Us = dueUs;
+  _debutMs = millis() - (uint32_t)(late / 1000);
+}
+
+/* THE MEASURED CUE, each turn of the loop (§329): its beats (the click, the bus), its MIDI clock,
+ * the GO it holds, its last barline. */
+static void _serveMeter() {
+  const int64_t nowUs = esp_timer_get_time();
+  const double el = (double)(nowUs - _meterT0Us);
+  const int64_t beat = (int64_t)(el / _meter.beatUs);
+  if (beat != _beatSeen) {
+    _beatSeen = beat;
+    if (_meter.click) AudioEngine::click(beat % _meter.num == 0);
+    if (_rappelEtat) { Etat e; _fillEtat(e); _rappelEtat(e); }
+  }
+  if (_meter.clock) {
+    const double tickUs = _meter.beatUs * _meter.den / 96.0;    // 24 per quarter note
+    const int64_t tick = (int64_t)(el / tickUs);
+    if (tick - _clockSent > 12) _clockSent = tick;              // the loop was held: no burst to catch up
+    while (_clockSent <= tick) { g_midiRouter.sendClock(); _clockSent++; }
+  }
+  if (_goHeld >= 0 && nowUs >= _goAtUs) {
+    const int target = _goHeld;
+    const int64_t due = _goAtUs;
+    _goHeld = -1;
+    Chronos::retardCue.noter((uint32_t)(nowUs - due));
+    if (aller(target)) {
+      if (_lecture) AudioEngine::ouvrirSon();
+      if (nowUs - due < 250000) _rebase(due);
+    }
+    return;
+  }
+  const double totalUs = _meter.beatUs * _meter.num * _meter.bars;
+  if (_meter.end == 1 && el >= totalUs) {
+    const int64_t due = _meterT0Us + (int64_t)totalUs;
+    Chronos::retardCue.noter((uint32_t)(nowUs - due));
+    const bool avance = _avancer(/*aLaMain=*/false);
+    if (_lecture && avance && nowUs - due < 250000) _rebase(due);
+  }
+}
+
 void boucle() {
   VerrouSeq verrou;
   _servirReleases();
+  /* The MIDI clock of a measured cue (§329): Start when one begins to play, Stop when none does
+   * — a pause, a STOP, a cue that has none. From one clocked cue to the next it only changes pace. */
+  {
+    const bool want = _lecture && _meter.on && _meter.clock;
+    if (want && !_clockRunning)      { g_midiRouter.sendStart(); _clockRunning = true; _clockSent = (int64_t)((double)(esp_timer_get_time() - _meterT0Us) / (_meter.beatUs * _meter.den / 96.0)); }
+    else if (!want && _clockRunning) { g_midiRouter.sendStop();  _clockRunning = false; }
+  }
   if (!_lecture) return;
   const uint32_t maintenant = millis();
   /* L'AUTOMATION, bridee a 50 Hz. `boucle()` tourne a chaque tour de
@@ -1240,6 +1402,7 @@ void boucle() {
     const float t = (float)(maintenant - _debutMs) / (_dureeCourbes * 1000.0f);
     _appliquerAutomation(_courbes, _nCourbes, AudioEngine::slotCourant(), t < 0.f ? 0.f : (t > 1.f ? 1.f : t), false);
   }
+  if (_meter.on) { _serveMeter(); return; }   // a measured cue counts its own bars
   if (_dureeCourante <= 0.0f) return;   // 0 = infinie, on attend un GO
 
 
@@ -1268,8 +1431,20 @@ bool  enLecture()   { VerrouSeq verrou; return _lecture; }
  * sonnait. La carte le DIT au lieu de le laisser deviner. */
 bool  enPause()     { VerrouSeq verrou; return _enPause; }
 int   indexCourant(){ VerrouSeq verrou; return _index; }
+float elapsedSec() { VerrouSeq verrou; return (float)((double)_meterElapsedUs() / 1000000.0); }
+bool  goHeld()     { VerrouSeq verrou; return _goHeld >= 0; }
+String meterJson() {
+  VerrouSeq verrou;
+  return String(",\"elapsed\":") + String((double)_meterElapsedUs() / 1000000.0, 3)
+       + ",\"go_held\":" + (_goHeld >= 0 ? "true" : "false");
+}
 float restantSec() {
   VerrouSeq verrou;
+  if (_meter.on) {                                 // measured: to its last barline, if it follows
+    if (_meter.end != 1 || (!_lecture && !_enPause)) return 0.0f;
+    const double reste = (_meter.beatUs * _meter.num * _meter.bars - (double)_meterElapsedUs()) / 1000000.0;
+    return reste > 0 ? (float)reste : 0.0f;
+  }
   if (_dureeCourante <= 0.0f) return 0.0f;         // cue infinie : rien a decompter
   /* EN PAUSE, LE DECOMPTE EXISTE ENCORE — il est gele. Rendre 0 faisait croire
    * a l'app que la cue etait finie, et sa barre de progression se vidait au
