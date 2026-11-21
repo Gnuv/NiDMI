@@ -11,7 +11,7 @@
 //
 // Common to every composition (what a BLOCK runs is frozen in its composition: the library
 // is where blocks start from, never what a cue reads). Written at silence (Differe, §157):
-// a library is prepared, not played — the routes are not concert gestures (§197). Listed
+// a library is prepared, not played — the routes are not live gestures (§197). Listed
 // from StorageIndex and what waits for the silence: no flash walk (§241).
 #include <Arduino.h>
 

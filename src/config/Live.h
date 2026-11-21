@@ -1,5 +1,5 @@
 #pragma once
-// src/config/Concert.h — LE VERROU DE CONCERT (MESURES §197).
+// src/config/Live.h — LE VERROU DU JEU (MESURES §197).
 //
 // Un concert n'est pas un atelier. Pendant le spectacle, rien de ce qui DEFINIT
 // ce que la carte joue ne doit bouger — ni les cues, ni les scripts, ni les
@@ -11,7 +11,7 @@
 //
 // La regle du projet vaut ici — « tout s'execute sur la carte ; le navigateur ne
 // fait que PREPARER » — : c'est donc la CARTE qui refuse. Un seul octet d'etat,
-// memorise au silence, annonce a tous les onglets (NIDMI_VERROU:0|1).
+// memorise au silence, annonce a tous les onglets (NIDMI_LIVE:0|1).
 //
 // CE QUI PASSE, verrouille : les GESTES DE JEU — le transport (play, pause,
 // stop, go, goto, prev), les notes et les CC (WebSocket), les paramètres et les
@@ -35,7 +35,7 @@
 #include <Arduino.h>
 #include <ESPAsyncWebServer.h>
 
-namespace Concert {
+namespace Live {
 
 /* Relit l'etat memorise (NVS « nidmi-etat », hors de l'interface : ce n'est pas
  * un reglage, c'est une situation — un .interface sauvegarde un jour de concert
@@ -63,4 +63,4 @@ void installerGarde(AsyncWebServer& server);
  * verrouille, elle repond 423 et rend true — l'appelant sort sans rien faire. */
 bool refuse(AsyncWebServerRequest* requete, const char* pourquoi);
 
-}  // namespace Concert
+}  // namespace Live

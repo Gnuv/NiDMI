@@ -26,7 +26,7 @@
 //
 // LA SD ET L'EDITEUR SFZ (MESURES §248). Sur `volume=sd`, ces routes ne voient que
 // /sfz : les kits et leurs samples. GET lit un `.sfz` ou un `.wav` (refuse en
-// concert : le bus de la SD est aux flux) ; POST ecrit un `.sfz` ou un `.wav` —
+// jeu : le bus de la SD est aux flux) ; POST ecrit un `.sfz` ou un `.wav` —
 // `nom` est alors le CHEMIN sous la racine (/sfz/kit/kit.sfz) — par la tache
 // `sd-card`, qui recharge ensuite les kits en memoire qui le lisent. Les deux rendent
 // la main (202) : la tache `sd-card` lit ou ecrit — jamais async_tcp, une lecture
@@ -39,7 +39,7 @@
 #include "../config/Stockage.h"
 #include "../config/SdCard.h"
 #include "../audio/SfzStore.h"  // lister() : le diagnostic des dossiers de la SD (§208)
-#include "../config/Concert.h"
+#include "../config/Live.h"
 #include <LittleFS.h>
 #include <stdarg.h>
 #include "../audio/AudioEngine.h"
@@ -363,9 +363,9 @@ void setupFichiersAPI(AsyncWebServer& server) {
     }
     /* The bench hooks BREAK things on purpose: never during a concert (the lock answers 423). */
     if ((request->hasParam("simulate_noise") || request->hasParam("simulate_loss") || request->hasParam("simulate_stale"))
-        && Concert::refuse(request, "simulation de panne de la carte SD refusee : la carte est verrouillee pour le concert")) return;
+        && Live::refuse(request, "simulation de panne de la carte SD refusee : la carte est verrouillee (en jeu)")) return;
     if ((request->hasParam("measure") || request->hasParam("verify_map"))
-        && Concert::refuse(request, "mesure ou verification de la carte SD refusee : la carte est verrouillee pour le concert")) return;
+        && Live::refuse(request, "mesure ou verification de la carte SD refusee : la carte est verrouillee (en jeu)")) return;
     if (request->hasParam("verify_map")) SdCard::verifyMap(request->getParam("verify_map")->value().c_str());
     if (request->hasParam("simulate_stale")) SdCard::simulateStale();  // bench: every cluster map becomes stale
     if (request->hasParam("simulate_noise"))                           // bench: a noisy bus (blocks read with a bad CRC)
@@ -393,10 +393,10 @@ void setupFichiersAPI(AsyncWebServer& server) {
   /* LE MAGASIN SFZ (§208) : les instruments tenus en PSRAM, leur poids, la duree du
    * dernier chargement. `?decharger=1` (banc) : plus aucune cue ne nomme rien — la
    * carte se tait et rend tout ce qu'elle tenait, au silence ; refuse sous le verrou
-   * de concert (il decharge ce que la scene attend). Un GESTE, jamais un sondage. */
+   * du jeu (il decharge ce que la scene attend). Un GESTE, jamais un sondage. */
   server.on("/api/diag/sfz", HTTP_GET, [](AsyncWebServerRequest* request) {
     if (request->hasParam("decharger")) {
-      if (Concert::refuse(request, "dechargement des instruments SFZ refuse : la carte est verrouillee pour le concert")) return;
+      if (Live::refuse(request, "dechargement des instruments SFZ refuse : la carte est verrouillee (en jeu)")) return;
       String raison;
       for (uint8_t m = 0; m < SfzStore::MOTEURS; m++) SfzStore::proposer(m, "", raison);   // every engine (§212, §234)
       SfzStore::entretenir("");
@@ -498,11 +498,11 @@ void setupFichiersAPI(AsyncWebServer& server) {
     const String chemin = request->hasParam("chemin") ? request->getParam("chemin")->value() : String();
     if (volumeSd(request)) {
       /* A kit's file, for the SFZ editor (§248): the sd-card task reads it into PSRAM, then
-       * /api/sd/read serves it — 202 here, /api/sd/job says when. The bus is the streams' in a
-       * concert: refused then. */
+       * /api/sd/read serves it — 202 here, /api/sd/job says when. The bus is the streams' when
+       * live: refused then. */
       String raison;
       if (!cheminKit(chemin, raison)) { repondre(request, 400, raison); return; }
-      if (Concert::refuse(request, "lecture de la SD refusee : la carte est verrouillee pour le concert")) return;
+      if (Live::refuse(request, "lecture de la SD refusee : la carte est verrouillee (en jeu)")) return;
       uint32_t job = 0;
       if (!SdCard::requestRead(chemin.c_str(), job, raison)) { repondre(request, 409, raison); return; }
       request->send(202, "application/json", "{\"status\":\"pending\",\"job\":" + String((unsigned long)job)

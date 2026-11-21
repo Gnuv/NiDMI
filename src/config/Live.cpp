@@ -1,4 +1,4 @@
-#include "Concert.h"
+#include "Live.h"
 #include "EcrituresDifferees.h"
 #include "../server/ServerCore.h"        // nidmi_ws_pousser : les onglets apprennent le verrou
 #include "../server/WebDebugConsole.h"   // NIDMI_WEB_LOG
@@ -6,10 +6,10 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
 
-namespace Concert {
+namespace Live {
 namespace {
 
-constexpr const char* NVS_ESPACE = "nidmi-etat";   // hors de l'interface (voir Concert.h)
+constexpr const char* NVS_ESPACE = "nidmi-etat";   // hors de l'interface (voir Live.h)
 constexpr const char* NVS_CLE    = "verrou";
 
 volatile bool s_verrouille = false;
@@ -44,7 +44,7 @@ const char* const GESTES[] = {
   // changer de piece : un geste de scene, comme le bouton sys.compo
   "/api/compositions/ouvrir",
   // et le verrou lui-meme : sans lui, on ne le leverait jamais
-  "/api/verrou",
+  "/api/live",
 };
 
 bool estUnGeste(const String& url) {
@@ -70,7 +70,7 @@ class Garde : public AsyncWebHandler {
     return true;
   }
   void handleRequest(AsyncWebServerRequest* r) override {
-    refuser(r, "la carte est verrouillee (concert) : deverrouiller avant de modifier");
+    refuser(r, "la carte est verrouillee (en jeu) : deverrouiller avant de modifier");
   }
   /* handleBody et handleUpload : ceux de la classe de base, qui ne font rien — le
    * corps est lu et jete, rien ne s'ecrit. */
@@ -78,7 +78,7 @@ class Garde : public AsyncWebHandler {
 
 void annoncer() {
   char trame[24];
-  snprintf(trame, sizeof trame, "NIDMI_VERROU:%d", s_verrouille ? 1 : 0);
+  snprintf(trame, sizeof trame, "NIDMI_LIVE:%d", s_verrouille ? 1 : 0);
   nidmi_ws_pousser(trame);
 }
 
@@ -92,7 +92,7 @@ void demarrer() {
     p.end();
   }
   s_verrouille = v;
-  if (v) NIDMI_WEB_LOG("[concert] VERROUILLEE (relue de la memoire) : la structure ne bouge pas");
+  if (v) NIDMI_WEB_LOG("[live] VERROUILLEE (relue de la memoire) : la structure ne bouge pas");
 }
 
 bool verrouille() { return s_verrouille; }
@@ -113,7 +113,7 @@ void fixer(bool oui, const String& par) {
   /* Memorise au silence, comme tout ce qui peut attendre (§157) : la barre de
    * titre de l'app dit « en attente du silence » tant que ce n'est pas ecrit. */
   Differe::nvsOctet(NVS_ESPACE, NVS_CLE, oui ? 1 : 0);
-  NIDMI_WEB_LOG("[concert] %s par %s", oui ? "VERROUILLEE" : "deverrouillee", par.c_str());
+  NIDMI_WEB_LOG("[live] %s par %s", oui ? "VERROUILLEE" : "deverrouillee", par.c_str());
   annoncer();
 }
 
@@ -141,4 +141,4 @@ bool refuse(AsyncWebServerRequest* requete, const char* pourquoi) {
   return true;
 }
 
-}  // namespace Concert
+}  // namespace Live

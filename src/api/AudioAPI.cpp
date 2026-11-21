@@ -25,7 +25,7 @@ extern "C" void nidmi_requestCrash();   // NiDMI.cpp: the loop panics (§244)
 #include "../mapping/CompoStore.h"
 #include "../mapping/Repertoire.h"
 #include "../config/Instrument.h"
-#include "../config/Concert.h"       // le verrou de concert : les routes mixtes (§197)
+#include "../config/Live.h"       // le verrou du jeu : les routes mixtes (§197)
 
 /* LE SUIVI S'ADRESSE A UNE COMPOSITION (CONVERGENCE §9.7, MESURES §186). Un
  * onglet qui ecrit dit laquelle il croit ouverte (`compo=N`) ; si un bouton ou
@@ -127,8 +127,8 @@ void setupAudioAPI(AsyncWebServer& server) {
         json += "\"plantages_consecutifs\":" + String(m.bootEssais) + ",";
         json += "\"boot_disabled\":"     + String(m.bootCoupe ? "true" : "false") + ",";
         json += "\"gated\":"             + String(m.silence ? "true" : "false") + ",";
-        // Le verrou de concert (§197) : la page de secours le dit, et les bancs le lisent.
-        json += "\"verrouillee\":"       + String(Concert::verrouille() ? "true" : "false") + ",";
+        // Le verrou du jeu (§197) : la page de secours le dit, et les bancs le lisent.
+        json += "\"verrouillee\":"       + String(Live::verrouille() ? "true" : "false") + ",";
         json += "\"niveau\":"            + String(m.niveau) + ",";
         json += "\"derniere_note\":"     + String(m.derniereNote) + ",";
         /* CE QUE CETTE CARTE SAIT FAIRE — l'app demande, elle ne suppose pas.
@@ -334,10 +334,10 @@ void setupAudioAPI(AsyncWebServer& server) {
      * (at most 10 s, PSRAM) from the next block; then, without `ms`, the WAV once
      * filled (stereo, 16 bits, the card's rate) — or its state as JSON. To compare
      * with the file the card plays: what the card SENDS, not what one hears. Arming
-     * is refused under the concert lock. */
+     * is refused under the live lock. */
     server.on("/api/diag/capture", HTTP_GET, [](AsyncWebServerRequest *request){
         if (request->hasParam("ms")) {
-            if (Concert::refuse(request, "capture refusee : la carte est verrouillee pour le concert")) return;
+            if (Live::refuse(request, "capture refusee : la carte est verrouillee (en jeu)")) return;
             const uint32_t ms = (uint32_t)constrain(request->getParam("ms")->value().toInt(), 10, 10000);
             const uint32_t frames = ms * AudioEngine::SAMPLE_RATE / 1000;
             const bool ok = AudioEngine::armerCapture(frames);
@@ -409,7 +409,7 @@ void setupAudioAPI(AsyncWebServer& server) {
     /* THE EFFECTS, LIVE (§210, §230): the chain of the cue that plays, whole — the cue's keys
      * `fx` (the effects in signal order, each with its block, its group and its settings) and
      * `fxmix` (the MIX zone's group); `fx` empty: none. An effect that stays the same block keeps
-     * its state. A game gesture: allowed under the concert lock. GET: their state. */
+     * its state. A game gesture: allowed under the live lock. GET: their state. */
     /* The cue that plays (§212): its effects — or those of the slot `?slot=N`. */
     server.on("/api/audio/fx", HTTP_GET, [](AsyncWebServerRequest *request){
         const int8_t sc = AudioEngine::slotCourant();
@@ -442,13 +442,13 @@ void setupAudioAPI(AsyncWebServer& server) {
         /* VERROUILLEE (§197) : les paramètres continus et le volume sont des
          * gestes de jeu, ils passent ; CHANGER DE MOTEUR est de la structure —
          * l'allocation remet le patch a ses defauts —, il ne se fait pas en
-         * concert. Redire le moteur qui est deja le bon n'est pas un changement :
+         * jeu. Redire le moteur qui est deja le bon n'est pas un changement :
          * l'app joint `engine` a chaque lot de paramètres, et un bouton de
          * synthese doit continuer de tourner. Une requete refusee l'est en entier :
          * la moitie appliquee serait pire. */
         if (request->hasParam("engine", true)
             && request->getParam("engine", true)->value().toInt() != AudioEngine::engine()
-            && Concert::refuse(request, "le moteur ne change pas en concert : la carte est verrouillee")) return;
+            && Live::refuse(request, "le moteur ne change pas en jeu : la carte est verrouillee")) return;
         bool _redemarrageRequis = false;
         // ORDRE IMPORTANT : le moteur D'ABORD. setEngine() peut déclencher
         // l'allocation de Plaits, dont l'initialisation repose le patch sur ses
@@ -481,7 +481,7 @@ void setupAudioAPI(AsyncWebServer& server) {
 
         /* THE SYNTH VOICE'S ENGINE (§210): a write, nothing allocated — unlike
          * `engine` above (the exclusive Plaits, refused on this card), it is a
-         * game gesture, allowed under the concert lock. */
+         * game gesture, allowed under the live lock. */
         if (request->hasParam("synth_engine", true)) {
             const int8_t sc = AudioEngine::slotCourant();
             const int e = request->getParam("synth_engine", true)->value().toInt();
@@ -702,7 +702,7 @@ void setupAudioAPI(AsyncWebServer& server) {
      * on the LISTENING PATH — a voice outside both cue slots, mixed after the STOP gate: stopped or
      * during a cue, neither the keyboard, a cue, its effects nor the general STOP touch it (Gaël:
      * each player has its own stop); a long SD sound is streamed. `stop=1` silences it.
-     * Preparation, not playing: refused under the concert lock (not a GESTE), it would sound in the
+     * Preparation, not playing: refused under the live lock (not a GESTE), it would sound in the
      * hall. `start_ms=`: from that point of the sound (a click in the waveform, §253).
      * `duration_ms`: how long the whole sound lasts, for the app's playhead. */
     server.on("/api/audio/preview", HTTP_POST, [](AsyncWebServerRequest *request){
@@ -730,7 +730,7 @@ void setupAudioAPI(AsyncWebServer& server) {
 
     /* THE WAVEFORM OF A SOUND (MESURES §253): `name=` — a sound in PSRAM is measured here, at once
      * (a pass over its PCM, no flash read); a sound streamed from the SD is a job of the SD card's
-     * task (202 {"job"}), refused under the concert lock (the bus is the streams'); `job=` then
+     * task (202 {"job"}), refused under the live lock (the bus is the streams'); `job=` then
      * serves it (200; 409 still reading; 422 failed; 404 another job took the SD). Asked on a
      * gesture — a sound selected in the file browser —, never polled beyond that wait. */
     server.on("/api/audio/peaks", HTTP_GET, [](AsyncWebServerRequest *request){
@@ -758,7 +758,7 @@ void setupAudioAPI(AsyncWebServer& server) {
         const uint8_t k = (uint8_t)i;
         const uint8_t ch = SampleStore::stereo(k) ? 2 : 1;
         if (SampleStore::isStreamed(k)) {
-            if (Concert::refuse(request, "forme d'onde d'un son de la SD refusee : la carte est verrouillee pour le concert")) return;
+            if (Live::refuse(request, "forme d'onde d'un son de la SD refusee : la carte est verrouillee (en jeu)")) return;
             uint32_t job = 0; String reason;
             const String path = String(SdCard::FOLDER) + "/" + name;
             if (!SdCard::requestPeaks(path.c_str(), SampleStore::dataOffset(k), (uint32_t)SampleStore::trames(k),
@@ -1189,7 +1189,7 @@ void setupAudioAPI(AsyncWebServer& server) {
         String j = Repertoire::listerJson();
         j.remove(j.length() - 1);                       // le « } » final
         j += ",\"verrouillee\":";
-        j += Concert::verrouille() ? "true" : "false";
+        j += Live::verrouille() ? "true" : "false";
         j += "}";
         request->send(200, "application/json", j);
     });
@@ -1478,7 +1478,7 @@ server.on("/api/midi/scripts", HTTP_GET, [lieuDe](AsyncWebServerRequest *request
         /* VERROUILLEE (§197) : les REGLAGES d'un script (un potentiometre) sont un
          * geste de jeu ; son CODE est de la structure. */
         if (request->hasParam("script", true)
-            && Concert::refuse(request, "le code d'un script ne change pas en concert : la carte est verrouillee")) return;
+            && Live::refuse(request, "le code d'un script ne change pas en jeu : la carte est verrouillee")) return;
         // `script` ABSENT = on ne touche pas au code. Auparavant l'absence
         // valait chaine vide et EFFACAIT le script : impossible d'envoyer les
         // seuls reglages. Or un tour de potentiometre en produit une douzaine,
@@ -1642,7 +1642,7 @@ server.on("/api/midi/scripts", HTTP_GET, [lieuDe](AsyncWebServerRequest *request
      * worker_prio, lowpass, reverb (none|freeverb|ambience), reverb_where,
      * audible (0/1), note_ms, gain, cutoff, q, wet, room, damp (freeverb),
      * decay, adamp, awet (ambience). A POST is not a game gesture: refused
-     * under the concert lock. */
+     * under the live lock. */
     server.on("/api/diag/dsp", HTTP_GET, [](AsyncWebServerRequest *request){
         if (request->hasParam("reset")) DspBench::resetCounters();
         request->send(200, "application/json", DspBench::report());
@@ -1756,7 +1756,7 @@ server.on("/api/midi/scripts", HTTP_GET, [lieuDe](AsyncWebServerRequest *request
     });
 
     /* A CRASH ON DEMAND (MESURES §244), for the bench: POST confirm=crash. The loop panics at its
-     * next turn. Refused when the board is locked for a concert, like every write. */
+     * next turn. Refused when the board is locked (live), like every write. */
     server.on("/api/diag/crash", HTTP_POST, [](AsyncWebServerRequest *request){
         const String c = request->hasParam("confirm", true) ? request->getParam("confirm", true)->value() : String();
         if (c != "crash" && c != "freeze") {
@@ -2036,7 +2036,7 @@ server.on("/api/midi/scripts", HTTP_GET, [lieuDe](AsyncWebServerRequest *request
      * after a restart, /api/diag/avant names the step that hung. `max` bounds the steps (to
      * halve the walk), `info=1` counts the blocks first. Never during a concert. */
     server.on("/api/diag/walk", HTTP_GET, [](AsyncWebServerRequest *request){
-        if (Concert::refuse(request, "banc refuse : la carte est verrouillee pour le concert")) return;
+        if (Live::refuse(request, "banc refuse : la carte est verrouillee (en jeu)")) return;
         const int max = request->hasParam("max") ? request->getParam("max")->value().toInt() : 1000;
         const bool info = request->hasParam("info") && request->getParam("info")->value() == "1";
         request->send(200, "application/json", ScriptStore::walkTrace(max > 0 ? max : 1000, info));

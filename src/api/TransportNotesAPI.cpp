@@ -13,7 +13,7 @@
  *   POST /api/transport/learn  cancel=1              stop learning
  *
  * Actions: playstop, next, prev, first. Each change is announced: NIDMI_TRANSPORT:<json>.
- * Preparation, not play: refused under the concert lock (they are not in GESTES).
+ * Preparation, not play: refused under the live lock (they are not in GESTES).
  */
 namespace {
 void refuse(AsyncWebServerRequest* r, int code, const String& why) {

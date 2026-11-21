@@ -12,7 +12,7 @@
  *   DELETE /api/library/file?kind=…&name=…[&engine=…]
  *
  * The body is raw and lands in PSRAM: a form-encoded body is split into parameters in internal
- * RAM (§248). Preparation, not play: refused under the concert lock (not in GESTES).
+ * RAM (§248). Preparation, not play: refused under the live lock (not in GESTES).
  */
 namespace {
 void refuse(AsyncWebServerRequest* r, int code, const String& why) {
