@@ -2,6 +2,7 @@
 #include "../diag/SurveillantFlash.h"
 #include "../diag/HeapTrough.h"
 extern "C" void nidmi_requestCrash();   // NiDMI.cpp: the loop panics (§244)
+String nidmi_sections_json();            // NiDMI.cpp: where the loop spends its time (§349)
 #include "../config/Occupations.h"
 #include "../managers/ComponentManager.h"
 #include "../Globals.h"
@@ -1614,7 +1615,8 @@ server.on("/api/midi/scripts", HTTP_GET, [lieuDe](AsyncWebServerRequest *request
         json += ",\"max_us\":"        + String(g_boucleMaxUs);
         json += ",\"moy_us\":"        + String(nB ? (g_boucleCumulUs / nB) : 0);
         json += ",\"retards_1ms\":"   + String(g_boucleRetards1ms);
-        json += ",\"retards_5ms\":"   + String(g_boucleRetards5ms) + "},";
+        json += ",\"retards_5ms\":"   + String(g_boucleRetards5ms);
+        json += ",\"sections\":"      + nidmi_sections_json() + "},";
         /* OU PASSE LE TEMPS DE LA TACHE MIDI (§170) : chaque etape, pire et
          * moyenne en µs, et combien de fois. Voir diag/Chronos.h. */
         auto chrono = [](const char* nom, const Chronos::Chrono& c, bool dernier) {

@@ -17,7 +17,11 @@ namespace {
 
 constexpr uint32_t STACK_BYTES = 3072;
 constexpr uint8_t  PRIORITY    = 20;          // the sensors' (CLAUDE.md: capteurs 20); it sleeps
-constexpr TickType_t PERIOD    = pdMS_TO_TICKS(4);
+/* One channel per wake: read the conversion started at the previous wake, start the other channel.
+ * Two I2C transactions, never a poll. Arduino's I2C driver keeps the CPU for the whole bus time
+ * (~130 µs a transaction, measured: the first version — start, sleep, poll, read, both channels
+ * every 4 ms — took 20 % of core 0 at priority 20, above MIDI). Now ~5 %: each input at 100 Hz. */
+constexpr TickType_t PERIOD    = pdMS_TO_TICKS(5);
 constexpr float    MOVE_V      = 0.012f;      // ~1,5 LSB of the ADC: what publishes a reading
 
 // ADS1015 — single shot, 3 300 SPS, PGA ±2,048 V, comparator off (shorepine's config word).
@@ -55,18 +59,10 @@ bool adsRead(uint8_t reg, uint16_t& v) {
   return true;
 }
 
-/* One channel: start it, sleep while it converts (303 µs: a tick is more), read it. */
-bool convert(uint8_t ch, uint16_t& raw) {
-  if (!adsWrite(ADS_CONFIG, (uint16_t)(ADS_WORD | ((uint16_t)ch << 12)))) return false;
-  vTaskDelay(1);
-  for (int i = 0; i < 4; i++) {
-    uint16_t cfg = 0;
-    if (!adsRead(ADS_CONFIG, cfg)) return false;
-    if (cfg & 0x8000) return adsRead(ADS_CONVERT, raw);   // OS = 1: done
-    delayMicroseconds(100);
-  }
-  return false;
-}
+bool start(uint8_t ch) { return adsWrite(ADS_CONFIG, (uint16_t)(ADS_WORD | ((uint16_t)ch << 12))); }
+
+/* A conversion takes 303 µs at 3 300 SPS; it was started a period (5 ms) ago. */
+bool readConversion(uint16_t& raw) { return adsRead(ADS_CONVERT, raw); }
 
 bool dacWrite(uint8_t ch, float volts) {
   int32_t code = (int32_t)lroundf((volts + 10.0f) / 20.0f * 32768.0f);
@@ -85,19 +81,23 @@ void serveOutputs() {
 }
 
 void task(void*) {
-  TickType_t last = xTaskGetTickCount() - PERIOD;
+  TickType_t last = xTaskGetTickCount();
+  uint8_t ch = 0;
+  bool started = g_in && start(ch);
   for (;;) {
     serveOutputs();
     if (g_in && xTaskGetTickCount() - last >= PERIOD) {
       last = xTaskGetTickCount();
-      for (uint8_t ch = 0; ch < 2; ch++) {
-        uint16_t raw = 0;
-        if (!convert(ch, raw)) { g_errors++; continue; }
+      uint16_t raw = 0;
+      if (started && readConversion(raw)) {
         g_raw[ch] = raw;
         g_volts[ch] = ((float)(int16_t)raw - RAW_MINUS5) / (RAW_PLUS5 - RAW_MINUS5) * 10.0f - 5.0f;
         g_reads++;
-        serveOutputs();                         // an output asked meanwhile waits a tick at most
+      } else {
+        g_errors++;
       }
+      ch ^= 1;
+      started = start(ch);
     }
     /* Woken early by setOutput (its write, then back to sleep); else the next reading. */
     const TickType_t el = xTaskGetTickCount() - last;

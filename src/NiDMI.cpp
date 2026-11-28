@@ -1209,9 +1209,38 @@ uint32_t    g_sectionUs  = 0;
  * sonde de l'ordonnanceur) : ou une suspension a commence. */
 const char* volatile g_sectionEnCours = "-";
 
+/* WHERE THE LOOP SPENDS ITS TIME, section by section (MESURES §349): each nidmi_section() closes
+ * the one before and adds its time to it. « hors boucle » (the sleep, what runs before the first
+ * section) is not counted. Read by /api/diag/gigue → sections; loopTask only, no lock. */
+namespace {
+constexpr int SECTIONS_MAX = 16;
+struct SectionCumul { const char* nom; uint64_t us; uint32_t n; };
+SectionCumul g_sections[SECTIONS_MAX] = {};
+uint32_t g_sectionDebut = 0;
+}  // namespace
+
 uint32_t nidmi_section(const char* nom) {
+    const uint32_t now = micros();
+    const char* avant = g_sectionEnCours;
+    if (avant && strcmp(avant, "hors boucle") && strcmp(avant, "-")) {
+        for (int i = 0; i < SECTIONS_MAX; i++) {
+            if (!g_sections[i].nom) g_sections[i].nom = avant;
+            if (g_sections[i].nom == avant) { g_sections[i].us += now - g_sectionDebut; g_sections[i].n++; break; }
+        }
+    }
     g_sectionEnCours = nom;
-    return micros();
+    g_sectionDebut = now;
+    return now;
+}
+
+String nidmi_sections_json() {
+    String j = "[";
+    for (int i = 0; i < SECTIONS_MAX && g_sections[i].nom; i++) {
+        if (i) j += ",";
+        j += "{\"n\":\"" + String(g_sections[i].nom) + "\",\"total_ms\":" + String((uint32_t)(g_sections[i].us / 1000))
+           + ",\"moy_us\":" + String(g_sections[i].n ? (uint32_t)(g_sections[i].us / g_sections[i].n) : 0) + "}";
+    }
+    return j + "]";
 }
 
 void nidmi_autopsie(bool active);   // plus bas, apres l'anneau des photos
@@ -1960,6 +1989,7 @@ void nidmi_loop() {
         }
         debutPrecedent = debut;
     }
+    nidmi_section("tete");
     /* Chargement du process audio mémorisé, sur un tas encore vierge : c'est
        l'ordre d'allocation qui décide (MESURES.md §15), et trois secondes après
        le boot on est très loin devant l'ouverture d'un navigateur.
@@ -2141,8 +2171,9 @@ void nidmi_loop() {
     nidmi_chrono("ws", tc); tc = nidmi_section("journal");
     nidmi_web_debug_pump();
     nidmi_chrono("journal", tc);
+    tc = nidmi_section("sd");
     SdCard::service();              // la carte SD : reprise, carte perdue, annonce (elle se limite a 250 ms)
-    g_sectionEnCours = "hors boucle";
+    nidmi_section("hors boucle");
 
     /* LA BOUCLE DORT A CHAQUE TOUR (MESURES §170 ; elle cedait la main depuis
      * le §163). Sur le coeur 1, une tache devenue prete n'est pas toujours

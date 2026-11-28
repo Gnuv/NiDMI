@@ -1,11 +1,12 @@
 /*
  * CvIo.h — the AMYboard's CV jacks: two inputs, two outputs, in VOLTS (MESURES §348).
  *
- * IN: an ADS1015 (I2C 0x48), single-shot conversions at 3 300 SPS, both channels every ~4 ms.
+ * IN: an ADS1015 (I2C 0x48), single-shot conversions at 3 300 SPS, one channel every 5 ms: each
+ * input read at 100 Hz (two I2C transactions a wake, ~5 % of core 0 — CvIo.cpp says why).
  * The board's input stage maps the jack to the ADC: shorepine's calibration (amyboard_support.c,
  * cv_read_task) — raw 10 064 = -5 V, 30 096 = +5 V; the jack takes -10..+10 V, the ADC resolves
- * -10..+6,3 V (above reads +6,3). Read by its own task (core 0, beside the sensors), never
- * spinning: it sleeps a tick while the ADC converts.
+ * -10..+6,3 V (above reads +6,3). Read by its own task (core 0, beside the sensors): it starts a
+ * conversion and reads it at its next wake, sleeping in between.
  *
  * OUT: a GP8413 15-bit DAC (I2C 0x58), -10..+10 V at the jack: shorepine's cv_out() —
  * code = (V + 10) / 20 × 0x8000, little end first, register 0x02 (out 1) or 0x04 (out 2). Its
