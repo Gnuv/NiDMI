@@ -267,8 +267,16 @@ void ServerCore::begin(const char* apSsid, const char* apPass, const char* hostn
         }
     }
     
-    // Configuration des endpoints HTTP
+    /* THE ROUTES IN PSRAM (MESURES §349). A route is a handler object (~128 o) and its URI
+     * String (24-44 o): small blocks, which Arduino's malloc keeps in INTERNAL RAM (under
+     * CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL, 4 Ko). 144 routes held ~28 Ko of it — on the AMYboard,
+     * the boot left 3,3 Ko free at its trough, and the audio input's 11,5 Ko of DMA made the next
+     * fopen() abort. A route is read by async_tcp only, at a request: PSRAM serves it. So, for
+     * their registration only, every allocation goes to PSRAM; what needs internal RAM (DMA,
+     * FreeRTOS objects) asks for it by its caps. */
+    heap_caps_malloc_extmem_enable(1);
     setupWebAPI(server, ws);
+    heap_caps_malloc_extmem_enable(CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL);
     server.begin();
     // Serial.println("[ServerCore] HTTP server started on / (Async)");
     // Serial.println("[ServerCore] ServerCore initialization complete!");
