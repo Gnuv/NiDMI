@@ -675,10 +675,15 @@ void setupPinAPI(AsyncWebServer& server) {
                 return;
             }
             if (q.bus) {
+                /* What the BOARD wires (the AMYboard's I2C bus, TRS MIDI, audio input) cannot be
+                 * removed: saying « remove this peripheral » sent the user looking for one. */
+                const bool wired = Board::IS_AMYBOARD && (!strcmp(q.bus, "i2c") || !strcmp(q.bus, "midi")
+                                   || (!strcmp(q.bus, "audio") && (!strcmp(q.role, "in") || !strcmp(q.role, "mclk"))));
                 request->send(409, "application/json",
                     String("{\"status\":\"error\",\"message\":\"GPIO ") + String(sigGpio) +
-                    " est occupe par le bus " + q.bus + " (" + q.role +
-                    "). Retirer ce peripherique pour liberer la broche.\"}");
+                    " est occupe par le bus " + q.bus + " (" + q.role + ")" +
+                    (wired ? String(", cable sur la carte : il ne sert a rien d'autre.\"}")
+                           : String(". Retirer ce peripherique pour liberer la broche.\"}")));
                 return;
             }
         }
