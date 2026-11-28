@@ -30,14 +30,16 @@
 #include <Arduino.h>   // String, pour les messages d'erreur du sampler
 #include <stdint.h>
 #include <stddef.h>
+#include "../hardware/Board.h"
 
 namespace AudioEngine {
 
-// Câblage : MAQUETTE_V1.md §2.0 (partie DAC).
-constexpr int PIN_BCLK = 1;   // D0
-constexpr int PIN_LRCK = 2;   // D1
-constexpr int PIN_DIN  = 3;   // D2
-constexpr uint32_t SAMPLE_RATE = 48000;
+// The I2S pins and rate are the board's (hardware/Board.h): the XIAO's DAC on D0/D1/D2
+// at 48 kHz, the AMYboard's PCM9211 clocks at 44.1 kHz. PIN_DIN is the DAC's DIN.
+constexpr int PIN_BCLK = Board::I2S_BCLK;
+constexpr int PIN_LRCK = Board::I2S_LRCK;
+constexpr int PIN_DIN  = Board::I2S_DOUT;
+constexpr uint32_t SAMPLE_RATE = Board::SAMPLE_RATE;
 /* TWO CUE SLOTS (MESURES §212): the departure case and the arrival case play at the same time
  * during a cross-fade — no more. */
 constexpr uint8_t CUE_SLOTS = 2;

@@ -71,6 +71,8 @@ Qui qui(uint8_t gpio) {
         if (gpio == AudioEngine::PIN_BCLK) return { "audio", "bck"  };
         if (gpio == AudioEngine::PIN_LRCK) return { "audio", "lrck" };
         if (gpio == AudioEngine::PIN_DIN)  return { "audio", "din"  };
+        // The AMYboard: the PCM9211's master clock comes in too (hardware/Board.h).
+        if (Board::I2S_MCLK >= 0 && gpio == (uint8_t)Board::I2S_MCLK) return { "audio", "mclk" };
     }
     if (s_i2c) {
         if (gpio == PinMapper::labelToGpio("SDA")) return { "i2c", "sda" };

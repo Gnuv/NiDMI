@@ -6,7 +6,7 @@
 #include "../diag/HeapTrough.h"
 
 #include <Arduino.h>
-#include <ESP_I2S.h>
+#include "I2sOut.h"                 // the board's I2S: master on the XIAO, slave on the AMYboard
 #include <esp_heap_caps.h>
 #include <esp_system.h>
 #include <WiFi.h>
@@ -44,7 +44,6 @@ constexpr size_t FRAMES     = 120;          // 2,5 ms = 10 x plaits::kBlockSize 
 constexpr float  AMPLITUDE  = 0.22f;        // ≈ −13 dBFS : audible, jamais brutal
 constexpr float  RAMPE_MS   = 8.0f;         // anti-clic à l'attaque et à l'extinction
 
-I2SClass    i2s;
 TaskHandle_t tache      = nullptr;
 QueueHandle_t evenements = nullptr;
 /* Le stockage de la file des notes : pris une fois, garde d'un demarrage du
@@ -55,8 +54,8 @@ StaticQueue_t structureEvenements;
 volatile uint32_t notesPerduesCompte = 0;
 volatile bool demarre    = false;
 /* Arret propre de la tache audio : elle rend la main d'elle-meme plutot que
- * d'etre tuee. La tuer pendant un i2s.write() laisserait le DMA a moitie servi
- * et le peripherique dans un etat qu'aucun i2s.end() ne rattrape. */
+ * d'etre tuee. La tuer pendant un I2sOut::write() laisserait le DMA a moitie servi
+ * et le peripherique dans un etat qu'aucun I2sOut::end() ne rattrape. */
 volatile bool arretDemande = false;
 volatile bool tacheArretee = false;
 
@@ -73,7 +72,7 @@ volatile uint32_t ecrituresFlash = 0, nRetardsEcritures = 0;
 // retard (20 ms) — en silence comme en jeu.
 volatile uint32_t pireBlocUs = 0;
 // … et la part de ce pire bloc passee a le RENDRE (calcul, echantillons lus en
-// PSRAM) ; le reste, c'est i2s.write() qui attend qu'un tampon DMA se libere.
+// PSRAM) ; le reste, c'est I2sOut::write() qui attend qu'un tampon DMA se libere.
 // Un decrochage dans le rendu et un decrochage dans l'attente du DMA n'ont pas
 // la meme cause (MESURES §161).
 volatile uint32_t pireBlocRenduUs = 0;
@@ -159,7 +158,7 @@ int16_t entrelace[FRAMES * 2];
  * own, the groups in turn (Effects.h). Full scale = 1.0. */
 float mixL[FRAMES], mixR[FRAMES], busL[FRAMES], busR[FRAMES], synthMono[FRAMES];
 /* THE CAPTURE OF WHAT GOES TO THE DAC (§210, diagnostics): a PSRAM buffer the web
- * arms, the audio task fills block by block just before i2s.write — the samples
+ * arms, the audio task fills block by block just before I2sOut::write — the samples
  * the DAC receives, after the volume and the gate. Read back as WAV. */
 int16_t*          captureBuf = nullptr;
 volatile uint32_t captureFrames = 0, captureFilled = 0;
@@ -1533,7 +1532,7 @@ void boucleAudio(void*) {
       if (captureFilled >= captureFrames) captureArmed = false;
     }
     const uint32_t ur = micros();
-    i2s.write((const uint8_t*)entrelace, sizeof(entrelace));
+    I2sOut::write(entrelace, FRAMES);
     // Un bloc dure 2,67 ms ; si l'aller-retour dépasse largement, c'est que la
     // tâche a été préemptée au point de vider le DMA.
     const uint32_t du = micros() - u0;
@@ -1753,7 +1752,7 @@ bool arreter() {
   }
   vTaskDelay(pdMS_TO_TICKS(20));      // laisser vTaskDelete s'achever
 
-  i2s.end();
+  I2sOut::end();
   if (evenements) { vQueueDelete(evenements); evenements = nullptr; }
   tache = nullptr;
   demarre = false;
@@ -1864,7 +1863,7 @@ bool ensureStarted() {
    * Declarer le DAC est donc le geste qui autorise le son. */
   if (!Occupations::audioDeclare()) {
     Serial.println("[audio] demarrage refuse : aucun DAC declare. "
-                   "Le declarer dans la zone I/O (broche D0) pour activer le son.");
+                   "Le declarer dans la zone I/O (sur le BCK de l'I2S) pour activer le son.");
     return false;
   }
 
@@ -1909,16 +1908,14 @@ bool ensureStarted() {
   // en amont : ne jamais SONDER GPIO1 (le BCK) au boot. Voir NiDMI.cpp,
   // TOUCH_BOOT_DIAG, désormais à 0 par défaut. MESURES.md §19, CORRECTIFS_AMONT §10.
 
-  i2s.setPins(PIN_BCLK, PIN_LRCK, PIN_DIN);
-  if (!i2s.begin(I2S_MODE_STD, SAMPLE_RATE,
-                 I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_STEREO)) {
-    Serial.println("[audio] i2s.begin a echoue — le reste du boitier continue");
+  if (!I2sOut::begin()) {
+    Serial.println("[audio] l'I2S ne s'ouvre pas — le reste du boitier continue");
     vQueueDelete(evenements); evenements = nullptr;
     return false;
   }
-  srReel = i2s.txSampleRate();
+  srReel = I2sOut::sampleRate();
   // Les sondes du decrochage : poser le rappel exige un canal a l'arret.
-  if (i2s_chan_handle_t tx = i2s.txChan()) {
+  if (i2s_chan_handle_t tx = I2sOut::txChan()) {
     i2s_event_callbacks_t rappels = {};
     rappels.on_sent = sondeFinDeTampon;
     i2s_channel_disable(tx);
@@ -1945,7 +1942,7 @@ bool ensureStarted() {
   BlockLoads::begin();                   // each block's load, live (§235)
   if (xTaskCreatePinnedToCore(boucleAudio, "audio", 4096, nullptr, 11, &tache, 1) != pdPASS) {
     Serial.println("[audio] tache impossible");
-    i2s.end(); vQueueDelete(evenements); evenements = nullptr;
+    I2sOut::end(); vQueueDelete(evenements); evenements = nullptr;
     return false;
   }
   SurveillantFlash::watchBursts();       // no burst of flash reads from this core any more (§242)

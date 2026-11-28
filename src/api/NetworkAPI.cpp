@@ -1,4 +1,5 @@
 #include "../config/SdCard.h"
+#include "../hardware/Board.h"
 #include "APICommon.h"
 #include "../Globals.h"
 #include "../server/ServerCore.h"
@@ -76,6 +77,7 @@ void setupNetworkAPI(AsyncWebServer& server) {
         json += ",\"web_debug_console\":" + String(nidmi_web_debug_is_supported() ? "true" : "false");
         json += ",\"fw_version\":\"" NIDMI_FW_VERSION "\"";
         json += ",\"fw_variant\":\"" NIDMI_FW_VARIANT "\"";
+        json += ",\"fw_board\":\"" + String(Board::NAME) + "\"";   // hardware/Board.h
         json += ",\"app_version\":\"" NIDMI_APP_VERSION "\"";
         json += ",\"sd\":\"" + String(SdCard::state()) + "\"";
         /* The card's identity for the park app (nidmi-salle): the base MAC burnt in

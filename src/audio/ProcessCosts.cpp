@@ -1,6 +1,7 @@
 // src/audio/ProcessCosts.cpp — what each process costs on this card (MESURES §231). See the header.
 #include "ProcessCosts.h"
 #include "modules/Module.h"
+#include "AudioEngine.h"                   // SAMPLE_RATE: the board's
 #include "../config/EcrituresDifferees.h"
 #include "../diag/SurveillantFlash.h"
 #include <Preferences.h>
@@ -20,7 +21,7 @@ namespace {
 
 constexpr const char* NVS_SPACE = "nidmi-costs";
 constexpr const char* NVS_KEY   = "v";
-constexpr uint32_t SAMPLE_RATE  = 48000;
+constexpr uint32_t SAMPLE_RATE  = AudioEngine::SAMPLE_RATE;
 constexpr uint8_t  STAGE        = 32;     // a block's measurements: 8 voices × 2 slots, 2 kits, 8 effects
 constexpr uint32_t POST_MS      = 60000;
 

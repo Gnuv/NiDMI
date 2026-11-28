@@ -17,6 +17,7 @@
 #include "SampleStore.h"
 #include "ProcessCosts.h"
 #include "BlockLoads.h"
+#include "AudioEngine.h"                  // SAMPLE_RATE: the board's (44.1 kHz on the AMYboard)
 #include "../config/SdCard.h"
 #include "../server/ServerCore.h"       // nidmi_ws_pousser: the board ANNOUNCES what it loads
 #include "../server/WebDebugConsole.h"
@@ -393,7 +394,7 @@ static bool _assurerMoteur(uint8_t m, String& raison) {
   if (_engs[m]) return true;
   sfz16_engine* e = (sfz16_engine*)heap_caps_calloc(1, sizeof(sfz16_engine), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   if (!e) { raison = String("moteur SFZ ") + m + " : " + sizeof(sfz16_engine) + " o de PSRAM indisponibles"; return false; }
-  sfz16_engine_init(e, 48000.0f);
+  sfz16_engine_init(e, float(AudioEngine::SAMPLE_RATE));
   __sync_synchronize();
   _engs[m] = e;
   return true;
@@ -659,7 +660,7 @@ static void _adopter(uint8_t m) {
    * had ever set its rate). The host tests all called sfz16_engine_init;
    * the card's loader never did. (The others are inited where they are allocated.) */
   static bool eng0Init = false;
-  if (m == 0 && !eng0Init) { sfz16_engine_init(eng, 48000.0f); eng0Init = true; }
+  if (m == 0 && !eng0Init) { sfz16_engine_init(eng, float(AudioEngine::SAMPLE_RATE)); eng0Init = true; }
   /* Taken AND cleared in one step: a proposition deposited between a read and
    * a clear would be lost. */
   const int32_t p = __atomic_exchange_n(&_proposition[m], (int32_t)-1, __ATOMIC_ACQ_REL);

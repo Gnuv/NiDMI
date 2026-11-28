@@ -53,6 +53,37 @@ const PinAlias PinMapper::c3_aliases[] = {
 const size_t PinMapper::c3_alias_count = sizeof(c3_aliases) / sizeof(c3_aliases[0]);
 
 // ============================================================================
+// ESP32-S3 — the AMYboard (hardware/Board.h)
+// ============================================================================
+/* The AMYboard has no free header: every GPIO it brings out is wired to something on the
+ * board. The table lists only those, by what they are, so that a component can be declared
+ * where the board has it — the DAC on BCK (the audio bus: BCK, LRCK, DOUT, MCLK from the
+ * PCM9211), the microSD on SD_CS (its bus: MOSI, SCK, MISO), I2C on the front Grove port
+ * (SDA/SCL, shared with the PCM9211, the CV ADC and DAC). No ADC or touch is claimed: none
+ * of them is free for it. MIDI TRS (21, 14, 15) is left out until the firmware drives it. */
+#if NIDMI_BOARD_AMYBOARD
+const PhysicalPin PinMapper::s3_physical_pins[] = {
+    {8,  false, true,  false, "BCK"},    // I2S bit clock, from the PCM9211
+    {2,  false, true,  false, "LRCK"},   // I2S word clock, from the PCM9211
+    {6,  false, true,  false, "DOUT"},   // I2S data to the DAC
+    {3,  false, true,  false, "MCLK"},   // I2S master clock, from the PCM9211
+    {10, false, true,  false, "SD_CS"},  // microSD chip select
+    {11, false, true,  false, "MOSI"},   // microSD bus
+    {12, false, true,  false, "SCK"},
+    {13, false, true,  false, "MISO"},
+    {17, false, true,  false, "SDA"},    // Grove I2C (the board's I2C master bus)
+    {18, false, true,  false, "SCL"},
+};
+
+const size_t PinMapper::s3_physical_pin_count = sizeof(s3_physical_pins) / sizeof(s3_physical_pins[0]);
+
+const PinAlias PinMapper::s3_aliases[] = {
+    {"SS", 10},  // the variant's name for the SD chip select
+};
+
+const size_t PinMapper::s3_alias_count = sizeof(s3_aliases) / sizeof(s3_aliases[0]);
+#else
+// ============================================================================
 // ESP32-S3 (XIAO-ESP32S3) - Pins physiques
 // ============================================================================
 const PhysicalPin PinMapper::s3_physical_pins[] = {
@@ -101,6 +132,7 @@ const PinAlias PinMapper::s3_aliases[] = {
 };
 
 const size_t PinMapper::s3_alias_count = sizeof(s3_aliases) / sizeof(s3_aliases[0]);
+#endif  // NIDMI_BOARD_AMYBOARD
 
 // ============================================================================
 // Fonctions internes
