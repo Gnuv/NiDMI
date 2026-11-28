@@ -21,6 +21,7 @@
 #include "../managers/complex/joystick3/Joystick3Handler.h"
 #include "../midi/MidiMessageType.h"
 #include <Preferences.h>
+#include <vector>
 
 /** Balayage : UI envoie midiNoteSweepMin/Max ; par axe X_midiNoteSweepMin, etc. */
 static void loadNoteSweepRangeFromJson(const String& pinConfig, const char* axisPrefix,
@@ -60,22 +61,23 @@ void ConfigLoader::loadFromNVS(ComponentManager& manager) {
     
     // Serial.println("[ConfigLoader] Loading configs from NVS...");
     
-    // Charger les configurations depuis NVS
-    // Les clés sont sauvegardées comme "pin_A0", "pin_D2", etc.
-    // Générer les labels dynamiquement pour éviter le dépassement de pile
-    // au lieu d'un tableau String[200] sur la pile (~6400 bytes)
-    
-    for (int i = 0; i < 200; i++) { // Max 200 pins possibles (A0-A99 + D0-D99)
-        // Générer le label dynamiquement : A0-A99, puis D0-D99
-        // Réduire la portée des String pour éviter le dépassement de pile
-        const char* pinLabelCStr;
-        char pinLabelBuf[8]; // Suffisant pour "A99" ou "D99"
-        if (i < 100) {
-            snprintf(pinLabelBuf, sizeof(pinLabelBuf), "A%d", i);
-        } else {
-            snprintf(pinLabelBuf, sizeof(pinLabelBuf), "D%d", i - 100);
-        }
-        pinLabelCStr = pinLabelBuf;
+    /* The pins this BOARD names (PinMapper: physical pins and their aliases), as /api/pins/list
+     * reads them. Keys are "pin_<label>". This loop used to generate A0-A99 and D0-D99 — the
+     * XIAO's names: on the AMYboard (BCK, SD_CS…) nothing declared was loaded at boot, and the
+     * card came back without its DAC nor its SD (MESURES §348). The multiplexers' virtual pins
+     * (GPIO 200 and up) are left to the MUX loader, as before. The labels are copied first:
+     * getAllMappings() frees its buffer at the next call. */
+    std::vector<const char*> labels;
+    {
+        const PinMapping* mappings = PinMapper::getAllMappings();
+        const size_t count = mappings ? PinMapper::getMappingCount() : 0;
+        labels.reserve(count);
+        for (size_t k = 0; k < count; k++)
+            if (mappings[k].label && mappings[k].gpio < 200) labels.push_back(mappings[k].label);
+    }
+
+    for (int i = 0; i < (int)labels.size(); i++) {
+        const char* pinLabelCStr = labels[i];
         
         // Construire la clé sans String intermédiaire
         char keyBuf[16]; // "pin_A99" ou "pin_D99"
