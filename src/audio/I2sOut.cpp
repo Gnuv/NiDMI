@@ -46,9 +46,13 @@ uint32_t rate = 0;
 // Same DMA as Arduino's I2SClass on the XIAO: 6 × 240 frames (~33 ms at 44.1 kHz).
 constexpr uint32_t DMA_DESC   = 6;
 constexpr uint32_t DMA_FRAMES = 240;
-// The 16 → 32-bit conversion goes through a small buffer, in chunks (internal RAM is scarce).
+/* 16-bit DATA in 32-bit SLOTS (MESURES §348): the PCM9211 clocks 32 bits per channel, but a
+ * DMA buffer is sized by the DATA width — 960 bytes each, as on the XIAO, instead of 1 920.
+ * With 32-bit data the six took 11.5 KB of internal RAM, in SRAM2, and the largest free
+ * block fell under the floor of a script link: the card refused every one. The samples go
+ * to the DMA as the engine makes them, without a conversion. */
 constexpr size_t   CHUNK      = 32;
-int32_t wide[CHUNK * 2];
+const int16_t silence[CHUNK * 2] = {};
 
 /* The PCM9211 setup, register by register: shorepine/tulipcc, amyboard.py init_pcm9211()
  * (the same sequence in shorepine/amy i2s.c, AMYBOARD_ARDUINO). Main output from the ADC
@@ -100,7 +104,6 @@ void close() {
 /* Writes `frames` frames of silence, giving up after `timeoutMs`. Returns the frames the
  * DMA took. */
 size_t writeSilence(size_t frames, uint32_t timeoutMs) {
-  memset(wide, 0, sizeof(wide));
   size_t done = 0;
   const int64_t until = esp_timer_get_time() + (int64_t)timeoutMs * 1000;
   while (done < frames) {
@@ -108,9 +111,9 @@ size_t writeSilence(size_t frames, uint32_t timeoutMs) {
     if (left <= 0) break;
     const size_t k = frames - done < CHUNK ? frames - done : CHUNK;
     size_t written = 0;
-    i2s_channel_write(tx, wide, k * 2 * sizeof(int32_t), &written, pdMS_TO_TICKS(left / 1000 + 1));
-    done += written / (2 * sizeof(int32_t));
-    if (written < k * 2 * sizeof(int32_t)) break;
+    i2s_channel_write(tx, silence, k * 2 * sizeof(int16_t), &written, pdMS_TO_TICKS(left / 1000 + 1));
+    done += written / (2 * sizeof(int16_t));
+    if (written < k * 2 * sizeof(int16_t)) break;
   }
   return done;
 }
@@ -133,7 +136,7 @@ bool begin() {
   std.clk_cfg.clk_src         = I2S_CLK_SRC_EXTERNAL;
   std.clk_cfg.ext_clk_freq_hz = Board::SAMPLE_RATE * 512;
   std.clk_cfg.mclk_multiple   = I2S_MCLK_MULTIPLE_512;
-  std.slot_cfg.data_bit_width = I2S_DATA_BIT_WIDTH_32BIT;
+  std.slot_cfg.data_bit_width = I2S_DATA_BIT_WIDTH_16BIT;   // in 32-bit slots: see DMA_FRAMES
   std.slot_cfg.slot_bit_width = I2S_SLOT_BIT_WIDTH_32BIT;
   std.slot_cfg.slot_mode      = I2S_SLOT_MODE_STEREO;
   std.slot_cfg.slot_mask      = I2S_STD_SLOT_BOTH;
@@ -190,14 +193,8 @@ bool begin() {
 
 void write(const int16_t* interleaved, size_t frames) {
   if (!tx) return;
-  size_t done = 0;
-  while (done < frames) {
-    const size_t k = frames - done < CHUNK ? frames - done : CHUNK;
-    for (size_t i = 0; i < k * 2; i++) wide[i] = (int32_t)interleaved[done * 2 + i] << 16;
-    size_t written = 0;
-    i2s_channel_write(tx, wide, k * 2 * sizeof(int32_t), &written, portMAX_DELAY);
-    done += k;
-  }
+  size_t written = 0;
+  i2s_channel_write(tx, interleaved, frames * 2 * sizeof(int16_t), &written, portMAX_DELAY);
 }
 
 void end() { close(); rate = 0; }
