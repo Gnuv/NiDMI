@@ -5,6 +5,7 @@
 #include <esp_timer.h>
 
 #if NIDMI_BOARD_AMYBOARD
+#include "AudioIn.h"
 #include <Wire.h>
 #else
 #include <ESP_I2S.h>
@@ -41,6 +42,7 @@ uint32_t sampleRate() { return rate ? rate : Board::SAMPLE_RATE; }
 namespace {
 
 i2s_chan_handle_t tx = nullptr;
+i2s_chan_handle_t rx = nullptr;     // the audio input, when its option is on (AudioIn.h)
 uint32_t rate = 0;
 
 // Same DMA as Arduino's I2SClass on the XIAO: 6 × 240 frames (~33 ms at 44.1 kHz).
@@ -91,6 +93,12 @@ bool setupPcm9211() {
 }
 
 void close() {
+  if (rx) {
+    AudioIn::detach();
+    i2s_channel_disable(rx);
+    i2s_del_channel(rx);
+    rx = nullptr;
+  }
   if (!tx) return;
   i2s_channel_disable(tx);
   i2s_del_channel(tx);
@@ -126,7 +134,14 @@ bool begin() {
   chan.dma_desc_num  = DMA_DESC;
   chan.dma_frame_num = DMA_FRAMES;
   chan.auto_clear    = true;                 // an underrun plays silence, never the last buffer
-  if (i2s_new_channel(&chan, &tx, nullptr) != ESP_OK) { tx = nullptr; return false; }
+  /* THE AUDIO INPUT (AudioIn.h): the RX opened WITH the TX — full duplex, the same clocks. Its
+   * DMA is the TX's size, in internal RAM: without it (refused), the output alone. */
+  const bool duplex = AudioIn::wanted();
+  if (duplex && i2s_new_channel(&chan, &tx, &rx) != ESP_OK) {
+    tx = rx = nullptr;
+    Serial.println("[audio] entree audio : canal refuse (memoire interne ?) — la sortie seule");
+  }
+  if (!tx && i2s_new_channel(&chan, &tx, nullptr) != ESP_OK) { tx = nullptr; return false; }
 
   i2s_std_config_t std = {};
   std.clk_cfg.sample_rate_hz  = Board::SAMPLE_RATE;
@@ -149,14 +164,30 @@ bool begin() {
   std.gpio_cfg.bclk = (gpio_num_t)Board::I2S_BCLK;
   std.gpio_cfg.ws   = (gpio_num_t)Board::I2S_LRCK;
   std.gpio_cfg.dout = (gpio_num_t)Board::I2S_DOUT;
-  std.gpio_cfg.din  = I2S_GPIO_UNUSED;
+  std.gpio_cfg.din  = rx ? (gpio_num_t)Board::I2S_DIN : I2S_GPIO_UNUSED;   // the PCM9211's ADC
   std.gpio_cfg.invert_flags.mclk_inv = false;
   std.gpio_cfg.invert_flags.bclk_inv = true; // the PCM9211's BCK
   std.gpio_cfg.invert_flags.ws_inv   = false;
-  if (i2s_channel_init_std_mode(tx, &std) != ESP_OK || i2s_channel_enable(tx) != ESP_OK) {
+  /* shorepine's order: both configured, then both enabled — the duplex pair shares its clock. */
+  if (i2s_channel_init_std_mode(tx, &std) != ESP_OK) {
     Serial.println("[audio] I2S esclave : configuration refusee");
     close();
     return false;
+  }
+  if (rx && i2s_channel_init_std_mode(rx, &std) != ESP_OK) {
+    Serial.println("[audio] entree audio : configuration refusee — la sortie seule");
+    i2s_del_channel(rx);
+    rx = nullptr;
+  }
+  if (i2s_channel_enable(tx) != ESP_OK) {
+    Serial.println("[audio] I2S esclave : configuration refusee");
+    close();
+    return false;
+  }
+  if (rx && i2s_channel_enable(rx) != ESP_OK) {
+    Serial.println("[audio] entree audio : canal refuse — la sortie seule");
+    i2s_del_channel(rx);
+    rx = nullptr;
   }
 
   /* DO THE CLOCKS ARRIVE? The DMA takes 6 × 240 frames without a clock; past that, only a
@@ -187,6 +218,10 @@ bool begin() {
   Serial.printf("[audio] I2S esclave de la PCM9211 : %lu Hz mesures, %lu Hz retenus%s\n",
                 (unsigned long)measured, (unsigned long)rate,
                 rate == Board::SAMPLE_RATE ? "" : " — ATTENTION : pas la frequence prevue");
+  if (rx) {
+    AudioIn::attach(rx);
+    Serial.printf("[audio] entree audio ouverte (GPIO %d)\n", Board::I2S_DIN);
+  }
   return true;
 }
 

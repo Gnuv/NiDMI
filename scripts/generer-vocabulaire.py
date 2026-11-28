@@ -85,8 +85,10 @@ def fonctions_de_la_carte(source):
     lecture = corps_de(source, "static void publierEtatsSys(")
     # Le transport publie son etat a part, a chaque changement (MESURES §181).
     transport = corps_de(source, "static void publierEtatsTransport(") or ""
+    # Les CV de l'AMYboard, publies a chaque tour de boucle (MESURES §348).
+    cv = corps_de(source, "static void publierEtatsCv(") or ""
     if envoi is None or lecture is None: return None
-    return dans_l_ordre(FORME_SYS_ENVOI, envoi), dans_l_ordre(FORME_SYS_LECTURE, lecture + transport)
+    return dans_l_ordre(FORME_SYS_ENVOI, envoi), dans_l_ordre(FORME_SYS_LECTURE, lecture + transport + cv)
 
 def echappe(n):
     return n.replace('\\', '\\\\').replace('"', '\\"')

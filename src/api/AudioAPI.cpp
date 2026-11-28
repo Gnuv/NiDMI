@@ -17,6 +17,9 @@ extern "C" void nidmi_requestCrash();   // NiDMI.cpp: the loop panics (§244)
 #include "../audio/ProcessCosts.h"  // what each process costs on this card (§231)
 #include "../midi/MidiRouter.h"
 #include "../midi/DinMidi.h"
+#include "../audio/AudioIn.h"
+#include "../hardware/Board.h"
+#include "../hardware/CvIo.h"
 #include "../midi/CcMap.h"
 #include "../mapping/MappingEngine.h"
 #include "../mapping/VocabulaireEmbarque.h"
@@ -2401,6 +2404,54 @@ server.on("/api/midi/scripts", HTTP_GET, [lieuDe](AsyncWebServerRequest *request
             return;
         }
         request->send(200, "application/json", DinMidi::json());
+    });
+
+    /* THE AMYboard'S AUDIO INPUT (AudioIn.h): its state and peaks; `enabled` the option (at the
+     * next start: it opens the I2S RX), `monitor` the test listening (no cue). */
+    server.on("/api/audio/input", HTTP_GET, [](AsyncWebServerRequest *request){
+        request->send(200, "application/json", AudioIn::json());
+    });
+    server.on("/api/audio/input", HTTP_POST, [](AsyncWebServerRequest *request){
+        if (!Board::HAS_AUDIO_IN) {
+            request->send(404, "application/json", "{\"status\":\"error\",\"message\":\"pas d'entree audio sur cette carte\"}");
+            return;
+        }
+        bool restart = false;
+        if (request->hasParam("enabled", true)) {
+            const bool on = request->getParam("enabled", true)->value().toInt() != 0;
+            restart = AudioIn::setWanted(on) && on != AudioIn::present();
+        }
+        if (request->hasParam("monitor", true)) {
+            const bool on = request->getParam("monitor", true)->value().toInt() != 0;
+            if (on && !AudioIn::present()) {
+                request->send(409, "application/json", "{\"status\":\"error\",\"message\":\"entree audio fermee : l'activer, puis redemarrer\"}");
+                return;
+            }
+            AudioIn::setMonitor(on);
+        }
+        String j = AudioIn::json();
+        j.remove(j.length() - 1);
+        j += restart ? ",\"restart\":true}" : ",\"restart\":false}";
+        request->send(200, "application/json", j);
+    });
+
+    /* THE AMYboard'S CV JACKS (CvIo.h): the inputs and outputs in volts; POST out=1|2 volts=V sets
+     * an output — a test of the jack (a script sets it with s("sys.cvout1", v)). */
+    server.on("/api/cv", HTTP_GET, [](AsyncWebServerRequest *request){
+        request->send(200, "application/json", CvIo::json());
+    });
+    server.on("/api/cv", HTTP_POST, [](AsyncWebServerRequest *request){
+        if (!CvIo::outputsPresent()) {
+            request->send(404, "application/json", "{\"status\":\"error\",\"message\":\"pas de sortie CV sur cette carte\"}");
+            return;
+        }
+        const int out = request->hasParam("out", true) ? request->getParam("out", true)->value().toInt() : 0;
+        if ((out != 1 && out != 2) || !request->hasParam("volts", true)) {
+            request->send(400, "application/json", "{\"status\":\"error\",\"message\":\"out=1|2 et volts=…\"}");
+            return;
+        }
+        CvIo::setOutput((uint8_t)(out - 1), request->getParam("volts", true)->value().toFloat());
+        request->send(200, "application/json", CvIo::json());
     });
 
     server.on("/api/midi/cc", HTTP_GET, [](AsyncWebServerRequest *request){

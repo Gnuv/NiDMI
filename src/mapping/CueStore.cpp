@@ -7,6 +7,7 @@
 #include "../audio/SfzStore.h"
 #include "../audio/SynthVoice.h"   // the synth voice beside the sampler (§210)
 #include "../audio/Effects.h"      // the low-pass and the reverb (§210)
+#include "../audio/AudioIn.h"      // the AMYboard's audio input (MESURES §348)
 #include "../server/ServerCore.h"     // nidmi_ws_pousser : la carte ANNONCE son etat
 #include "../config/EcrituresDifferees.h"
 #include "Repertoire.h"
@@ -553,6 +554,8 @@ void _appliquer(const Cue& c) {
     String noms, boucles, gains, blocs, cheminSfz, blocSfz, gainSfz;
     /* §210: the channels of the keyboard and of the kit, and the synth voice. */
     String canalClavier, canalSfz, synth, synthBloc, synthCanal, synthGain;
+    /* The audio input (AudioIn.h): its block, its gain, its side. */
+    String ainBloc, ainGain, ainSrc;
     /* §214: the synth voice's options — two voices taking turns, the velocity gain. */
     uint8_t synthPoly = 1;
     bool    synthVelo = false;
@@ -586,6 +589,9 @@ void _appliquer(const Cue& c) {
         else if (cle == "synthgain") { synthGain = kv.substring(eq + 1); synthGain.trim(); }
         else if (cle == "synthpoly") synthPoly = (uint8_t)kv.substring(eq + 1).toInt();     // §214
         else if (cle == "synthvelo") synthVelo = kv.substring(eq + 1).toInt() != 0;         // §214
+        else if (cle == "ain")     { ainBloc = kv.substring(eq + 1); ainBloc.trim(); }
+        else if (cle == "aingain") { ainGain = kv.substring(eq + 1); ainGain.trim(); }
+        else if (cle == "ainsrc")  { ainSrc  = kv.substring(eq + 1); ainSrc.trim(); }
         else if (cle == "harmonics" || cle == "timbre" || cle == "morph" || cle == "decay"
                  || cle == "lpg_colour" || cle == "drone") {
           const float v = kv.substring(eq + 1).toFloat();
@@ -613,6 +619,12 @@ void _appliquer(const Cue& c) {
     for (uint8_t i = 0; i < AudioEngine::KITS_PER_SLOT; i++) canauxKits[i] = (uint8_t)_field(canalSfz, i).toInt();
     AudioEngine::fixerCanaux((uint8_t)canalClavier.toInt(), canauxKits);
     AudioEngine::setKeyboardPoly(polyClavier);
+    /* THE AUDIO INPUT of the cue (AudioIn.h): a block plays it, or none (0). Without the input
+     * open (the option off, or not the AMYboard) it is armed all the same and adds nothing. */
+    AudioEngine::setSlotInput(ns, (uint32_t)ainBloc.toInt(), ainGain.length() ? ainGain.toFloat() : 1.0f,
+                              (uint8_t)ainSrc.toInt());
+    if (ainBloc.length() && !AudioIn::present())
+      Serial.println("[cues] entree audio nommee, mais l'entree n'est pas ouverte (option, ou carte sans entree)");
     /* (The group of every instrument block, and the effects: posted with the slot, before it
      * arrived — _routerSlot, §238.) */
 
@@ -657,7 +669,7 @@ void _appliquer(const Cue& c) {
       }
     }
 
-    if (!noms.length() && !listes && !cheminSfz.length() && !synth.length()) {
+    if (!noms.length() && !listes && !cheminSfz.length() && !synth.length() && !ainBloc.length()) {
       Serial.println("[cues] aucun echantillon nomme");
     } else {
       /* Armer le lecteur une fois — il ne charge rien, tout est deja en PSRAM.

@@ -5,6 +5,8 @@
 #include "utils/PinMapper.h"
 #include "midi/MidiRouter.h"
 #include "midi/DinMidi.h"
+#include "hardware/CvIo.h"
+#include "audio/AudioIn.h"
 #include "midi/CcMap.h"
 #include "midi/TransportNotes.h"   // the transport notes of the Settings (§215)
 #include "mapping/MappingEngine.h"
@@ -880,6 +882,10 @@ extern "C" void nidmi_sys_recevoir(const char* nom, float valeur){
     else if (!strcmp(nom, "sys.prevcompo"))    { if (oui) g_compoSens = -1; }
     else if (!strcmp(nom, "sys.cueloop"))      g_boucleDemandee = oui ? 1 : 0;
     else if (!strcmp(nom, "sys.autoplay"))     g_auDemarrageDemande = oui ? 1 : 0;
+    /* THE CV OUTPUTS (CvIo.h): a voltage, NOT a gesture — every value counts, 0 V included.
+     * Posted; the CV task writes the DAC. */
+    else if (!strcmp(nom, "sys.cvout1"))       CvIo::setOutput(0, valeur);
+    else if (!strcmp(nom, "sys.cvout2"))       CvIo::setOutput(1, valeur);
     /* The effects are no longer here (§228): sys.* is for the card, not for a process block.
      * A script makes a CC (ctl.out), learnt on the effect's parameter, as an instrument's. */
     else if (!g_sysInconnu) {
@@ -1157,6 +1163,16 @@ static void publierEtatsSys(){
     static int16_t compo = -1;                // le repertoire (§186)
     const int16_t n = Repertoire::numeroOuvert();
     if (n != compo)    { compo = n;    FluxRegistry::update("sys.compo", n); }
+}
+
+/* THE CV JACKS (CvIo.h), read by r("sys.cv1")… — published at every turn of the loop (1 ms),
+ * only what moved: the inputs past ~12 mV, the outputs' read-back when a script set them. */
+static void publierEtatsCv(){
+    float v;
+    if (CvIo::takeInput(0, v))  FluxRegistry::update("sys.cv1", v);
+    if (CvIo::takeInput(1, v))  FluxRegistry::update("sys.cv2", v);
+    if (CvIo::takeOutput(0, v)) FluxRegistry::update("sys.cvout1", v);
+    if (CvIo::takeOutput(1, v)) FluxRegistry::update("sys.cvout2", v);
 }
 
 /* ── L'AUTOPSIE D'UN BLOC LENT (MESURES §161) ────────────────────────────
@@ -1746,6 +1762,8 @@ void nidmi_begin() {
     g_midiRouter.begin();
     /* The AMYboard's TRS MIDI (§348): after the USB MIDI input's queue, which it feeds. */
     DinMidi::begin();
+    CvIo::begin();                  // the AMYboard's CV jacks (after the I2C bus is open)
+    AudioIn::wanted();              // its audio input's option, read from the NVS here, once: not by the audio's start
 
     /* La chaine de la composition ouverte : la carte se reconfigure SEULE au
        demarrage. C'est la condition du headless — une carte deployee n'a pas de
@@ -2023,6 +2041,7 @@ void nidmi_loop() {
         g_essai.mesureApres = true;
     }
     tc = nidmi_section("wifiBoucle");
+    publierEtatsCv();
     wifiBoucle();
     nidmi_chrono("wifiBoucle", tc);
     if (g_relanceDemande) {

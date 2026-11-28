@@ -24,6 +24,7 @@
 #include "Effects.h"
 #include "ProcessCosts.h"
 #include "BlockLoads.h"
+#include "AudioIn.h"
 #include "../server/WebDebugConsole.h"
 #include "../config/EcrituresDifferees.h"
 #include "../midi/MidiRouter.h"   // le silence MIDI, pour le moment d'ecrire en flash (§170)
@@ -388,6 +389,10 @@ struct CueSlot {
    * the count dropped first, the entries, then the count. */
   struct BlockGroup { uint32_t bloc; uint8_t group; } groups[GROUPS_PER_SLOT];
   volatile uint8_t  nGroups = 0;
+  /* Its audio input block (AudioIn.h, cue keys ain=, aingain=, ainsrc=): 0 none. */
+  volatile uint32_t ainBloc = 0;
+  volatile float    ainGain = 1.0f;
+  volatile uint8_t  ainSrc = INPUT_STEREO;
 };
 CueSlot           slots[CUE_SLOTS];
 /* THE SWITCH'S SECTION (§238): the loop holds the audio task off while what goes on changes slot
@@ -411,7 +416,7 @@ static inline bool _forGroup(uint8_t group, const CueSlot& c, uint32_t bloc) {
  * units. Written by the audio task, read and reset by releverCretes, without a lock: a peak can be
  * lost there, a meter does not notice. */
 struct PeakBlock { uint32_t bloc = 0; uint16_t g = 0, d = 0; };
-PeakBlock kitPeak[SfzStore::MOTEURS], synthPeak[CUE_SLOTS];
+PeakBlock kitPeak[SfzStore::MOTEURS], synthPeak[CUE_SLOTS], inputPeak[CUE_SLOTS];
 volatile int8_t   slotCurrent = -1;         // the cue that plays (loopTask writes, anyone reads)
 volatile int8_t   slotLeaving = -1;         // the one in its Release, -1 none
 
@@ -961,6 +966,11 @@ void _sweepStreams() {
 /* THE MASTER (§212): the two cue slots, each through its effects and at its envelope, add up
  * here; saturated once, at the end (_finirLeMelange). */
 float masterL[FRAMES], masterR[FRAMES];
+/* THE AUDIO INPUT of this block (AudioIn.h): pulled once at its start, PSRAM (the board that has
+ * no input pays nothing); `inputLive` false: nothing came, no slot adds it. */
+float* inputL = nullptr;
+float* inputR = nullptr;
+bool   inputLive = false;
 
 /* A block's peak over one audio block, after its gain `k` (§220): the meter of a kit or a synth
  * voice. Float in, full scale 1.0; kept in int16 units, as a sample voice's, up to 65 535. */
@@ -1112,6 +1122,18 @@ void rendreSlot(uint8_t s, uint8_t& underruns) {
     synthLane = laneOf(synthBloc);
     if (mesurer) _notePeak(synthPeak[s], synthBloc, synthMono, synthMono, 1.0f);   // its meter (§220)
   }
+  /* THE SLOT'S AUDIO INPUT (AudioIn.h): in its block's lane, like an instrument. A block that goes
+   * on from the leaving cue plays in the arriving one only: the leaving slot leaves it out. */
+  uint32_t ainBloc = (inputLive && c.ainBloc) ? (uint32_t)c.ainBloc : 0;
+  if (ainBloc && (int8_t)s == slotLeaving && slotCurrent >= 0 && slotCurrent != (int8_t)s
+      && slots[slotCurrent].ainBloc == ainBloc)
+    ainBloc = 0;
+  const uint8_t ainLane = ainBloc ? laneOf(ainBloc) : DIRECT;
+  const uint8_t ainSrc = c.ainSrc;
+  const float ainK = c.ainGain;
+  if (ainBloc && mesurer)
+    _notePeak(inputPeak[s], ainBloc, ainSrc == INPUT_RIGHT ? inputR : inputL,
+              ainSrc == INPUT_LEFT ? inputL : inputR, ainK);
   /* One sum: the voices of that lane, and the kits and the synth voice when they are in it. */
   auto sum = [&](uint8_t want, float* l, float* r) {
     memset(l, 0, FRAMES * sizeof(float));
@@ -1146,6 +1168,20 @@ void rendreSlot(uint8_t s, uint8_t& underruns) {
       float e, de;
       blockRamp(s, synthBloc, e, de);
       for (size_t i = 0; i < FRAMES; i++, e += de) { l[i] += synthMono[i] * e; r[i] += synthMono[i] * e; }
+    }
+    if (ainBloc && ainLane == want) {
+      const uint32_t t = ESP.getCycleCount();
+      float e, de;
+      blockRamp(s, ainBloc, e, de);
+      e *= ainK; de *= ainK;
+      const float* a = ainSrc == INPUT_RIGHT ? inputR : inputL;
+      const float* b = ainSrc == INPUT_LEFT ? inputL : inputR;
+      if (ainSrc == INPUT_MONO) {
+        for (size_t i = 0; i < FRAMES; i++, e += de) { const float m = (a[i] + b[i]) * 0.5f * e; l[i] += m; r[i] += m; }
+      } else {
+        for (size_t i = 0; i < FRAMES; i++, e += de) { l[i] += a[i] * e; r[i] += b[i] * e; }
+      }
+      BlockLoads::add(1, ainBloc, ESP.getCycleCount() - t);
     }
   };
   sum(DIRECT, mixL, mixR);
@@ -1440,6 +1476,15 @@ void boucleAudio(void*) {
     const uint32_t e0 = ecrituresFlash;
     const uint32_t c0 = ESP.getCycleCount();
     ProcessCosts::beginBlock();          // what each process of the block costs (§231)
+    /* THE AUDIO INPUT, every block when it is open — used or not, its DMA drains (AudioIn.h). */
+    inputLive = false;
+    if (AudioIn::present()) {
+      if (!inputL) {
+        float* buf = (float*)heap_caps_malloc(FRAMES * 2 * sizeof(float), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+        if (buf) { inputL = buf; inputR = buf + FRAMES; }
+      }
+      if (inputL) inputLive = AudioIn::pull(inputL, inputR, FRAMES);
+    }
     if (lecteurPret()) {
       rendreSample();                    // the two cue slots (§212)
       _finirLeMelange();
@@ -1505,6 +1550,16 @@ void boucleAudio(void*) {
     }
     _mixPreview();                       // the listening path: after the gate, STOP does not silence it (§252)
     _mixClick();                         // a measured cue's click (§329)
+    /* The input's test listening (POST /api/audio/input monitor=1): after the gate, as the
+     * listening path — STOP does not silence it. */
+    if (inputLive && AudioIn::monitor()) {
+      for (size_t i = 0; i < FRAMES; i++) {
+        float a = entrelace[2 * i] + inputL[i] * 32767.0f, b = entrelace[2 * i + 1] + inputR[i] * 32767.0f;
+        a = a > 32767.f ? 32767.f : (a < -32768.f ? -32768.f : a);
+        b = b > 32767.f ? 32767.f : (b < -32768.f ? -32768.f : b);
+        entrelace[2 * i] = (int16_t)a; entrelace[2 * i + 1] = (int16_t)b;
+      }
+    }
     /* The gate closed (or opened again before: STOP stops them all the same): the slots that
      * were playing are drained — not one a cue arrived in since (§212). */
     if (stopVoices && (gateGain <= 0.0f || !gSilence)) {
@@ -2392,6 +2447,7 @@ void libererSlot(uint8_t slot) {
   for (uint8_t k = 0; k < KITS_PER_SLOT; k++) { c.kit[k] = -1; c.kitCanal[k] = 0; }
   c.synth = -1; c.synth2 = -1;
   c.nGroups = 0;
+  c.ainBloc = 0;
   __sync_synchronize();
   c.state = SLOT_FREE;
   if (slotLeaving == (int8_t)slot) slotLeaving = -1;
@@ -2400,6 +2456,14 @@ void libererSlot(uint8_t slot) {
 int8_t kitDuSlot(uint8_t slot, uint8_t i) { return (slot < CUE_SLOTS && i < KITS_PER_SLOT) ? slots[slot].kit[i] : -1; }
 int8_t synthDuSlot(uint8_t slot) { return slot < CUE_SLOTS ? slots[slot].synth : -1; }
 int8_t synth2DuSlot(uint8_t slot) { return slot < CUE_SLOTS ? slots[slot].synth2 : -1; }
+void setSlotInput(uint8_t slot, uint32_t bloc, float gain, uint8_t src) {
+  if (slot >= CUE_SLOTS) return;
+  CueSlot& c = slots[slot];
+  c.ainGain = _borneGain(gain);
+  c.ainSrc = src <= INPUT_MONO ? src : INPUT_STEREO;
+  __sync_synchronize();                  // its gain and source before its block
+  c.ainBloc = bloc;
+}
 void   fixerSynth2Slot(uint8_t slot, int8_t voix) { if (slot < CUE_SLOTS) slots[slot].synth2 = voix; }
 void fixerVoixVoulues(uint8_t slot, uint8_t n) { if (slot < CUE_SLOTS) slots[slot].voixVoulues = (n >= 2) ? 2 : 1; }
 
@@ -2591,6 +2655,10 @@ uint8_t fixerGainBloc(uint32_t bloc, float gain, int8_t slot, bool instant) {
     for (const int8_t sv : {slots[slot].synth, slots[slot].synth2})
       if (sv >= 0 && SynthVoice::bloc((uint8_t)sv) == bloc) SynthVoice::setVoiceGain((uint8_t)sv, gain);
   }
+  /* The audio input is one block's too (AudioIn.h). */
+  if (bloc)
+    for (uint8_t i = 0; i < CUE_SLOTS; i++)
+      if ((tous || i == (uint8_t)slot) && slots[i].ainBloc == bloc) slots[i].ainGain = _borneGain(gain);
   if (!bloc) return 0;                     // 0 = voix sans bloc : on n'y touche pas
   const float g = _borneGain(gain);
   /* Une play list de ce bloc (§196) : ses clips A VENIR aussi. Un flottant
@@ -2647,8 +2715,10 @@ uint8_t releverCretes(uint32_t* blocs, uint16_t* cretesG, uint16_t* cretesD, uin
   }
   /* The kits (one per engine) and the synth voices (one per slot), §220: each its block, beside
    * the sample voices. */
-  for (uint8_t t = 0; t < SfzStore::MOTEURS + CUE_SLOTS; t++) {
-    PeakBlock& p = (t < SfzStore::MOTEURS) ? kitPeak[t] : synthPeak[t - SfzStore::MOTEURS];
+  for (uint8_t t = 0; t < SfzStore::MOTEURS + 2 * CUE_SLOTS; t++) {
+    PeakBlock& p = (t < SfzStore::MOTEURS) ? kitPeak[t]
+                 : (t < SfzStore::MOTEURS + CUE_SLOTS) ? synthPeak[t - SfzStore::MOTEURS]
+                 : inputPeak[t - SfzStore::MOTEURS - CUE_SLOTS];   // the audio input (AudioIn.h)
     const uint16_t pg = p.g, pd = p.d;
     if (!pg && !pd) continue;
     p.g = 0; p.d = 0;

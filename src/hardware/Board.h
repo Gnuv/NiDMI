@@ -25,16 +25,21 @@ constexpr const char* NAME   = "amyboard";
 constexpr int  I2S_BCLK      = 8;    // from the PCM9211
 constexpr int  I2S_LRCK      = 2;    // from the PCM9211
 constexpr int  I2S_DOUT      = 6;    // to the DAC (AMY calls it AMYOUT)
-constexpr int  I2S_DIN       = 9;    // from the PCM9211's ADC (audio in: not used yet)
+constexpr int  I2S_DIN       = 9;    // from the PCM9211's ADC: the audio input (AudioIn.h)
 constexpr int  I2S_MCLK      = 3;    // from the PCM9211: 512 fs, the S3's I2S clock source
 constexpr bool I2S_SLAVE     = true;
 constexpr uint32_t SAMPLE_RATE = 44100;
 constexpr int  CODEC_I2C_SDA = 17;   // the board's I2C master bus (also the front Grove port)
 constexpr int  CODEC_I2C_SCL = 18;
 constexpr uint8_t PCM9211_ADDR = 0x40;
-constexpr int  MIDI_IN       = 21;   // TRS MIDI (not used yet)
+constexpr int  MIDI_IN       = 21;   // TRS MIDI (DinMidi.h)
 constexpr int  MIDI_OUT_A    = 14;
 constexpr int  MIDI_OUT_B    = 15;
+constexpr bool HAS_AUDIO_IN  = true;
+/* The CV jacks (CvIo.h), on the same I2C bus: two inputs (ADS1015), two outputs (GP8413). */
+constexpr bool HAS_CV        = true;
+constexpr uint8_t ADS1015_ADDR = 0x48;
+constexpr uint8_t GP8413_ADDR  = 0x58;
 #else
 constexpr const char* NAME   = "xiao-s3";
 constexpr int  I2S_BCLK      = 1;    // D0 — MAQUETTE_V1.md §2.0 (the DAC)
@@ -44,6 +49,8 @@ constexpr int  I2S_DIN       = -1;
 constexpr int  I2S_MCLK      = -1;
 constexpr bool I2S_SLAVE     = false;
 constexpr uint32_t SAMPLE_RATE = 48000;
+constexpr bool HAS_AUDIO_IN  = false;
+constexpr bool HAS_CV        = false;
 #endif
 
 }  // namespace Board

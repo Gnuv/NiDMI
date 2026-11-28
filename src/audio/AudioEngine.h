@@ -221,6 +221,10 @@ void   fixerSynthSlot(uint8_t slot, int8_t voix);
 /* THE SECOND VOICE of a cue in two voices (§214): the two take turns on the notes. */
 int8_t synth2DuSlot(uint8_t slot);
 void   fixerSynth2Slot(uint8_t slot, int8_t voix);
+/* THE SLOT'S AUDIO INPUT (AudioIn.h): the block that plays it (0: none), its gain (its fader:
+ * fixerGainBloc), which of the input's sides — cue keys `ain=<block>;aingain=<g>;ainsrc=<0..3>`. */
+enum : uint8_t { INPUT_STEREO = 0, INPUT_LEFT = 1, INPUT_RIGHT = 2, INPUT_MONO = 3 };
+void   setSlotInput(uint8_t slot, uint32_t bloc, float gain, uint8_t src);
 int8_t voixSynthLibre();              // a voice no slot holds, -1 none
 /* How many voices the slot's cue asks for (1 or 2, cue key `synthpoly`), and the slot brought to it:
  * a second voice taken (a clone of the first) if one is free, or given back. True if it changed. */
