@@ -77,6 +77,9 @@ public:
      * rend vrai si elle a traite quelque chose. Voir « L'ENTREE MIDI USB,
      * TRAITEE DES QU'ELLE ARRIVE » dans le .cpp. */
     bool traiterEntree(TickType_t attente);
+    /* The TRS input (DinMidi, §348): a USB-MIDI packet of cable 1 into the same queue, from its
+     * own task. False while only the USB's reserve is left: the caller waits, it drops nothing. */
+    static bool injectFromDin(uint32_t paquet);
     
     // Envoi MIDI
     void sendNoteOn(uint8_t channel, uint8_t note, uint8_t velocity);

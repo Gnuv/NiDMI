@@ -1,4 +1,5 @@
 #include "MidiRouter.h"
+#include "DinMidi.h"
 #include "../config/EcrituresDifferees.h"
 #include "../mapping/MappingEngine.h"
 #include "../mapping/ScriptStore.h"
@@ -115,6 +116,7 @@ void MidiRouter::sendNoteOn(uint8_t channel, uint8_t note, uint8_t velocity) {
     if (bluetoothEnabled) {
         serverCore.bluetooth().sendNoteOn(ch, note, velocity);
     }
+    DinMidi::send(0x90 | (uint8_t)(((ch ? ch : 1) - 1) & 0x0F), note & 0x7F, velocity & 0x7F);   // the TRS (§348)
     if (usbMidiEnabled && serverCore.usbMidi().isSupported()) {
         serverCore.usbMidi().sendNoteOn(ch, note, velocity);
     }
@@ -153,6 +155,7 @@ void MidiRouter::sendNoteOff(uint8_t channel, uint8_t note, uint8_t velocity) {
     if (bluetoothEnabled) {
         serverCore.bluetooth().sendNoteOff(ch, note, velocity);
     }
+    DinMidi::send(0x80 | (uint8_t)(((ch ? ch : 1) - 1) & 0x0F), note & 0x7F, velocity & 0x7F);   // the TRS (§348)
     if (usbMidiEnabled && serverCore.usbMidi().isSupported()) {
         serverCore.usbMidi().sendNoteOff(ch, note, velocity);
     }
@@ -183,6 +186,7 @@ void MidiRouter::sendControlChange(uint8_t channel, uint8_t control, uint8_t val
     if (bluetoothEnabled) {
         serverCore.bluetooth().sendControlChange(ch, control, value);
     }
+    DinMidi::send(0xB0 | (uint8_t)(((ch ? ch : 1) - 1) & 0x0F), control & 0x7F, value & 0x7F);   // the TRS (§348)
     if (usbMidiEnabled && serverCore.usbMidi().isSupported()) {
         serverCore.usbMidi().sendControlChange(ch, control, value);
     }
@@ -206,6 +210,7 @@ void MidiRouter::sendProgramChange(uint8_t channel, uint8_t program) {
     if (bluetoothEnabled) {
         serverCore.bluetooth().sendProgramChange(ch, program);
     }
+    DinMidi::send(0xC0 | (uint8_t)(((ch ? ch : 1) - 1) & 0x0F), program & 0x7F);   // the TRS (§348)
     if (usbMidiEnabled && serverCore.usbMidi().isSupported()) {
         serverCore.usbMidi().sendProgramChange(ch, program);
     }
@@ -220,6 +225,7 @@ void MidiRouter::sendPitchBend(uint8_t channel, int bend) {
     if (bluetoothEnabled) {
         serverCore.bluetooth().sendPitchBend(ch, bend);
     }
+    { const uint16_t b = (uint16_t)(constrain(bend, -8192, 8191) + 8192); DinMidi::send(0xE0 | (uint8_t)(((ch ? ch : 1) - 1) & 0x0F), b & 0x7F, (b >> 7) & 0x7F); }   // the TRS (§348)
     if (usbMidiEnabled && serverCore.usbMidi().isSupported()) {
         serverCore.usbMidi().sendPitchBend(ch, bend);
     }
@@ -234,6 +240,7 @@ void MidiRouter::sendAftertouch(uint8_t channel, uint8_t pressure) {
     if (bluetoothEnabled) {
         // BluetoothManager n'a pas sendAftertouch, on peut l'ignorer ou l'implémenter plus tard
     }
+    DinMidi::send(0xD0 | (uint8_t)(((ch ? ch : 1) - 1) & 0x0F), pressure & 0x7F);   // the TRS (§348)
     if (usbMidiEnabled && serverCore.usbMidi().isSupported()) {
         serverCore.usbMidi().sendAftertouch(ch, pressure);
     }
@@ -248,6 +255,7 @@ void MidiRouter::sendKeyPressure(uint8_t channel, uint8_t note, uint8_t pressure
     if (bluetoothEnabled) {
         // BluetoothManager n'a pas sendKeyPressure, on peut l'ignorer ou l'implémenter plus tard
     }
+    DinMidi::send(0xA0 | (uint8_t)(((ch ? ch : 1) - 1) & 0x0F), note & 0x7F, pressure & 0x7F);   // the TRS (§348)
     if (usbMidiEnabled && serverCore.usbMidi().isSupported()) {
         serverCore.usbMidi().sendKeyPressure(ch, note, pressure);
     }
@@ -269,6 +277,7 @@ void MidiRouter::sendClock() {
     if (bluetoothEnabled) {
         // BluetoothManager n'a pas sendClock, on peut l'ignorer ou l'implémenter plus tard
     }
+    DinMidi::send(0xF8);   // the TRS (§348)
     if (usbMidiEnabled && serverCore.usbMidi().isSupported()) {
         serverCore.usbMidi().sendClock();
     }
@@ -281,6 +290,7 @@ void MidiRouter::sendStart() {
     if (bluetoothEnabled) {
         // BluetoothManager n'a pas sendStart, on peut l'ignorer ou l'implémenter plus tard
     }
+    DinMidi::send(0xFA);   // the TRS (§348)
     if (usbMidiEnabled && serverCore.usbMidi().isSupported()) {
         serverCore.usbMidi().sendStart();
     }
@@ -293,6 +303,7 @@ void MidiRouter::sendStop() {
     if (bluetoothEnabled) {
         // BluetoothManager n'a pas sendStop, on peut l'ignorer ou l'implémenter plus tard
     }
+    DinMidi::send(0xFC);   // the TRS (§348)
     if (usbMidiEnabled && serverCore.usbMidi().isSupported()) {
         serverCore.usbMidi().sendStop();
     }
@@ -305,6 +316,7 @@ void MidiRouter::sendContinue() {
     if (bluetoothEnabled) {
         // BluetoothManager n'a pas sendContinue, on peut l'ignorer ou l'implémenter plus tard
     }
+    DinMidi::send(0xFB);   // the TRS (§348)
     if (usbMidiEnabled && serverCore.usbMidi().isSupported()) {
         serverCore.usbMidi().sendContinue();
     }

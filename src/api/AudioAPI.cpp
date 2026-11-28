@@ -16,6 +16,7 @@ extern "C" void nidmi_requestCrash();   // NiDMI.cpp: the loop panics (§244)
 #include "../audio/modules/Module.h" // the modules this firmware carries (§284)
 #include "../audio/ProcessCosts.h"  // what each process costs on this card (§231)
 #include "../midi/MidiRouter.h"
+#include "../midi/DinMidi.h"
 #include "../midi/CcMap.h"
 #include "../mapping/MappingEngine.h"
 #include "../mapping/VocabulaireEmbarque.h"
@@ -2382,6 +2383,24 @@ server.on("/api/midi/scripts", HTTP_GET, [lieuDe](AsyncWebServerRequest *request
         CcMap::armer(cible.c_str(), mn, mx, (uint8_t)constrain(groupe, 0, (int)AudioEngine::GROUP_MAX));
         request->send(200, "application/json",
                       String("{\"status\":\"ok\",\"arme\":\"") + cible + "\"}");
+    });
+
+    /* THE TRS MIDI (AMYboard, §348): its state, and its output standard, A or B.
+     * POST type=A|B moves the output leg at once; kept at the silence. Not a gesture of play. */
+    server.on("/api/midi/trs", HTTP_GET, [](AsyncWebServerRequest *request){
+        request->send(200, "application/json", DinMidi::json());
+    });
+    server.on("/api/midi/trs", HTTP_POST, [](AsyncWebServerRequest *request){
+        const String t = request->hasParam("type", true) ? request->getParam("type", true)->value() : "";
+        if (!DinMidi::present()) {
+            request->send(404, "application/json", "{\"status\":\"error\",\"message\":\"pas de MIDI TRS sur cette carte\"}");
+            return;
+        }
+        if (t.length() != 1 || !DinMidi::setType(t[0])) {
+            request->send(400, "application/json", "{\"status\":\"error\",\"message\":\"type : A ou B\"}");
+            return;
+        }
+        request->send(200, "application/json", DinMidi::json());
     });
 
     server.on("/api/midi/cc", HTTP_GET, [](AsyncWebServerRequest *request){

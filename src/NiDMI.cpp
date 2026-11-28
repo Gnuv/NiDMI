@@ -4,6 +4,7 @@
 #include "managers/ComponentManager.h"
 #include "utils/PinMapper.h"
 #include "midi/MidiRouter.h"
+#include "midi/DinMidi.h"
 #include "midi/CcMap.h"
 #include "midi/TransportNotes.h"   // the transport notes of the Settings (§215)
 #include "mapping/MappingEngine.h"
@@ -1743,6 +1744,8 @@ void nidmi_begin() {
 
     // Initialiser MidiRouter (qui initialisera USB MIDI si activé et supporté)
     g_midiRouter.begin();
+    /* The AMYboard's TRS MIDI (§348): after the USB MIDI input's queue, which it feeds. */
+    DinMidi::begin();
 
     /* La chaine de la composition ouverte : la carte se reconfigure SEULE au
        demarrage. C'est la condition du headless — une carte deployee n'a pas de

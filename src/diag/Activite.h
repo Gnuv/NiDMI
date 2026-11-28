@@ -30,6 +30,7 @@ namespace Activite {
     MIDI_BLE = 1u << 2,
     OSC      = 1u << 3,
     BROCHE   = 1u << 4,
+    MIDI_DIN = 1u << 5,   // the AMYboard's TRS (DinMidi, §348)
   };
   void noter(uint32_t sources);
   void noterBroche(uint8_t gpio);        // pose aussi BROCHE

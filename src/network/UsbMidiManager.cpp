@@ -273,7 +273,18 @@ void lireTinyUsb() {
 
 void relire(void*) { lireTinyUsb(); }
 
+/* The places of the queue the TRS leaves to the USB (§348): lireTinyUsb checks a place, then
+ * takes it, as the ONLY producer it was; the TRS takes one only while more than this are
+ * free, so the USB's place is still there. */
+constexpr UBaseType_t kReserveUsb = 64;
+
 }  // namespace
+
+bool UsbMidiManager::injectFromDin(uint32_t paquet) {
+    if (s_entree == nullptr || uxQueueSpacesAvailable(s_entree) <= kReserveUsb) return false;
+    EntreeUsb e{paquet, (uint32_t)esp_timer_get_time()};
+    return xQueueSend(s_entree, &e, 0) == pdTRUE;
+}
 
 /* Appele par TinyUSB (midi_device.c) a chaque transfert recu, dans la tache
  * usbd. Le symbole faible de la bibliotheque ne faisait rien. */
@@ -281,6 +292,8 @@ extern "C" void tud_midi_rx_cb(uint8_t itf) {
     (void)itf;
     if (s_entree) lireTinyUsb();
 }
+#else
+bool UsbMidiManager::injectFromDin(uint32_t) { return false; }
 #endif
 
 UsbMidiManager::UsbMidiManager() 
@@ -461,7 +474,7 @@ bool UsbMidiManager::traiterEntree(TickType_t attente) {
         return false;
     }
     EntreeUsb e;
-    bool traite = false;
+    bool traite = false, vuUsb = false;
     if (xQueueReceive(s_entree, &e, attente) == pdTRUE) {
         traite = true;
         do {
@@ -478,7 +491,11 @@ bool UsbMidiManager::traiterEntree(TickType_t attente) {
             uint8_t o[4];
             memcpy(o, &e.paquet, 4);
             const uint8_t cin   = o[0] & 0x0F;
-            if (cin >= 0x8 && cin <= 0xE && estTenu(o[1], o[2])) s_tenuDepuisDemarrage.store(true);   // §183
+            /* Cable 1 is the TRS (DinMidi, §348): a held gesture there does not stop the cable's
+             * relaunch, which only cuts the USB MIDI. */
+            const bool trs = (o[0] >> 4) == 1;
+            vuUsb |= !trs;
+            if (!trs && cin >= 0x8 && cin <= 0xE && estTenu(o[1], o[2])) s_tenuDepuisDemarrage.store(true);   // §183
             const uint8_t canal = (uint8_t)((o[1] & 0x0F) + 1);   // 1..16
             switch (cin) {
                 case 0x9:
@@ -513,7 +530,7 @@ bool UsbMidiManager::traiterEntree(TickType_t attente) {
         } while (xQueueReceive(s_entree, &e, 0) == pdTRUE);
         /* Un OU par lot : la LED d'activite (§167). Tout ce qui est arrive
          * compte, route ou non — l'horloge d'un sequenceur est une entree. */
-        Activite::noter(Activite::MIDI_USB);
+        if (vuUsb) Activite::noter(Activite::MIDI_USB);   // the TRS lights its own (DinMidi)
     }
     /* De la place est revenue : la tache usbd relit ce que TinyUSB gardait. */
     if (s_relectureDue.exchange(false)) usbd_defer_func(relire, nullptr, false);
