@@ -22,12 +22,15 @@ public:
      * Les emplacements sont donc alloues A LA DEMANDE, un par un. C'est la
      * regle du projet (MESURES §100 puis §101) : dynamique A LA CONFIGURATION,
      * fixe pendant la performance — allouer quand l'app pousse un script est le
-     * moment ou la carte peut encore refuser proprement ; allouer pendant le
-     * spectacle fragmenterait les ~27 ko contigus dont depend AsyncTCP.
+     * moment ou la carte peut encore refuser proprement. (Ils venaient de la
+     * RAM interne, ou allouer pendant le spectacle fragmentait les ~27 ko
+     * contigus dont depend AsyncTCP ; ils sont en PSRAM depuis le §348 — la
+     * branche de la cue qui part, ouvrirSortie, en alloue a chaque saut.)
      *
      * PLAFOND n'est pas une longueur : c'est une borne d'INDEX, pour qu'une
      * requete malformee ne demande pas 60 000 emplacements. La vraie limite est
-     * la MEMOIRE, verifiee a chaque allocation (voir _assurerEmplacement).
+     * la MEMOIRE : la PSRAM, ou chaque emplacement est alloue (voir
+     * _assurerEmplacement, MESURES §348).
      *
      * Un VECTEUR DE POINTEURS, pas un vecteur d'objets : `Etat etats[]` est
      * pointe par la file des reprises (MappingEngine), et un vecteur qui
@@ -38,9 +41,10 @@ public:
 
     /* LE PLANCHER DU BLOC CONTIGU. Sous cette taille, la pile reseau accepte les
      * connexions sans pouvoir les servir : un navigateur qui en ouvre trente de
-     * front n'obtient rien, et la page reste blanche. Declare ICI parce que
-     * c'est ici qu'on refuse d'allouer — et publie par /api/diag/reservoirs,
-     * pour que l'app affiche le meme seuil sans en garder une copie. */
+     * front n'obtient rien, et la page reste blanche. Il gardait les maillons
+     * de la RAM interne ; ils vivent en PSRAM depuis le §348 et n'y touchent
+     * plus. Publie par /api/diag/reservoirs, pour que l'app affiche le meme
+     * seuil sans en garder une copie. */
     static constexpr size_t PLANCHER_BLOC_CONTIGU = 12288;
 
     /* Combien la chaine en porte EN CE MOMENT. Publie par /api/midi/scripts :
@@ -408,6 +412,9 @@ private:
      * l'index depasse le plafond ou si la memoire a manque — dans les deux cas
      * la carte le DIT sur le port serie plutot que d'ecrire dans le vide. */
     Emplacement* _assurerEmplacement(uint8_t e);
+    /* A link lives in PSRAM (MESURES §348): see _assurerEmplacement. */
+    static Emplacement* _nouveauMaillon();
+    static void _libererMaillon(Emplacement* em);
     /* Libere les emplacements au-dela de `n`, apres avoir purge leurs reprises :
      * une reprise retient un pointeur sur le texte du script (§101). */
     void _reduireChaine(uint8_t n);

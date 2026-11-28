@@ -981,10 +981,9 @@ void MidiRouter::ouvrirSortie() {
      * scripts, ses instruments jouent encore ce que MAIN leur donne. */
     std::vector<Emplacement*> neufs;
     for (size_t e = _nPermanents; e < emplacements.size(); e++) {
-        const size_t bloc = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL);
-        Emplacement* em = (bloc >= PLANCHER_BLOC_CONTIGU + sizeof(Emplacement)) ? new (std::nothrow) Emplacement() : nullptr;
+        Emplacement* em = _nouveauMaillon();
         if (!em) {
-            for (Emplacement* x : neufs) delete x;
+            for (Emplacement* x : neufs) _libererMaillon(x);
             Serial.println("[MidiRouter] branche de la cue qui part : memoire insuffisante, ses scripts se taisent");
             fermerSortie();
             return;
@@ -1003,7 +1002,7 @@ void MidiRouter::ouvrirSortie() {
         }
         for (Emplacement* x : anciens) MappingEngine::viderDifferes(x->contenu.c_str());   // §101
     }
-    for (Emplacement* x : anciens) delete x;
+    for (Emplacement* x : anciens) _libererMaillon(x);
 }
 
 String MidiRouter::nomsSortantsJson() {
@@ -1020,7 +1019,7 @@ void MidiRouter::fermerSortie() {
         anciens.swap(sortants);
         for (Emplacement* x : anciens) MappingEngine::viderDifferes(x->contenu.c_str());   // §101
     }
-    for (Emplacement* x : anciens) delete x;
+    for (Emplacement* x : anciens) _libererMaillon(x);
 }
 
 
@@ -1032,11 +1031,27 @@ void MidiRouter::fermerSortie() {
  * n'existe pas : une composition sans piste map ne paie aucun emplacement, la
  * ou les quatre tableaux fixes prenaient 2,1 ko de .bss en permanence.
  *
- * LA VRAIE LIMITE EST LA MEMOIRE, pas un nombre. On refuse d'allouer si le plus
- * gros bloc contigu interne tomberait sous un plancher — 12 ko, seuil sous
- * lequel la pile reseau cesse de servir (MESURES, pieges de mesure). Refuser a
- * la CONFIGURATION est un message ; manquer de memoire pendant une performance
- * est une panne. */
+ * LA VRAIE LIMITE EST LA MEMOIRE, pas un nombre. Refuser a la CONFIGURATION est
+ * un message ; manquer de memoire pendant une performance est une panne.
+ *
+ * The object lives in PSRAM (MESURES §348). It used to come from internal RAM,
+ * refused when the largest internal block would fall under a floor — 12 KB, under
+ * which the network stack stops serving. On the AMYboard, with the sound loaded,
+ * that block is 11 to 13 KB: every link was refused, and no script ran. The
+ * object is script state, read by the MIDI task, never by the audio nor under a
+ * disabled cache; in PSRAM it takes nothing from the network. Its texts (String)
+ * still come from the default heap, as when a script is loaded into a link. */
+MidiRouter::Emplacement* MidiRouter::_nouveauMaillon() {
+    void* p = heap_caps_malloc(sizeof(Emplacement), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    return p ? new (p) Emplacement() : nullptr;
+}
+
+void MidiRouter::_libererMaillon(Emplacement* em) {
+    if (!em) return;
+    em->~Emplacement();
+    heap_caps_free(em);
+}
+
 MidiRouter::Emplacement* MidiRouter::_assurerEmplacement(uint8_t e) {
     if (e >= PLAFOND_SCRIPTS_MAP) {
         Serial.printf("[MidiRouter] emplacement %u refuse : le plafond d'index est %u\n",
@@ -1044,16 +1059,9 @@ MidiRouter::Emplacement* MidiRouter::_assurerEmplacement(uint8_t e) {
         return nullptr;
     }
     while (emplacements.size() <= e) {
-        const size_t bloc = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL);
-        if (bloc < PLANCHER_BLOC_CONTIGU + sizeof(Emplacement)) {
-            Serial.printf("[MidiRouter] emplacement %u refuse : plus gros bloc %u o, "
-                          "plancher %u\n", (unsigned)emplacements.size(),
-                          (unsigned)bloc, (unsigned)PLANCHER_BLOC_CONTIGU);
-            return nullptr;
-        }
-        Emplacement* em = new (std::nothrow) Emplacement();
+        Emplacement* em = _nouveauMaillon();
         if (!em) {
-            Serial.printf("[MidiRouter] emplacement %u refuse : allocation impossible\n",
+            Serial.printf("[MidiRouter] emplacement %u refuse : la PSRAM est pleine\n",
                           (unsigned)emplacements.size());
             return nullptr;
         }
@@ -1071,7 +1079,7 @@ void MidiRouter::_reduireChaine(uint8_t n) {
         /* Les reprises retiennent un pointeur sur le texte : les purger AVANT
          * de liberer, sinon la file rejouerait sur de la memoire rendue (§101). */
         MappingEngine::viderDifferes(em->contenu.c_str());
-        delete em;
+        _libererMaillon(em);
         emplacements.pop_back();
     }
 }
