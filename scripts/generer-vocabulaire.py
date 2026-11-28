@@ -33,6 +33,11 @@ RACINE  = pathlib.Path(__file__).resolve().parent.parent
 MOTEUR  = RACINE / "src/mapping/MappingEngine.cpp"
 CARTE   = RACINE / "src/NiDMI.cpp"
 SORTIE  = RACINE / "src/mapping/VocabulaireEmbarque.h"
+ENTETE  = RACINE / "src/mapping/MappingEngine.h"
+
+# LE REGISTRE des s() / r() (MESURES §349) : combien de noms, de combien de caracteres — tires
+# des constantes de FluxRegistry, pour que l'editeur dise un nom que la carte refusera.
+FORME_REGISTRE = re.compile(r'static constexpr int (CAPACITY|NAME_LENGTH)\s*=\s*(\d+)')
 
 # Le moteur reconnait ses objets de DEUX facons, et de deux seulement :
 #     verbe(seg, "nom", args)        — la grande majorite
@@ -111,6 +116,10 @@ def main():
               "publierEtatsSys() a change de forme ?", file=sys.stderr)
         return 1
     sys_s, sys_r = sysfn
+    bornes = dict(FORME_REGISTRE.findall(ENTETE.read_text(encoding="utf-8", errors="replace")))
+    if set(bornes) != {"CAPACITY", "NAME_LENGTH"}:
+        print("✗ bornes du registre introuvables dans MappingEngine.h (CAPACITY, NAME_LENGTH)", file=sys.stderr)
+        return 1
 
     # La reponse est ecrite ICI, une fois, et vit en flash. La route n'a plus
     # qu'a la servir : pas de String construite a chaque requete, donc pas un
@@ -119,7 +128,8 @@ def main():
     objets = ",".join(f'"{echappe(n)}"' for n in noms)
     liste  = lambda l: ",".join(f'"{echappe(n)}"' for n in l)
     corps  = (f'{{"n":{len(noms)},"objets":[{objets}],'
-              f'"sys":{{"s":[{liste(sys_s)}],"r":[{liste(sys_r)}]}}}}')
+              f'"sys":{{"s":[{liste(sys_s)}],"r":[{liste(sys_r)}]}},'
+              f'"registry":{{"names":{bornes["CAPACITY"]},"name_length":{bornes["NAME_LENGTH"]}}}}}')
 
     # Decoupe en lignes de source lisibles (~90 colonnes) sans couper un nom.
     lignes, courante = [], ""

@@ -2156,20 +2156,25 @@ server.on("/api/midi/scripts", HTTP_GET, [lieuDe](AsyncWebServerRequest *request
      * sans moyen de trancher.
      *
      * Trois choses que la seule lecture du code ne donne pas :
-     *   - le NOM tel qu'il est arrive (strlcpy borne a 16 : « potentiometre_1 »
-     *     et « potentiometre_2 » deviennent la MEME entree) ;
+     *   - le NOM tel qu'il est arrive ;
      *   - la VALEUR, qui dit l'echelle — in() rend 0..1, et un r() suivi d'un
      *     ctl.out() sort alors 0 ou 1, ce qui ressemble a « rien recu » ;
-     *   - le NOMBRE d'entrees : 32 places, partagees par toutes les broches et
-     *     tous les maillons.
+     *   - le NOMBRE d'entrees, partagees par toutes les broches et tous les
+     *     maillons, et ce qui a ete REFUSE (§349 : 256 noms de 31 caracteres).
      * Lecture seule, hors du chemin temps reel. */
     server.on("/api/diag/registre", HTTP_GET, [](AsyncWebServerRequest *request){
-        String json = "{\"n\":" + String(FluxRegistry::count)
-                    + ",\"capacite\":32,\"max_nom\":15,\"entrees\":[";
-        for (int i = 0; i < FluxRegistry::count && i < 32; i++) {
+        const int n = FluxRegistry::count();
+        String json = "{\"n\":" + String(n)
+                    + ",\"capacite\":" + String(FluxRegistry::CAPACITY)
+                    + ",\"max_nom\":" + String(FluxRegistry::NAME_LENGTH)
+                    + ",\"refus_plein\":" + String(FluxRegistry::refusedFull())
+                    + ",\"refus_long\":" + String(FluxRegistry::refusedLong())
+                    + ",\"entrees\":[";
+        json.reserve(64 + n * 48);
+        for (int i = 0; i < n; i++) {
             if (i) json += ",";
-            json += "{\"nom\":\"" + String(FluxRegistry::entries[i].name)
-                  + "\",\"valeur\":" + String(FluxRegistry::entries[i].value, 4) + "}";
+            json += "{\"nom\":\"" + nidmi_json_chaine(String(FluxRegistry::nameAt(i)))
+                  + "\",\"valeur\":" + String(FluxRegistry::valueAt(i), 4) + "}";
         }
         json += "]}";
         request->send(200, "application/json", json);

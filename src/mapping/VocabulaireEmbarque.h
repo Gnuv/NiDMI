@@ -33,7 +33,8 @@ static const char VOCABULAIRE_EMBARQUE_JSON[] =
   "\"sys.autoplay\",\"sys.cvout1\",\"sys.cvout2\"],\"r\":[\"sys.wifi\",\"sys.cable\",\"sys.standalone\","
   "\"sys.cablefirst\",\"sys.compo\",\"sys.play\",\"sys.pause\",\"sys.cue\",\"sys.nextcue\","
   "\"sys.cueloop\",\"sys.autoplay\",\"sys.bpm\",\"sys.bar\",\"sys.beat\",\"sys.cv1\",\"sys.cv2\","
-  "\"sys.cvout1\",\"sys.cvout2\"]}}";
+  "\"sys.cvout1\",\"sys.cvout2\"]},"
+  "\"registry\":{\"names\":256,\"name_length\":31}}";
 
 // Ce que s("sys.<nom>") commande, pour le message qu'une faute de nom fait
 // ecrire a la carte (NiDMI.cpp) : la meme liste, pas une recopie.

@@ -5,20 +5,34 @@
 // Forward declaration
 class MidiSender;
 
-// 1. Le Registre : Stocke les valeurs de chaque composant par nom
+// 1. The registry: every name a script publishes by s() and reads by r(), with its value.
+/* 256 names of up to 31 characters (MESURES §349). It was 32 names of 15, in internal RAM: the
+ * card's sys.* names took up to 21 of them, a longer name was cut to 15 (« potentiometre_1 » and
+ * « potentiometre_2 » became ONE entry), and a 33rd name was dropped without a word. Now in PSRAM
+ * (9 Ko of names, 1 Ko of index), found by a hash, never by walking the list. A name too long,
+ * or one more than the registry holds, is REFUSED and SAID: the console names it once, and
+ * /api/diag/registre counts the refusals. Names are never removed: a slot once taken stays.
+ *
+ * update() writes under the scripts' lock (MappingEngine::Verrou); get() and has() read without
+ * it — an entry is written whole before the index points at it. */
 class FluxRegistry {
 public:
-    struct Entry { 
-        char name[16]; 
-        float value; 
-    };
-    
-    static Entry entries[32]; 
-    static int count;
+    static constexpr int CAPACITY = 256;
+    static constexpr int NAME_LENGTH = 31;          // characters, the terminating zero not counted
 
     static void update(const char* name, float val);
     static float get(const char* name);
     static bool has(const char* name);
+
+    /* For the diagnostics: the entries in the order they came. */
+    static int count();
+    static const char* nameAt(int i);
+    static float valueAt(int i);
+    static uint32_t refusedFull();
+    static uint32_t refusedLong();
+    /* For the loop: true once per NEW refused name (the same name refused again is counted, not
+     * said again); `out` gets it (cut to n - 1), `full` says why. */
+    static bool takeRefusal(char* out, size_t n, bool& full);
 };
 
 // 2. Le Moteur : Découpe et exécute le script segment par segment

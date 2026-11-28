@@ -1167,6 +1167,19 @@ static void publierEtatsSys(){
 
 /* THE CV JACKS (CvIo.h), read by r("sys.cv1")… — published at every turn of the loop (1 ms),
  * only what moved: the inputs past ~12 mV, the outputs' read-back when a script set them. */
+/* A name the scripts' registry refused (MappingEngine.h, §349), said ONCE on the console. */
+static void direRefusRegistre(){
+    char nom[48];
+    bool plein = false;
+    if (!FluxRegistry::takeRefusal(nom, sizeof nom, plein)) return;
+    if (plein)
+        Serial.printf("[script] registre plein (%d noms) : « %s » refuse, s() ne l'ecrit pas et r() rend 0\n",
+                      FluxRegistry::CAPACITY, nom);
+    else
+        Serial.printf("[script] nom trop long (plus de %d caracteres) : « %s » refuse, s() ne l'ecrit pas et r() rend 0\n",
+                      FluxRegistry::NAME_LENGTH, nom);
+}
+
 static void publierEtatsCv(){
     float v;
     if (CvIo::takeInput(0, v))  FluxRegistry::update("sys.cv1", v);
@@ -2042,6 +2055,7 @@ void nidmi_loop() {
     }
     tc = nidmi_section("wifiBoucle");
     publierEtatsCv();
+    direRefusRegistre();
     wifiBoucle();
     nidmi_chrono("wifiBoucle", tc);
     if (g_relanceDemande) {

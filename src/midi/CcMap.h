@@ -38,13 +38,13 @@
 namespace CcMap {
 
 // Douze : de quoi couvrir un controleur a huit potentiometres et quelques
-// boutons sans reserver de RAM pour rien. Chaque entree pese ~28 o.
+// boutons sans reserver de RAM pour rien. Chaque entree pese ~44 o.
 constexpr int MAX = 12;
 
 struct Entree {
     uint8_t canal;      // 1..16, ou 0 = tous canaux
     uint8_t cc;         // 0..127
-    char    cible[16];  // nom du parametre vise
+    char    cible[32];  // the target parameter: the registry's 31 characters (§349)
     float   min, max;   // bornes dans lesquelles on etale la valeur 0..127
     uint8_t groupe;     // the group of its block (§222): the CC as THAT group's scripts leave it; 0 = every group
 };

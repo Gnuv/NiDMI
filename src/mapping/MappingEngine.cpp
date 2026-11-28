@@ -17,6 +17,7 @@
 #include <string.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
+#include "esp_heap_caps.h"
 #endif
 
 /* Le verrou des scripts : voir MappingEngine.h. Cree a l'initialisation
@@ -35,41 +36,103 @@ MappingEngine::Verrou::Verrou()  {}
 MappingEngine::Verrou::~Verrou() {}
 #endif
 
-// INITIALISATION DES STATICS (Obligatoire dans le .cpp)
-FluxRegistry::Entry FluxRegistry::entries[32];
-int FluxRegistry::count = 0;
+// ── THE REGISTRY (MappingEngine.h, MESURES §349) ─────────────────────────────
+namespace {
+
+constexpr int REG_SLOTS = 2 * FluxRegistry::CAPACITY;   // the index, half full at most
+constexpr int REG_MASK  = REG_SLOTS - 1;
+
+struct RegEntry { char name[FluxRegistry::NAME_LENGTH + 1]; float value; };
+struct RegStore {
+    RegEntry entries[FluxRegistry::CAPACITY];
+    uint16_t slots[REG_SLOTS];                           // entry + 1; 0 = empty
+};
+
+RegStore* g_reg = nullptr;                               // made by the first update()
+int g_regCount = 0;
+uint32_t g_regFull = 0, g_regLong = 0;
+char g_regRefused[48] = "";
+bool g_regRefusedFull = false, g_regRefusalNew = false;
+
+uint32_t regHash(const char* s) {                        // FNV-1a
+    uint32_t h = 2166136261u;
+    while (*s) { h ^= (uint8_t)*s++; h *= 16777619u; }
+    return h;
+}
+
+RegStore* regStore() { return __atomic_load_n(&g_reg, __ATOMIC_ACQUIRE); }
+
+/* The entry of `name`, or -1. Without the lock: a slot is written once, after its entry. */
+int regFind(const char* name) {
+    RegStore* r = regStore();
+    if (!r || !name || !name[0]) return -1;
+    for (uint32_t i = regHash(name) & REG_MASK, k = 0; k < (uint32_t)REG_SLOTS; k++, i = (i + 1) & REG_MASK) {
+        const uint16_t v = __atomic_load_n(&r->slots[i], __ATOMIC_ACQUIRE);
+        if (!v) return -1;
+        if (strcmp(r->entries[v - 1].name, name) == 0) return v - 1;
+    }
+    return -1;
+}
+
+void regRefuse(const char* name, bool full) {
+    if (full) g_regFull++; else g_regLong++;
+    if (full == g_regRefusedFull && strncmp(g_regRefused, name, sizeof g_regRefused - 1) == 0) return;
+    strlcpy(g_regRefused, name, sizeof g_regRefused);
+    g_regRefusedFull = full;
+    g_regRefusalNew = true;
+}
+
+}  // namespace
 
 /* Sous le verrou des scripts : deux taches qui publiaient chacune un NOUVEAU
  * nom ecrivaient la meme case, et le compte en avancait de deux. */
 void FluxRegistry::update(const char* name, float val) {
     if (!name || name[0] == '\0') return;
+    const int found = regFind(name);
+    if (found >= 0) { g_reg->entries[found].value = val; return; }
     MappingEngine::Verrou verrou;
-    for (int i = 0; i < count; i++) {
-        if (strcmp(entries[i].name, name) == 0) {
-            entries[i].value = val;
-            return;
-        }
+    if (strlen(name) > (size_t)NAME_LENGTH) { regRefuse(name, false); return; }
+    if (!g_reg) {
+#ifndef NMS_BANC_HOTE
+        RegStore* r = (RegStore*)heap_caps_calloc(1, sizeof(RegStore), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+#else
+        RegStore* r = (RegStore*)calloc(1, sizeof(RegStore));
+#endif
+        if (!r) { regRefuse(name, true); return; }
+        __atomic_store_n(&g_reg, r, __ATOMIC_RELEASE);
     }
-    if (count < 32) {
-        strlcpy(entries[count].name, name, 16);
-        entries[count].value = val;
-        count++;
-    }
+    const int again = regFind(name);                     // another task, before the lock
+    if (again >= 0) { g_reg->entries[again].value = val; return; }
+    if (g_regCount >= CAPACITY) { regRefuse(name, true); return; }
+    RegEntry& e = g_reg->entries[g_regCount];
+    strlcpy(e.name, name, sizeof e.name);
+    e.value = val;
+    uint32_t i = regHash(name) & REG_MASK;
+    while (g_reg->slots[i]) i = (i + 1) & REG_MASK;      // half full at most: a free one is near
+    __atomic_store_n(&g_reg->slots[i], (uint16_t)(g_regCount + 1), __ATOMIC_RELEASE);
+    __atomic_store_n(&g_regCount, g_regCount + 1, __ATOMIC_RELEASE);
 }
 
 float FluxRegistry::get(const char* name) {
-    for (int i = 0; i < count; i++) {
-        if (strcmp(entries[i].name, name) == 0) return entries[i].value;
-    }
-    return 0.0f;
+    const int i = regFind(name);
+    return i >= 0 ? g_reg->entries[i].value : 0.0f;
 }
 
-bool FluxRegistry::has(const char* name) {
-    if (!name || name[0] == '\0') return false;
-    for (int i = 0; i < count; i++) {
-        if (strcmp(entries[i].name, name) == 0) return true;
-    }
-    return false;
+bool FluxRegistry::has(const char* name) { return regFind(name) >= 0; }
+
+int FluxRegistry::count() { return __atomic_load_n(&g_regCount, __ATOMIC_ACQUIRE); }
+const char* FluxRegistry::nameAt(int i) { return (i >= 0 && i < count()) ? g_reg->entries[i].name : ""; }
+float FluxRegistry::valueAt(int i) { return (i >= 0 && i < count()) ? g_reg->entries[i].value : 0.0f; }
+uint32_t FluxRegistry::refusedFull() { return g_regFull; }
+uint32_t FluxRegistry::refusedLong() { return g_regLong; }
+
+bool FluxRegistry::takeRefusal(char* out, size_t n, bool& full) {
+    if (!__atomic_load_n(&g_regRefusalNew, __ATOMIC_ACQUIRE)) return false;   // every loop turn: no lock
+    MappingEngine::Verrou verrou;
+    g_regRefusalNew = false;
+    strlcpy(out, g_regRefused, n);
+    full = g_regRefusedFull;
+    return true;
 }
 
 // ═══════════════════════════════════════════════════════════════════════════

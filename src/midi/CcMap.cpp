@@ -23,7 +23,7 @@ CcMap::Entree s_table[CcMap::MAX];
 int           s_nb = 0;
 
 // Armement du CC learn : une cible en attente du prochain CC entrant.
-char  s_cibleArmee[16] = {0};
+char  s_cibleArmee[32] = {0};
 float s_minArme = 0.0f, s_maxArme = 1.0f;
 uint8_t s_groupeArme = 0;   // the group whose CC is learnt (§222); 0: any
 
