@@ -25,5 +25,7 @@ void end();
 i2s_chan_handle_t txChan();
 // The rate the output really runs at (the master's on the XIAO, measured on the AMYboard).
 uint32_t sampleRate();
+// The AMYboard: the PCM9211 answered on the I2C bus at the last begin() (the inventory says it).
+bool codecPresent();
 
 }  // namespace I2sOut

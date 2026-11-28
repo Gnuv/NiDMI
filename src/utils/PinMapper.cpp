@@ -60,7 +60,8 @@ const size_t PinMapper::c3_alias_count = sizeof(c3_aliases) / sizeof(c3_aliases[
  * where the board has it — the DAC on BCK (the audio bus: BCK, LRCK, DOUT, MCLK from the
  * PCM9211), the microSD on SD_CS (its bus: MOSI, SCK, MISO), I2C on the front Grove port
  * (SDA/SCL, shared with the PCM9211, the CV ADC and DAC). No ADC or touch is claimed: none
- * of them is free for it. MIDI TRS (21, 14, 15) is left out until the firmware drives it. */
+ * of them is free for it. The audio input (AIN) and the TRS MIDI (MIDI_IN, MIDI_A, MIDI_B) are
+ * listed too: the board always holds them (Occupations), and the inventory shows by whom. */
 #if NIDMI_BOARD_AMYBOARD
 const PhysicalPin PinMapper::s3_physical_pins[] = {
     {8,  false, true,  false, "BCK"},    // I2S bit clock, from the PCM9211
@@ -73,6 +74,10 @@ const PhysicalPin PinMapper::s3_physical_pins[] = {
     {13, false, true,  false, "MISO"},
     {17, false, true,  false, "SDA"},    // Grove I2C (the board's I2C master bus)
     {18, false, true,  false, "SCL"},
+    {9,  false, true,  false, "AIN"},    // I2S data from the PCM9211's ADC: the audio input
+    {21, false, true,  false, "MIDI_IN"},   // TRS MIDI in, through the optocoupler (DinMidi)
+    {14, false, true,  false, "MIDI_A"},    // TRS MIDI out, Type A leg
+    {15, false, true,  false, "MIDI_B"},    // TRS MIDI out, Type B leg
 };
 
 const size_t PinMapper::s3_physical_pin_count = sizeof(s3_physical_pins) / sizeof(s3_physical_pins[0]);

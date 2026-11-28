@@ -22,6 +22,7 @@ namespace Board {
 
 #if NIDMI_BOARD_AMYBOARD
 constexpr const char* NAME   = "amyboard";
+constexpr bool IS_AMYBOARD = true;
 constexpr int  I2S_BCLK      = 8;    // from the PCM9211
 constexpr int  I2S_LRCK      = 2;    // from the PCM9211
 constexpr int  I2S_DOUT      = 6;    // to the DAC (AMY calls it AMYOUT)
@@ -42,6 +43,7 @@ constexpr uint8_t ADS1015_ADDR = 0x48;
 constexpr uint8_t GP8413_ADDR  = 0x58;
 #else
 constexpr const char* NAME   = "xiao-s3";
+constexpr bool IS_AMYBOARD = false;
 constexpr int  I2S_BCLK      = 1;    // D0 — MAQUETTE_V1.md §2.0 (the DAC)
 constexpr int  I2S_LRCK      = 2;    // D1
 constexpr int  I2S_DOUT      = 3;    // D2 (the DAC's DIN)

@@ -57,7 +57,10 @@ void rafraichir() {
 
     Preferences p;
     if (p.begin("nidmi", true)) {
-        s_i2c  = cleExiste(p, "pin_I2C");
+        /* The AMYboard holds its I2C bus whatever is declared: the PCM9211 is set up on it at
+         * boot, the CV converters live on it (hardware/Onboard.h). Its SDA/SCL are never free
+         * for a button; a declared I2C component joins the bus. */
+        s_i2c  = Board::IS_AMYBOARD || cleExiste(p, "pin_I2C");
         s_spi  = cleExiste(p, "pin_SPI");
         s_uart = cleExiste(p, "pin_TX") || cleExiste(p, "pin_RX");
         p.end();
@@ -73,7 +76,14 @@ Qui qui(uint8_t gpio) {
         if (gpio == AudioEngine::PIN_DIN)  return { "audio", "din"  };
         // The AMYboard: the PCM9211's master clock comes in too (hardware/Board.h).
         if (Board::I2S_MCLK >= 0 && gpio == (uint8_t)Board::I2S_MCLK) return { "audio", "mclk" };
+        if (Board::I2S_DIN >= 0 && gpio == (uint8_t)Board::I2S_DIN) return { "audio", "in" };
     }
+#if NIDMI_BOARD_AMYBOARD
+    /* The TRS MIDI jacks: DinMidi drives them from boot, declared or not. */
+    if (gpio == Board::MIDI_IN)    return { "midi", "in" };
+    if (gpio == Board::MIDI_OUT_A) return { "midi", "out_a" };
+    if (gpio == Board::MIDI_OUT_B) return { "midi", "out_b" };
+#endif
     if (s_i2c) {
         if (gpio == PinMapper::labelToGpio("SDA")) return { "i2c", "sda" };
         if (gpio == PinMapper::labelToGpio("SCL")) return { "i2c", "scl" };
@@ -159,7 +169,10 @@ String json() {
     if (s_audio) {
         ajouter("audio", (String("{\"bck\":")  + String(AudioEngine::PIN_BCLK)
                         + ",\"lrck\":" + String(AudioEngine::PIN_LRCK)
-                        + ",\"din\":"  + String(AudioEngine::PIN_DIN) + "}").c_str());
+                        + ",\"din\":"  + String(AudioEngine::PIN_DIN)
+                        + (Board::I2S_MCLK >= 0 ? ",\"mclk\":" + String(Board::I2S_MCLK) : String())
+                        + (Board::I2S_DIN >= 0 ? ",\"in\":" + String(Board::I2S_DIN) : String())
+                        + "}").c_str());
     }
     if (s_i2c) {
         ajouter("i2c", (String("{\"sda\":") + String(PinMapper::labelToGpio("SDA"))
@@ -170,6 +183,10 @@ String json() {
                       + ",\"miso\":" + String(PinMapper::labelToGpio("MISO"))
                       + ",\"sck\":"  + String(PinMapper::labelToGpio("SCK")) + "}").c_str());
     }
+#if NIDMI_BOARD_AMYBOARD
+    ajouter("midi", (String("{\"in\":") + String(Board::MIDI_IN) + ",\"out_a\":" + String(Board::MIDI_OUT_A)
+                   + ",\"out_b\":" + String(Board::MIDI_OUT_B) + "}").c_str());
+#endif
     if (s_uart) {
         ajouter("uart", (String("{\"tx\":") + String(PinMapper::labelToGpio("TX"))
                        + ",\"rx\":" + String(PinMapper::labelToGpio("RX")) + "}").c_str());

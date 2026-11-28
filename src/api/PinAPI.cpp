@@ -1,3 +1,5 @@
+#include "../hardware/Onboard.h"
+#include "../hardware/Board.h"
 #include "../config/Occupations.h"   // qui occupe quelle broche, d'apres les declarations
 #include "../audio/AudioEngine.h"   // PIN_BCLK/LRCK/DIN : le bus audio est une occupation de broche
 #include "APICommon.h"
@@ -214,6 +216,9 @@ void setupPinAPI(AsyncWebServer& server) {
         String mcuName = PinMapper::getMcuName();
         mcuName.toLowerCase();
         json += "\"board\":\"" + mcuName + "\",";
+        /* THE BOARD MODEL, beside the MCU: « esp32-s3 » said nothing of which board it is,
+         * and the inventory titled two different boards alike (hardware/Board.h). */
+        json += "\"model\":\"" + String(Board::NAME) + "\",";
         /* La LIMITE RÉELLE d'un script de broche EN LIGNE, dite par celui qui
          * la fait respecter. L'app l'affichait en dur — « la carte n'en retient
          * que 127 » — un chiffre hérité du temps ou le script vivait dans un
@@ -267,6 +272,8 @@ void setupPinAPI(AsyncWebServer& server) {
          * l'audio tournait (MESURES.md §45). Voir src/config/Occupations.h. */
         Occupations::rafraichir();
         json += "\"bus\":" + Occupations::json();
+        /* What the board carries beside its pins: chips, jacks, its I2C bus (Onboard.h). */
+        json += ",\"onboard\":" + Onboard::json();
         json += "}";
         
         request->send(200, "application/json", json);

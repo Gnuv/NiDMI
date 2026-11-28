@@ -1,5 +1,6 @@
 #include "I2CManager.h"
 #include "../utils/PinMapper.h"
+#include "Board.h"
 
 bool I2CManager::initialized_ = false;
 uint8_t I2CManager::sda_pin_ = 255;
@@ -10,6 +11,15 @@ bool I2CManager::begin(uint8_t sda, uint8_t scl, uint32_t frequency) {
         return true; // Déjà initialisé
     }
     
+#if NIDMI_BOARD_AMYBOARD
+    /* The AMYboard's bus is already open (the PCM9211, the CV: 17/18 at 400 kHz). A component
+     * declared on it JOINS it: the S3's defaults (4/5) are not wired there, and the 100 kHz
+     * asked by the drivers would have slowed the CV task's transactions four times. */
+    (void)sda; (void)scl;
+    sda = Board::CODEC_I2C_SDA;
+    scl = Board::CODEC_I2C_SCL;
+    if (frequency < 400000) frequency = 400000;
+#endif
     // Utiliser les pins par défaut du MCU si non spécifiées
     if (sda == 255 || scl == 255) {
         // Récupérer les pins I2C depuis PinMapper

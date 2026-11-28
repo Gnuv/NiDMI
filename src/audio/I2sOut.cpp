@@ -36,12 +36,14 @@ void write(const int16_t* interleaved, size_t frames) {
 void end() { i2s.end(); rate = 0; }
 i2s_chan_handle_t txChan() { return i2s.txChan(); }
 uint32_t sampleRate() { return rate ? rate : Board::SAMPLE_RATE; }
+bool codecPresent() { return false; }
 
 #else
 // ── The AMYboard: the PCM9211 makes the clocks, the S3 follows ──
 namespace {
 
 i2s_chan_handle_t tx = nullptr;
+bool codecAnswered = false;        // the PCM9211 took its registers (codecPresent())
 i2s_chan_handle_t rx = nullptr;     // the audio input, when its option is on (AudioIn.h)
 uint32_t rate = 0;
 
@@ -83,7 +85,8 @@ bool setupPcm9211() {
     Wire.write(r[0]); Wire.write(r[1]);
     if (Wire.endTransmission() != 0) bad++;
   }
-  if (bad == sizeof(PCM9211_REGS) / sizeof(PCM9211_REGS[0])) {
+  codecAnswered = bad < sizeof(PCM9211_REGS) / sizeof(PCM9211_REGS[0]);
+  if (!codecAnswered) {
     Serial.printf("[audio] PCM9211 : aucune reponse a l'adresse 0x%02x\n", Board::PCM9211_ADDR);
     return false;
   }
@@ -240,6 +243,7 @@ void write(const int16_t* interleaved, size_t frames) {
 void end() { close(); rate = 0; }
 i2s_chan_handle_t txChan() { return tx; }
 uint32_t sampleRate() { return rate ? rate : Board::SAMPLE_RATE; }
+bool codecPresent() { return codecAnswered; }
 #endif
 
 }  // namespace I2sOut
