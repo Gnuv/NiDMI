@@ -1219,22 +1219,30 @@ void rendreSample() {
       if (underruns & (1u << v)) SdStream::underrun(voixEch[v].stream);
 }
 
-/* THE CARD'S OUTPUT GAIN (MESURES §369): the Dispositif's fader and mute for this card, the last stage
- * before the DAC. Written by the web server (a float: one store), read here once a block; a ramp over
- * the block, so a fader or a mute never clicks. Not kept: the Dispositif sends it again. */
+/* THE CARD'S OUTPUT GAIN (MESURES §369-370): the Dispositif's fader and mute for this card, the last
+ * stage before the DAC. Written by the web server (a float: one store), read here once a block. The
+ * fader arrives in steps (one message every ~20 ms, as the network allows): a one-pole smoother per
+ * sample (time constant ~35 ms) turns them into a glide, for live sound projection — a ramp over one
+ * block let each step be heard as a stair when the fader moved fast. Not kept: the Dispositif sends
+ * it again. */
 volatile float g_outTarget = 1.0f;
 float g_outNow = 1.0f;
 
 void _finirLeMelange() {
-  const float tgt = g_outTarget, from = g_outNow, step = (tgt - from) / float(FRAMES);
+  // 1 - exp(-1 / (0.035 s * rate)), computed once: the rate is the card's (44.1 or 48 kHz).
+  static const float coef = 1.0f - expf(-1.0f / (0.035f * float(SAMPLE_RATE)));
+  const float tgt = g_outTarget;
+  float k = g_outNow;
+  const bool settled = fabsf(tgt - k) < 1e-5f;
+  if (settled) k = tgt;
   for (size_t i = 0; i < FRAMES; i++) {
-    const float k = from + step * float(i + 1);
+    if (!settled) k += (tgt - k) * coef;
     float l = masterL[i] * k * 32767.0f, r = masterR[i] * k * 32767.0f;
     l = l > 32767.0f ? 32767.0f : (l < -32768.0f ? -32768.0f : l);
     r = r > 32767.0f ? 32767.0f : (r < -32768.0f ? -32768.0f : r);
     entrelace[i * 2] = (int16_t)l; entrelace[i * 2 + 1] = (int16_t)r;
   }
-  g_outNow = tgt;
+  g_outNow = k;
 }
 
 void rendrePlaits() {
