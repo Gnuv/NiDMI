@@ -32,6 +32,7 @@ void setupInterfaceAPI(AsyncWebServer& server);
 void setupTransportNotesAPI(AsyncWebServer& server);   // the transport notes (§215)
 extern "C" void nidmi_announce_memory_now();           // NiDMI.cpp: the memory, to a tab that asked (§217)
 void setupLiveAPI(AsyncWebServer& server);
+void setupSyncAPI(AsyncWebServer& server);         // the shared clock (PROPOSITION_HORLOGE.md)
 void setupLibraryAPI(AsyncWebServer& server);         // script models and presets (§249)
 
 Preferences preferences;
@@ -653,6 +654,7 @@ void setupWebAPI(AsyncWebServer& server, AsyncWebSocket& ws) {
     setupFichiersAPI(server);
     setupInterfaceAPI(server);
     setupLiveAPI(server);
+    setupSyncAPI(server);
     setupTransportNotesAPI(server);
     setupLibraryAPI(server);
 }

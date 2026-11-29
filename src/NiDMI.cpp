@@ -42,6 +42,7 @@
 #include "diag/Chronos.h"
 #include "diag/HeapTrough.h"
 #include "mapping/VocabulaireEmbarque.h"
+#include "sync/SharedClock.h"
 #if defined(NIDMI_USB_MIDI_SUPPORTED) && NIDMI_USB_MIDI_ENABLED_AT_COMPILE_TIME
 #include <esp32-hal-tinyusb.h>
 #endif
@@ -2175,6 +2176,12 @@ void nidmi_loop() {
     nidmi_chrono("journal", tc);
     tc = nidmi_section("sd");
     SdCard::service();              // la carte SD : reprise, carte perdue, annonce (elle se limite a 250 ms)
+    /* The shared clock (PROPOSITION_HORLOGE.md): UDP 8010 opened once an interface exists (asked
+     * once a second from 3 s on), then the beacons drained and fitted. A few µs a turn. */
+    static bool syncOpen = false;
+    static uint32_t syncAsked = 0;
+    if (!syncOpen && millis() > 3000 && millis() - syncAsked > 1000) { syncAsked = millis(); syncOpen = SharedClock::begin(); }
+    SharedClock::service();
     nidmi_section("hors boucle");
 
     /* LA BOUCLE DORT A CHAQUE TOUR (MESURES §170 ; elle cedait la main depuis
