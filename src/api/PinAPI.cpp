@@ -293,6 +293,26 @@ void setupPinAPI(AsyncWebServer& server) {
             }
         }
         json += "]";
+        /* Those of them NOT to use, and why (§354), as the XIAO's console pins say `sensitive`. */
+        json += ",\"unused_sensitive\":{";
+        {
+            bool first = true;
+            for (uint8_t g = 0; g <= 48; g++) {
+                const char* why = g == 0  ? "Bouton BOOT, broche de d\u00e9marrage (strap)"
+                                : g == 43 ? "Console s\u00e9rie TX (UART0, prise de d\u00e9bogage)"
+                                : g == 44 ? "Console s\u00e9rie RX (UART0, prise de d\u00e9bogage)"
+                                : g == 45 ? "Tension de la flash au d\u00e9marrage (strap)"
+                                : g == 46 ? "Mode de d\u00e9marrage (strap)" : nullptr;
+                if (!why) continue;
+                bool named = false;
+                for (size_t i = 0; i < count; i++) if (mappings[i].gpio == g) { named = true; break; }
+                if (named) continue;
+                if (!first) json += ",";
+                json += "\"" + String(g) + "\":\"" + why + "\"";
+                first = false;
+            }
+        }
+        json += "}";
         /* What the board carries beside its pins: chips, jacks, its I2C bus (Onboard.h). */
         json += ",\"onboard\":" + Onboard::json();
         json += "}";
