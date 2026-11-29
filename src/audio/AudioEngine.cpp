@@ -1219,13 +1219,22 @@ void rendreSample() {
       if (underruns & (1u << v)) SdStream::underrun(voixEch[v].stream);
 }
 
+/* THE CARD'S OUTPUT GAIN (MESURES §369): the Dispositif's fader and mute for this card, the last stage
+ * before the DAC. Written by the web server (a float: one store), read here once a block; a ramp over
+ * the block, so a fader or a mute never clicks. Not kept: the Dispositif sends it again. */
+volatile float g_outTarget = 1.0f;
+float g_outNow = 1.0f;
+
 void _finirLeMelange() {
+  const float tgt = g_outTarget, from = g_outNow, step = (tgt - from) / float(FRAMES);
   for (size_t i = 0; i < FRAMES; i++) {
-    float l = masterL[i] * 32767.0f, r = masterR[i] * 32767.0f;
+    const float k = from + step * float(i + 1);
+    float l = masterL[i] * k * 32767.0f, r = masterR[i] * k * 32767.0f;
     l = l > 32767.0f ? 32767.0f : (l < -32768.0f ? -32768.0f : l);
     r = r > 32767.0f ? 32767.0f : (r < -32768.0f ? -32768.0f : r);
     entrelace[i * 2] = (int16_t)l; entrelace[i * 2 + 1] = (int16_t)r;
   }
+  g_outNow = tgt;
 }
 
 void rendrePlaits() {
@@ -3488,4 +3497,9 @@ void compteursSon(uint32_t& blocs, uint32_t& retards, uint32_t& retardsEcritures
   retardsEcritures = nRetardsEcritures;
 }
 
+}  // namespace AudioEngine
+
+namespace AudioEngine {
+void setOutputGain(float g) { g_outTarget = g < 0.0f ? 0.0f : (g > 4.0f ? 4.0f : g); }
+float outputGain() { return g_outTarget; }
 }  // namespace AudioEngine

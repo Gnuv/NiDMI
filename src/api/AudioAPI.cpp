@@ -2518,6 +2518,20 @@ server.on("/api/midi/scripts", HTTP_GET, [lieuDe](AsyncWebServerRequest *request
         request->send(200, "application/json", "{\"status\":\"ok\"}");
     });
 
+    /* THE CARD'S OUTPUT GAIN (§369): `gain` linear (0 = silent, 1 = as composed), the Dispositif's
+     * strip for this card. A gesture of play (Live GESTES). Announced: NIDMI_OUTPUT:<gain>. */
+    server.on("/api/audio/output", HTTP_POST, [](AsyncWebServerRequest *request){
+        if (request->hasParam("gain", true)) {
+            AudioEngine::setOutputGain(request->getParam("gain", true)->value().toFloat());
+            char trame[32];
+            snprintf(trame, sizeof trame, "NIDMI_OUTPUT:%.4f", AudioEngine::outputGain());
+            nidmi_ws_pousser(trame);
+        }
+        request->send(200, "application/json", String("{\"status\":\"ok\",\"gain\":") + String(AudioEngine::outputGain(), 4) + "}");
+    });
+    server.on("/api/audio/output", HTTP_GET, [](AsyncWebServerRequest *request){
+        request->send(200, "application/json", String("{\"gain\":") + String(AudioEngine::outputGain(), 4) + "}");
+    });
     server.on("/api/audio/stop", HTTP_POST, [](AsyncWebServerRequest *request){
         // couperSon() ferme la porte de silence : Plaits rend en continu et
         // ignore le note-off (son LPG gere l'extinction), donc les note-off

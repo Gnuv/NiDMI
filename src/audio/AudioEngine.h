@@ -251,6 +251,11 @@ void couperSon();
 // PLAY : ouvre la porte. Le moteur reste charge — « silence, mais moteur prêt ».
 void ouvrirSon();
 
+/* The card's output gain (MESURES §369), linear 0..4, 1 by default: the Dispositif's fader and mute
+ * for this card, after everything, ramped over a block. Not kept across a restart. */
+void setOutputGain(float g);
+float outputGain();
+
 /* ── SYNTHÈSE LOURDE : DÉSACTIVÉE SUR UNE CARTE SEULE ──────────────────────
  *
  * Décision prise sur mesure (MESURES.md §122 à §126) : faire cohabiter le
