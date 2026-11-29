@@ -98,6 +98,11 @@ int64_t  _clockSent = 0;         // MIDI clock ticks sent since the first barlin
 bool     _clockRunning = false;  // Start was sent, Stop is owed
 int      _goHeld = -1;           // the cue a held GO goes to; -1: none
 int64_t  _goAtUs = 0;            // when it leaves
+/* THE DATED GO (gotoAt, PROPOSITION_HORLOGE.md §6.4): the cue (-1: the next), whether it plays,
+ * the instant in local µs. -2: none. */
+int      _datedTarget = -2;
+bool     _datedPlay = false;
+int64_t  _datedAtUs = 0;
 
 // Decoupe "a|b|c" sans allouer de tableau : on avance de separateur en
 // separateur. Retourne le champ n (vide si absent).
@@ -1397,7 +1402,6 @@ static void _serveMeter() {
   }
 }
 
-namespace { int _datedTarget = -2; bool _datedPlay = false; int64_t _datedAtUs = 0; }   // -2: none
 bool gotoAt(int index, bool play, int64_t dueLocalUs) {
   VerrouSeq verrou;
   if (index >= nombre() || index < -1) return false;
