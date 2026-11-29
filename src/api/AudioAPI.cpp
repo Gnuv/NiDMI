@@ -143,9 +143,11 @@ void setupAudioAPI(AsyncWebServer& server) {
         json += "\"synthese\":" + String(AudioEngine::syntheseLourdeDisponible() ? "true" : "false") + ",";
         /* LES MOTEURS QUE CETTE IMAGE JOUE (CONVERGENCE §9.7, MESURES §190) : un
          * fichier de composition les compare aux siens avant d'arriver. Dits par
-         * la carte, pas devines par l'app. */
-        json += String("\"moteurs\":[\"play-sf\",\"play-list\",\"play-sfz\",\"midi-script\"")
-              + (AudioEngine::syntheseLourdeDisponible() ? ",\"plaits\"" : "") + "],";
+         * la carte, pas devines par l'app. Plaits always: the synth voice (SynthVoice, MESURES §210)
+         * is in every image and plays it beside the sampler. Tied to the old exclusive engine
+         * (syntheseLourdeDisponible), every composition with a Plaits block was said to need an
+         * engine « this card does not have » on opening (MESURES §366). */
+        json += String("\"moteurs\":[\"play-sf\",\"play-list\",\"play-sfz\",\"midi-script\",\"plaits\"],");
         /* LES PLAY LIST ARMEES (§196) : le clip que chacune joue — 0 aucun — et
          * son nombre de clips. L'app l'apprend par l'annonce NIDMI_LISTE ; ceci
          * pour les bancs et pour qui arrive. */
