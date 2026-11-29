@@ -8,18 +8,19 @@ bool grid(int64_t nowLocalUs, Grid& out) {
     const SharedClock::State st = SharedClock::state();
     SharedClock::Timeline tl;
     if ((st == SharedClock::State::Locked || st == SharedClock::State::Holdover) && SharedClock::timeline(tl)) {
-        if (!tl.on || tl.beatUs <= 0.0f) return false;   // the master plays a cue without click
-        /* The next measured cue, announced ahead, rules from its instant: a beacon lost at the
-         * change costs nothing. */
+        /* The next cue, announced ahead, rules from its instant: a beacon lost at the change costs
+         * nothing. Looked at FIRST: a measured cue announced while the master plays one without
+         * click rules from its instant too, not from the next beacon. */
         const int64_t masterNow = SharedClock::toMasterUs(nowLocalUs);
         int64_t bar0 = tl.bar0Us; double beat = tl.beatUs; uint8_t num = tl.num, den = tl.den;
         out.changeUs = 0;
-        if (tl.hasNext) {
-            if (masterNow >= tl.nextUs) {
-                if (tl.nextBeatUs <= 0.0f) return false;   // the next cue is « without click »
-                bar0 = tl.nextUs; beat = tl.nextBeatUs; num = tl.nextNum; den = tl.nextDen;
-            }
-            else out.changeUs = SharedClock::toLocalUs(tl.nextUs);
+        if (tl.hasNext && masterNow >= tl.nextUs) {
+            if (tl.nextBeatUs <= 0.0f) return false;   // the next cue is « without click »
+            bar0 = tl.nextUs; beat = tl.nextBeatUs; num = tl.nextNum; den = tl.nextDen;
+        }
+        else {
+            if (!tl.on || tl.beatUs <= 0.0f) return false;   // the master plays a cue without click
+            if (tl.hasNext) out.changeUs = SharedClock::toLocalUs(tl.nextUs);
         }
         out.bar0Us = SharedClock::toLocalUs(bar0);
         out.beatUs = beat;
