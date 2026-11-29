@@ -255,6 +255,9 @@ void setupPinAPI(AsyncWebServer& server) {
             json += "\"touch\":" + String(mappings[i].has_touch ? "true" : "false");
             json += "},";
             json += "\"sensitive\":" + String(isSensitive ? "true" : "false");
+            /* WIRED BY THE BOARD (MESURES §353): the AMYboard's audio, SD, I2C and MIDI pins — used,
+             * never settable. Its back jack (BACK_*) is the user's. The XIAO wires nothing. */
+            if (Board::IS_AMYBOARD && strncmp(mappings[i].label, "BACK_", 5) != 0) json += ",\"wired\":true";
             if (isSensitive) {
                 json += ",\"sensitiveReason\":\"Console série (Serial) - USB natif dédié au MIDI\"";
             }
@@ -272,6 +275,24 @@ void setupPinAPI(AsyncWebServer& server) {
          * l'audio tournait (MESURES.md §45). Voir src/config/Occupations.h. */
         Occupations::rafraichir();
         json += "\"bus\":" + Occupations::json();
+        /* THE S3's OTHER GPIOs (MESURES §353): those of the chip that the board's table does not name —
+         * wired to nothing a user can reach, or to something unknown. Not settable; the app shows them
+         * on demand, greyed. Left out: 19/20 (USB), 22-25 (absent on the S3), 26-37 (the module's flash
+         * and octal PSRAM). */
+        json += ",\"unused\":[";
+        {
+            bool first = true;
+            for (uint8_t g = 0; g <= 48; g++) {
+                if (g == 19 || g == 20 || (g >= 22 && g <= 37)) continue;
+                bool named = false;
+                for (size_t i = 0; i < count; i++) if (mappings[i].gpio == g) { named = true; break; }
+                if (named) continue;
+                if (!first) json += ",";
+                json += String(g);
+                first = false;
+            }
+        }
+        json += "]";
         /* What the board carries beside its pins: chips, jacks, its I2C bus (Onboard.h). */
         json += ",\"onboard\":" + Onboard::json();
         json += "}";

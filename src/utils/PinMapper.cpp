@@ -78,6 +78,12 @@ const PhysicalPin PinMapper::s3_physical_pins[] = {
     {21, false, true,  false, "MIDI_IN"},   // TRS MIDI in, through the optocoupler (DinMidi)
     {14, false, true,  false, "MIDI_A"},    // TRS MIDI out, Type A leg
     {15, false, true,  false, "MIDI_B"},    // TRS MIDI out, Type B leg
+    /* THE BACK JACK (« Tulip », shorepine's I2C follower bus, pins.h I2C_FOLLOWER_SDA/SCL): the only
+     * GPIOs a user can reach. The firmware never opens that bus, so they are plain GPIOs here (ADC1
+     * channels 3 and 4, touch 4 and 5). The jack likely carries the I2C pull-ups: a button to ground
+     * works, a potentiometer reads them too. (MESURES §353) */
+    {4,  true,  true,  true,  "BACK_SDA"},
+    {5,  true,  true,  true,  "BACK_SCL"},
 };
 
 const size_t PinMapper::s3_physical_pin_count = sizeof(s3_physical_pins) / sizeof(s3_physical_pins[0]);
