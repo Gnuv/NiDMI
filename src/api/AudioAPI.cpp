@@ -957,7 +957,14 @@ void setupAudioAPI(AsyncWebServer& server) {
                     ? request->getParam("i", true)->value().toInt() : 0;
         /* `bar=1`: a GO by hand, not a jump — held for the barline of a measured cue (§329). */
         const bool held = request->hasParam("bar", true) && request->getParam("bar", true)->value() == "1";
-        const bool ok = held ? Cues::go(i) : Cues::aller(i);
+        /* `play=1`: « play cue N », as the Dispositif's GO says it (/cue N). Stopped, the head goes to N
+           and PLAY plays it: the cue is applied ONCE. goto then play applied it twice — the second
+           moved what the first had started to the other slot, and that was a click at the start
+           (Gaël, 29/11). Playing, it is a jump, as goto. */
+        const bool play = request->hasParam("play", true) && request->getParam("play", true)->value() == "1";
+        bool ok;
+        if (play && !Cues::enLecture()) { ok = Cues::placeHead(i); if (ok) Cues::demarrer(); }
+        else ok = held ? Cues::go(i) : Cues::aller(i);
         request->send(ok ? 200 : 404, "application/json",
                       String("{\"status\":\"") + (ok ? "ok" : "hors liste")
                       + "\",\"index\":" + Cues::indexCourant()
