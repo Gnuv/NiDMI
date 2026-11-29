@@ -17,11 +17,11 @@
 #pragma once
 
 static const char VOCABULAIRE_EMBARQUE_JSON[] =
-  "{\"n\":108,\"objets\":[\"!=\",\"%\",\"&\",\"*\",\"+\",\"-\",\"/\",\"<\",\"<<\",\"<=\",\"==\",\">\",\">=\",\">>\",\"^\","
+  "{\"n\":109,\"objets\":[\"!=\",\"%\",\"&\",\"*\",\"+\",\"-\",\"/\",\"<\",\"<<\",\"<=\",\"==\",\">\",\">=\",\">>\",\"^\","
   "\"abs\",\"and\",\"atan\",\"atan2\",\"b\",\"bang\",\"bend.in\",\"bend.out\",\"block\",\"ccnum.in\",\"ceil\","
-  "\"change\",\"clamp\",\"cos\",\"counter\",\"ctl.in\",\"ctl.out\",\"ctlchan.in\",\"curve\",\"dbtopow\","
-  "\"dbtorms\",\"debounce\",\"del\",\"div\",\"drunk\",\"exp\",\"f\",\"float\",\"floor\",\"ftom\",\"gate\","
-  "\"graph\",\"hysteresis\",\"i\",\"in\",\"inlet\",\"int\",\"inv\",\"lag\",\"loadbang\",\"log\",\"lp\","
+  "\"change\",\"clamp\",\"click\",\"cos\",\"counter\",\"ctl.in\",\"ctl.out\",\"ctlchan.in\",\"curve\","
+  "\"dbtopow\",\"dbtorms\",\"debounce\",\"del\",\"div\",\"drunk\",\"exp\",\"f\",\"float\",\"floor\",\"ftom\","
+  "\"gate\",\"graph\",\"hysteresis\",\"i\",\"in\",\"inlet\",\"int\",\"inv\",\"lag\",\"loadbang\",\"log\",\"lp\","
   "\"makenote\",\"map\",\"max\",\"metro\",\"min\",\"mod\",\"mtof\",\"n\",\"neg\",\"not\",\"note.in\",\"note.off\","
   "\"note.on\",\"note.out\",\"note.out.vel\",\"notechan.in\",\"noteoff.out\",\"num\",\"number\",\"or\","
   "\"osc.in\",\"osc.out\",\"pgm.in\",\"pgm.out\",\"polytouch.in\",\"pow\",\"powtodb\",\"print\",\"r\","
@@ -40,4 +40,4 @@ static const char VOCABULAIRE_EMBARQUE_JSON[] =
 // ecrire a la carte (NiDMI.cpp) : la meme liste, pas une recopie.
 #define VOCABULAIRE_SYS_COMMANDES "sys.wifi, sys.standalone, sys.cablefirst, sys.reconnect, sys.play, sys.stop, sys.pause, sys.playstop, sys.nextcue, sys.prevcue, sys.firstcue, sys.cue, sys.compo, sys.nextcompo, sys.prevcompo, sys.cueloop, sys.autoplay, sys.cvout1, sys.cvout2"
 
-// 108 objets ; s() commande sys.wifi, sys.standalone, sys.cablefirst, sys.reconnect, sys.play, sys.stop, sys.pause, sys.playstop, sys.nextcue, sys.prevcue, sys.firstcue, sys.cue, sys.compo, sys.nextcompo, sys.prevcompo, sys.cueloop, sys.autoplay, sys.cvout1, sys.cvout2 ; r() relit sys.wifi, sys.cable, sys.standalone, sys.cablefirst, sys.compo, sys.play, sys.pause, sys.cue, sys.nextcue, sys.cueloop, sys.autoplay, sys.bpm, sys.bar, sys.beat, sys.cv1, sys.cv2, sys.cvout1, sys.cvout2.
+// 109 objets ; s() commande sys.wifi, sys.standalone, sys.cablefirst, sys.reconnect, sys.play, sys.stop, sys.pause, sys.playstop, sys.nextcue, sys.prevcue, sys.firstcue, sys.cue, sys.compo, sys.nextcompo, sys.prevcompo, sys.cueloop, sys.autoplay, sys.cvout1, sys.cvout2 ; r() relit sys.wifi, sys.cable, sys.standalone, sys.cablefirst, sys.compo, sys.play, sys.pause, sys.cue, sys.nextcue, sys.cueloop, sys.autoplay, sys.bpm, sys.bar, sys.beat, sys.cv1, sys.cv2, sys.cvout1, sys.cvout2.
