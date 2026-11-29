@@ -7,6 +7,7 @@
 #include "../audio/AudioEngine.h"
 #include "WebDebugConsole.h"
 #include "../diag/HeapTrough.h"
+#include "../config/Live.h"        // locked: nothing is watched (§363)
 #include "../network/UsbNetBootstrap.h"   // parLeCable : le cable ou le WiFi, pour chaque onglet
 #include <ESPmDNS.h>
 #include <mdns.h>
@@ -608,10 +609,15 @@ void nidmi_ws_abonner(uint32_t id, uint8_t abo, bool oui) {
     }
 }
 
-bool nidmi_ws_abonne(uint8_t abo) { return (g_abosTous & abo) != 0; }
+/* LOCKED, NOBODY IS WATCHING (§363): every subscription is an observation — the pins' telemetry, the
+ * console, the load and memory, the health — and in a concert none of it runs, whoever asked. The
+ * subscriptions stay registered: unlocked, each tab gets its streams back with no word from it. */
+static inline uint8_t abosVivants() { return Live::verrouille() ? 0 : g_abosTous; }
+
+bool nidmi_ws_abonne(uint8_t abo) { return (abosVivants() & abo) != 0; }
 
 void nidmi_ws_envoyer_aux_abonnes(uint8_t abo, const char* texte) {
-    if (!texte || !texte[0] || !(g_abosTous & abo)) return;
+    if (!texte || !texte[0] || !(abosVivants() & abo)) return;
     VerrouOnglets verrou;
     for (uint8_t i = 0; i < g_nOnglets; i++) {
         if (!(g_abos[i] & abo)) continue;   // pas abonne : pas un paquet de plus pour lui
@@ -754,7 +760,7 @@ static bool pousserPour(uint8_t pour, const char* trame) {
 }
 bool nidmi_ws_pousser(const char* trame) { return pousserPour(0, trame); }
 bool nidmi_ws_pousser_aux_abonnes(uint8_t abo, const char* trame) {
-    if (!(g_abosTous & abo)) return false;    // personne : rien a poser dans la file
+    if (!(abosVivants() & abo)) return false;    // personne (ou verrouillee, §363) : rien a poser
     return pousserPour(abo, trame);
 }
 

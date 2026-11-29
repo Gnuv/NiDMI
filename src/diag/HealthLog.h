@@ -13,6 +13,10 @@
 // reset; the late blocks; the heap), once a second, from the loop. Its own worst tick is kept
 // and said (`tick_worst_us`), so the cost is read, not assumed.
 //
+// Locked (§363): nothing kept, nothing pushed, the history refused — unless Live::rehearsal(), which
+// keeps a light history (no heap walk, nothing pushed), read after unlocking. Unlocked, the largest
+// heap block is walked each second only for a tab that watches, every 10 s otherwise.
+//
 // Never polled: NIDMI_HEALTH:<sample> once a second to the tabs that asked (HEALTH:1), and the
 // past once, when the page asks (GET /api/health/history?range=1m|10m|1h|boot).
 #include <Arduino.h>
@@ -31,7 +35,7 @@ struct Sample {
   uint16_t midiUs;        // the MIDI task's worst turn, µs away from its 10 ms
   uint8_t  midiLate;      // its turns more than 5 ms away
   uint8_t  flags;         // 1: a flash stop over 5 ms; 2: a sample the loop was late for
-  uint16_t heapLargest;   // the largest internal block, bytes (the number that decides)
+  uint16_t heapLargest;   // the largest internal block, bytes (the number that decides); 0xFFFF: not measured
   uint16_t psramKb;       // PSRAM free, KB
   uint16_t health;        // the light's word (nidmi_sante: sd, dropouts, load…)
   uint16_t reserved;

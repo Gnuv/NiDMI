@@ -1,4 +1,5 @@
 #include "WebDebugConsole.h"
+#include "../config/Live.h"
 #include "ServerCore.h"
 #include "../diag/JournalAvant.h"
 #include <cstdarg>
@@ -114,7 +115,7 @@ bool nidmi_web_debug_is_supported() {
  * parcourait la liste de la bibliotheque pendant qu'async_tcp la modifiait
  * (MESURES §171). */
 void nidmi_web_debug_pump() {
-    if (!g_ws) return;
+    if (!g_ws || Live::verrouille()) return;   // locked: the replay waits for the unlock (§363)
     taskENTER_CRITICAL(&g_muxAttente);
     const uint32_t id  = g_nAttente ? g_attente[0] : 0;
     const uint16_t idx = g_flushIndex;

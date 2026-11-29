@@ -969,7 +969,7 @@ static void impressionsDrainer() {
             snprintf(trame, sizeof(trame), "NMS_PRINT:%s\x1f%s\x1f%.4f\x1f%s",
                      d.origine, d.etiquette, d.valeur, assoc);
         }
-        if (nidmi_ws_quelqu_un_ecoute()) nidmi_ws_pousser(trame);
+        if (nidmi_ws_quelqu_un_ecoute() && !Live::verrouille()) nidmi_ws_pousser(trame);   // locked: §363
     }
 }
 
@@ -1841,7 +1841,7 @@ void nidmi_begin() {
         /* NI COURBE NI NOMBRE N'ONT D'HISTORIQUE : s'ils ne partent pas, ils
          * n'existent pas. On sort donc AVANT meme de deposer — en headless ce
          * chemin ne coute rien du tout. Seul print() garde une trace. */
-        if (montre != MappingEngine::MontreTexte && !nidmi_ws_quelqu_un_ecoute()) return;
+        if (montre != MappingEngine::MontreTexte && (!nidmi_ws_quelqu_un_ecoute() || Live::verrouille())) return;   // §363
         impressionDeposer(origine, etiquette, valeur, montre, pipe, seg, assoc, nAssoc);
     });
 

@@ -216,6 +216,7 @@ void nidmi_ws_clients_ecrire(String& j);                       // « "n":…,"co
  * les autres onglets n'en recoivent plus un paquet. */
 /* NIDMI_ABO_CHARGE (§210): the load of the two cores, once a second (CPU_LOAD:1). */
 /* NIDMI_ABO_HEALTH (§362): the health log's sample, once a second (HEALTH:1). */
+/* Locked (Live), nidmi_ws_abonne answers no for all of them, and nothing goes to subscribers (§363). */
 enum : uint8_t { NIDMI_ABO_BROCHES = 1, NIDMI_ABO_CONSOLE = 2, NIDMI_ABO_CHARGE = 4, NIDMI_ABO_HEALTH = 8 };
 void nidmi_ws_abonner(uint32_t id, uint8_t abo, bool oui);          // async_tcp : PIN_MONITORING, DEBUG_CONSOLE
 bool nidmi_ws_abonne(uint8_t abo);                                  // un octet, sans verrou : un onglet au moins ?

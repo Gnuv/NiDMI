@@ -5,6 +5,7 @@
 
 #include "../server/ServerCore.h"   // nidmi_ws_quelqu_un_ecoute, nidmi_ws_pousser
 #include "../audio/AudioEngine.h"   // les cretes des voix, pour les vu-metres (§169)
+#include "../config/Live.h"         // locked: nothing published (§363)
 
 /* Voir Activite.h. Trois mots de 32 bits : les OU 32 bits sont sans verrou
  * sur ce processeur (S32C1I), un mot de 64 bits ne l'aurait pas ete. */
@@ -33,8 +34,9 @@ void noterBroche(uint8_t gpio) {
 void publier(uint32_t maintenant) {
   if ((uint32_t)(maintenant - g_dernierePublication) < PERIODE_MS) return;
   g_dernierePublication = maintenant;
-  /* Les voix ne mesurent leur crete que si quelqu'un regarde (§169). */
-  const bool ecoute = nidmi_ws_quelqu_un_ecoute();
+  /* Les voix ne mesurent leur crete que si quelqu'un regarde (§169) — et personne ne regarde une
+   * carte verrouillee (§363) : ni vu-metres, ni activite, ni position, ni clips des play lists. */
+  const bool ecoute = nidmi_ws_quelqu_un_ecoute() && !Live::verrouille();
   AudioEngine::fixerMesureVu(ecoute);
   /* On VIDE a chaque periode, qu'on publie ou non : sans onglet, un bit pose
    * il y a une heure ne doit pas s'allumer a la prochaine ouverture. */

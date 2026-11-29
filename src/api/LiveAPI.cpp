@@ -10,6 +10,7 @@
  *
  *   GET  /api/live              l'etat : verrouillee, par, depuis_s
  *   POST /api/live  etat=on|off [par=…]
+ *   POST /api/live  rehearsal=1|0   keep a light history while locked (§363) — refused locked
  *   GET  /api/clients             les pages connectees, et ce qu'elles disent (une ligne
  *                                 par page : ses sockets sont fondues par jeton, §203)
  *   POST /api/diag/journal  texte=…   une ligne dans la console (MESURES §200)
@@ -28,6 +29,14 @@ void setupLiveAPI(AsyncWebServer& server) {
     });
 
     server.on("/api/live", HTTP_POST, [](AsyncWebServerRequest *request){
+        if (request->hasParam("rehearsal", true)) {
+            if (!Live::setRehearsal(request->getParam("rehearsal", true)->value() == "1")) {
+                request->send(423, "application/json",
+                    "{\"status\":\"error\",\"message\":\"en jeu : choisir avant de verrouiller\",\"verrouillee\":true}");
+                return;
+            }
+            if (!request->hasParam("etat", true)) { request->send(200, "application/json", Live::etatJson()); return; }
+        }
         const String etat = request->hasParam("etat", true)
                           ? request->getParam("etat", true)->value() : String("");
         if (etat != "on" && etat != "off") {

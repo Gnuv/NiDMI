@@ -1779,6 +1779,8 @@ server.on("/api/midi/scripts", HTTP_GET, [lieuDe](AsyncWebServerRequest *request
     /* THE HEALTH LOG (MESURES §362): the past the card kept, for Régler → Santé — asked once when the
      * page opens or the duration changes, never polled; range = 1m, 10m, 1h or boot. */
     server.on("/api/health/history", HTTP_GET, [](AsyncWebServerRequest *request){
+        /* Locked, nothing is built for a tab (§363) — even a rehearsal's history: read it after unlocking. */
+        if (Live::refuse(request, "en jeu : mesures suspendues, l'historique se lit apres le deverrouillage")) return;
         const String range = request->hasParam("range") ? request->getParam("range")->value() : String("10m");
         char* text = nullptr;
         size_t len = 0;

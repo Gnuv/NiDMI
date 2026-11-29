@@ -13,6 +13,8 @@ constexpr const char* NVS_ESPACE = "nidmi-etat";   // hors de l'interface (voir 
 constexpr const char* NVS_CLE    = "verrou";
 
 volatile bool s_verrouille = false;
+volatile bool s_rehearsal  = false;   // keep a light history while locked (§363)
+constexpr const char* NVS_REHEARSAL = "rehearsal";
 uint32_t      s_depuis     = 0;     // millis() de la derniere bascule ; 0 : relu de la memoire
 char          s_par[48]    = "";    // qui l'a pose ; vide : relu de la memoire
 
@@ -78,7 +80,7 @@ class Garde : public AsyncWebHandler {
 
 void annoncer() {
   char trame[24];
-  snprintf(trame, sizeof trame, "NIDMI_LIVE:%d", s_verrouille ? 1 : 0);
+  snprintf(trame, sizeof trame, "NIDMI_LIVE:%d:%d", s_verrouille ? 1 : 0, s_rehearsal ? 1 : 0);
   nidmi_ws_pousser(trame);
 }
 
@@ -89,6 +91,7 @@ void demarrer() {
   Preferences p;
   if (p.begin(NVS_ESPACE, true)) {            // jamais ecrite : deverrouillee
     v = p.getUChar(NVS_CLE, 0) != 0;
+    s_rehearsal = p.getUChar(NVS_REHEARSAL, 0) != 0;
     p.end();
   }
   s_verrouille = v;
@@ -96,6 +99,18 @@ void demarrer() {
 }
 
 bool verrouille() { return s_verrouille; }
+
+bool rehearsal() { return s_rehearsal; }
+
+bool setRehearsal(bool on) {
+  if (s_verrouille) return false;
+  if (s_rehearsal == on) return true;
+  s_rehearsal = on;
+  Differe::nvsOctet(NVS_ESPACE, NVS_REHEARSAL, on ? 1 : 0);
+  NIDMI_WEB_LOG("[live] historique en jeu : %s", on ? "garde (repetition)" : "coupe (concert)");
+  annoncer();
+  return true;
+}
 
 void fixer(bool oui, const String& par) {
   if (s_verrouille == oui) return;            // deja ainsi : « depuis » et « par » restent ceux du geste qui l'a fait
@@ -127,6 +142,8 @@ String etatJson() {
   j += par;
   j += "\",\"depuis_s\":";
   j += String(depuis ? (unsigned)((millis() - depuis) / 1000) : 0u);
+  j += ",\"rehearsal\":";
+  j += s_rehearsal ? "true" : "false";
   j += "}";
   return j;
 }

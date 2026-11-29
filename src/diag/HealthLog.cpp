@@ -6,6 +6,7 @@
 #include "audio/AudioEngine.h"
 #include "diag/SurveillantFlash.h"
 #include "server/ServerCore.h"
+#include "config/Live.h"
 #include <mbedtls/base64.h>
 
 extern "C" unsigned short nidmi_sante();
@@ -56,6 +57,9 @@ uint32_t idleS[2] = {0, 0}, idleW[2] = {0, 0};
 uint8_t  peak[2] = {0, 0};
 uint32_t lastLate = 0, lastFlashLate = 0, lastMidiLate = 0, lastFlash = 0;
 uint32_t tickWorstUs = 0;
+uint64_t tickSumUs = 0;                  // the once-a-second part, summed: its mean is its cost
+uint32_t tickCount = 0;
+uint32_t nextHeapMs = 0;                 // the heap walk: each second when watched, every 10 s otherwise
 bool     started = false;
 
 bool alloc() {
@@ -81,7 +85,6 @@ inline uint8_t load(uint32_t idleDelta, uint32_t dtUs) {
 inline uint32_t idle(int core) { return (uint32_t)ulTaskGetIdleRunTimeCounterForCore(core); }
 
 void announce(const Sample& x, uint32_t uptimeS) {
-  if (!nidmi_ws_abonne(NIDMI_ABO_HEALTH)) return;
   char f[120];
   snprintf(f, sizeof f, "NIDMI_HEALTH:%lu,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u",
            (unsigned long)uptimeS, x.c0, x.c1, x.c0p, x.c1p, x.audio, x.render, x.late, x.flashLate,
@@ -92,6 +95,14 @@ void announce(const Sample& x, uint32_t uptimeS) {
 }  // namespace
 
 void tick() {
+  /* LOCKED (§363): a concert keeps nothing — not a counter read — unless the rehearsal option keeps a
+   * light history. Unlocked again, the history starts anew: its samples are contiguous in time (the app
+   * dates them back from the newest), and a gap of an hour would set the past an hour wrong. */
+  const bool locked = Live::verrouille();
+  if (locked && !Live::rehearsal()) {
+    if (started) { started = false; r1.count = r10.count = r60.count = 0; r1.head = r10.head = r60.head = 0; m10 = Merge(); m60 = Merge(); }
+    return;
+  }
   const uint32_t t0 = micros();
   if (!started) {
     if (!alloc()) return;
@@ -145,7 +156,16 @@ void tick() {
   if ((uint64_t)(flash - lastFlash) > 5000ull * getCpuFrequencyMhz()) x.flags |= 1;
   lastFlash = flash;
   if (lateTick) x.flags |= 2;
-  x.heapLargest = (uint16_t)min<size_t>(65535, heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
+  /* The largest internal block is a WALK of the heap, under its lock: each second only for a tab that
+   * watches, every 10 s otherwise, never locked (a rehearsal's history goes without it). 0xFFFF: not
+   * measured — a merge's minimum ignores it, the app draws nothing there. */
+  const bool watched = nidmi_ws_abonne(NIDMI_ABO_HEALTH);
+  if (!locked && (watched || (int32_t)(nowMs - nextHeapMs) >= 0)) {
+    x.heapLargest = (uint16_t)min<size_t>(65534, heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
+    nextHeapMs = nowMs + 10000;
+  } else {
+    x.heapLargest = 0xFFFF;
+  }
   x.psramKb = (uint16_t)min<size_t>(65535, heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024);
   x.health = nidmi_sante();
 
@@ -153,10 +173,13 @@ void tick() {
   m10.add(x); m60.add(x);
   if (m10.n >= 10) r10.push(m10.take(), nowMs);
   if (m60.n >= 60) r60.push(m60.take(), nowMs);
-  announce(x, nowMs / 1000);
+  if (watched) announce(x, nowMs / 1000);
 
+  /* Wall time, preemption included (the loop is under the audio on core 1): the worst says the worst
+   * wait, the MEAN says what the tick itself costs. */
   const uint32_t took = micros() - t0;
   if (took > tickWorstUs) tickWorstUs = took;
+  tickSumUs += took; tickCount++;
 }
 
 bool json(const String& range, char*& text, size_t& len) {
@@ -185,9 +208,10 @@ bool json(const String& range, char*& text, size_t& len) {
   text = (char*)heap_caps_malloc(cap, MALLOC_CAP_SPIRAM);
   if (!text) { heap_caps_free(flat); return false; }
   size_t at = snprintf(text, cap,
-      "{\"range\":\"%s\",\"step\":%u,\"n\":%u,\"uptime_ms\":%lu,\"newest_ms\":%lu,\"tick_worst_us\":%lu,"
+      "{\"range\":\"%s\",\"step\":%u,\"n\":%u,\"uptime_ms\":%lu,\"newest_ms\":%lu,\"tick_worst_us\":%lu,\"tick_mean_us\":%lu,"
       "\"late_ms\":%lu,\"sample_bytes\":%u,\"samples\":\"",
       range.c_str(), r->step, n, (unsigned long)up, (unsigned long)r->newestMs, (unsigned long)tickWorstUs,
+      (unsigned long)(tickCount ? tickSumUs / tickCount : 0),
       (unsigned long)AudioEngine::LATE_BLOCK_MS, (unsigned)sizeof(Sample));
   size_t wrote = 0;
   mbedtls_base64_encode((unsigned char*)text + at, cap - at, &wrote, (const unsigned char*)flat, raw);

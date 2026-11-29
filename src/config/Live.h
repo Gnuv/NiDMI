@@ -50,7 +50,15 @@ bool verrouille();
  * (« app · 192.168.7.2 »). */
 void fixer(bool oui, const String& par);
 
-/* Ce que la carte sait du verrou, en JSON : verrouillee, par, depuis_s. */
+/* LOCKED, THE CARD STOPS BEING WATCHED (MESURES §363): no load, memory, health, pins, console or
+ * vu-meters for the tabs (nidmi_ws_abonne answers no, Activite publishes nothing), no history kept,
+ * nothing a tab measures. Unless `rehearsal()`: a dress rehearsal keeps a LIGHT history (HealthLog,
+ * no heap walk, nothing pushed), read after unlocking. Set before locking — refused while locked;
+ * NVS « nidmi-etat » key « rehearsal », written at the silence, like the lock. */
+bool rehearsal();
+/* False while locked (refused: the caller answers 423). */
+bool setRehearsal(bool on);
+/* Ce que la carte sait du verrou, en JSON : verrouillee, par, depuis_s, rehearsal. */
 String etatJson();
 
 /* La garde HTTP. A poser AVANT toute autre route : le premier handler qui
