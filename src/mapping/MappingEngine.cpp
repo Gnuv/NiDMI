@@ -1,4 +1,6 @@
 #include "MappingEngine.h"
+#include "../sync/Beat.h"
+#include <math.h>
 
 /* NMS_BANC_HOTE : compilation sur le poste de developpement, pour le banc de
  * conformite (hardware/bench/nms/ du depot nidmi). Le pipeline .nms est du
@@ -18,6 +20,18 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
 #include "esp_heap_caps.h"
+#endif
+
+/* WHERE click() READS THE TIME AND THE GRID. On the card: esp_timer and the grid that rules
+ * (src/sync/Beat). On the bench (NMS_BANC_HOTE): the event's millisecond and a FIXED grid — 4/4 at
+ * 120 bpm from t = 0, the one the bench gives the web engine too (comparer.mjs). */
+#ifndef NMS_BANC_HOTE
+#include <esp_timer.h>
+static int64_t clickNowUs(uint32_t) { return esp_timer_get_time(); }
+static bool clickGrid(int64_t nowUs, Beat::Grid& g) { return Beat::grid(nowUs, g); }
+#else
+static int64_t clickNowUs(uint32_t instantMs) { return (int64_t)instantMs * 1000; }
+static bool clickGrid(int64_t, Beat::Grid& g) { g = Beat::Grid(); g.beatUs = 500000.0; return true; }
 #endif
 
 /* Le verrou des scripts : voir MappingEngine.h. Cree a l'initialisation
@@ -467,7 +481,7 @@ Source evaluerSource(const String& seg, const Evt& e, MappingEngine::Etat& st) {
      * APRES l'horloge — « metro(50) : r("bouton") : ... » — ce qui a le merite
      * de dire sa cadence dans le script. */
     if (e.type == Evt::Tick || e.type == Evt::Init) {
-        const bool horloge = (seg == "loadbang()") || seg.startsWith("metro(");
+        const bool horloge = (seg == "loadbang()") || seg.startsWith("metro(") || seg.startsWith("click(");
         if (!horloge) return non;
     }
 
@@ -572,6 +586,44 @@ Source evaluerSource(const String& seg, const Evt& e, MappingEngine::Etat& st) {
         noterIndice(st.metroProchain);
         return { 1.0f, true };
     }
+    /* click([n]) — n bangs per beat (1 by default, 16 at most) of the GRID THAT RULES: the master's
+     * measured cue when the card follows one, its own measured cue otherwise; silent without
+     * (PROPOSITION_HORLOGE.md §3). Its value: the subdivision's place in the bar, from 1 (1 = the
+     * first beat; with n = 2 in 4/4, 1..8). Unlike metro(), the beat that falls when the pipeline
+     * arms fires — the first beat of a cue is heard. To the loop's millisecond. The pipeline's
+     * metro fields hold the last subdivision fired (a source is one per pipeline). */
+    if (verbe(seg, "click", args)) {
+        if (e.type != Evt::Tick) return non;
+        long sub = args.length() ? (long)valeurArg(args) : 1;
+        if (sub < 1) sub = 1;
+        if (sub > 16) sub = 16;
+        const int64_t nowUs = clickNowUs(e.instant);
+        Beat::Grid g;
+        if (!clickGrid(nowUs, g)) { st.metroArme = false; noterIndice(e.instant + 20); return non; }
+        const double step = g.beatUs / (double)sub;
+        const double el = (double)(nowUs - g.bar0Us);
+        const int64_t k = el >= 0 ? (int64_t)floor(el / step) : -1;
+        /* When to look again: the next subdivision, or the next grid if it comes first. */
+        int64_t next = g.bar0Us + (int64_t)((double)(k + 1) * step);
+        if (g.changeUs && g.changeUs < next) next = g.changeUs;
+        int64_t d = (next - nowUs + 999) / 1000;
+        if (d < 1) d = 1;
+        if (d > 1000) d = 1000;
+        noterIndice(e.instant + (uint32_t)d);
+        if (k < 0) return non;
+        const int32_t last = (int32_t)st.metroProchain;
+        /* Armed now, or the grid went BACK (a new cue: its count starts again) — the subdivision
+         * that has just fallen (less than 20 ms ago) is heard, any older one is not. */
+        if (!st.metroArme || (int32_t)k < last - 1) {
+            st.metroArme = true;
+            const bool justFell = el - (double)k * step < 20000.0;
+            st.metroProchain = (uint32_t)(justFell ? k - 1 : k);
+        }
+        if ((int32_t)k <= (int32_t)st.metroProchain) return non;
+        st.metroProchain = (uint32_t)k;
+        const int64_t perBar = (int64_t)g.num * sub;
+        return { (float)(k % perBar + 1), true };
+    }
     const bool note = (e.type == Evt::NoteOn || e.type == Evt::NoteOff);
     int f1, f2;
 
@@ -653,6 +705,7 @@ uint16_t evenementsDeSource(const String& seg) {
     // repondent qu'a leur propre battement, et le reste ne repond qu'hors horloge.
     if (seg == "loadbang()")         return M::masqueDe(Evt::Init);
     if (seg.startsWith("metro("))    return M::masqueDe(Evt::Tick);
+    if (seg.startsWith("click("))    return M::masqueDe(Evt::Tick);
     if (estNombre(seg))              return horsHorloge;
     if (verbe(seg, "in", args) || verbe(seg, "inlet", args) || verbe(seg, "raw.in", args))
                                      return horsHorloge;

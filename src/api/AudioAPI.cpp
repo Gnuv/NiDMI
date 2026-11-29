@@ -1,3 +1,5 @@
+#include "../sync/SharedClock.h"
+#include <esp_timer.h>
 #include "../audio/SdStream.h"
 #include "../diag/SurveillantFlash.h"
 #include "../diag/HeapTrough.h"
@@ -946,7 +948,14 @@ void setupAudioAPI(AsyncWebServer& server) {
                       + ",\"pause\":" + String(Cues::enPause() ? "true" : "false") + Cues::meterJson() + "}");
     });
     server.on("/api/cues/go", HTTP_POST, [](AsyncWebServerRequest *request){
-        Cues::suivant();
+        /* `at=<µs>`: dated, as goto's (PROPOSITION_HORLOGE.md §6.4). */
+        if (request->hasParam("at", true)) {
+            const int64_t at = strtoll(request->getParam("at", true)->value().c_str(), nullptr, 10);
+            const SharedClock::State st = SharedClock::state();
+            const bool follows = st == SharedClock::State::Locked || st == SharedClock::State::Holdover;
+            Cues::gotoAt(-1, false, follows ? SharedClock::toLocalUs(at) : esp_timer_get_time());
+        }
+        else Cues::suivant();
         request->send(200, "application/json", String("{\"status\":\"ok\",\"index\":") + Cues::indexCourant()
                       + ",\"lecture\":" + String(Cues::enLecture() ? "true" : "false")
                       + ",\"restant\":" + String(Cues::restantSec(), 2)
@@ -963,7 +972,16 @@ void setupAudioAPI(AsyncWebServer& server) {
            (Gaël, 29/11). Playing, it is a jump, as goto. */
         const bool play = request->hasParam("play", true) && request->getParam("play", true)->value() == "1";
         bool ok;
-        if (play && !Cues::enLecture()) { ok = Cues::placeHead(i); if (ok) Cues::demarrer(); }
+        /* `at=<µs>`: the MASTER's time it is to happen at (PROPOSITION_HORLOGE.md §6.4) — every card
+           that follows the master does it at the same instant, whatever the network took. A card
+           that follows none does it at once. Done by the sequencer's loop, never here. */
+        if (request->hasParam("at", true)) {
+            const int64_t at = strtoll(request->getParam("at", true)->value().c_str(), nullptr, 10);
+            const SharedClock::State st = SharedClock::state();
+            const bool follows = st == SharedClock::State::Locked || st == SharedClock::State::Holdover;
+            ok = Cues::gotoAt(i, play, follows ? SharedClock::toLocalUs(at) : esp_timer_get_time());
+        }
+        else if (play && !Cues::enLecture()) { ok = Cues::placeHead(i); if (ok) Cues::demarrer(); }
         else ok = held ? Cues::go(i) : Cues::aller(i);
         request->send(ok ? 200 : 404, "application/json",
                       String("{\"status\":\"") + (ok ? "ok" : "hors liste")

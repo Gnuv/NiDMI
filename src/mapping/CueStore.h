@@ -88,6 +88,11 @@ void  arreter();           // STOP : ferme la porte de silence, decompte a plat
  * se souvenait de l'heure. Un sequenceur, une pause, et c'en est une. */
 void  pauser();
 void  suivant();           // GO   : cue suivante — la premiere apres la derniere si la liste boucle, rien sinon
+/* THE DATED GO (PROPOSITION_HORLOGE.md §6.4): what goto (`index` ≥ 0) or GO (`index` = -1) does, at
+ * `dueLocalUs` — the instant the master asked for, in this card's time. Kept by the sequencer, done
+ * by its loop on time (to its millisecond), the cue's count rebased on the instant itself. A later
+ * dated GO replaces it; STOP forgets it. `play`: stopped, cue N is played (goto's `play=1`). */
+bool  gotoAt(int index, bool play, int64_t dueLocalUs);
 void  precedent();         // cue precedente (la derniere avant la premiere si la liste boucle)
 bool  aller(int index);    // saut direct
 /* A GO by hand to cue N (§329): held for the barline when the cue that plays is measured and asks
@@ -139,6 +144,10 @@ float restantSec();        // temps restant sur la cue courante (0 si infinie)
 float  elapsedSec();
 bool   goHeld();
 String meterJson();
+/* The measured cue that plays, for the grid of click() (src/sync/Beat): its first barline (local
+ * µs), one beat, its signature. False when none plays (stopped, paused, not measured). Lock-free:
+ * a snapshot the sequencer publishes each turn — the scripts read it under their own lock. */
+bool   meterGrid(int64_t& bar0Us, double& beatUs, uint8_t& num, uint8_t& den);
 
 /* The synth voice's velocity gain in the cue that plays, live (§214): 0 or 1 (each note's
  * velocity sets the level). Under the sequencer's lock: a cue that arrives picks the voices too. */

@@ -1,4 +1,5 @@
 #include "CueStore.h"
+#include "../sync/Beat.h"
 #include "../config/Stockage.h"
 #include "ScriptStore.h"
 #include "../midi/MidiRouter.h"
@@ -1260,6 +1261,7 @@ void pauser() {
 /* ARRET : lui ferme la porte. Depuis qu'il est le SEUL a la fermer, c'est ce
  * qui le distingue de la pause — pas une nuance de decompte. */
 void arreter() {
+  _datedTarget = -2;          // a dated GO dies with STOP
   VerrouSeq verrou;
   _enPause = false;          // un arret franc oublie la position gelee
   _lecture = false;
@@ -1350,15 +1352,28 @@ static void _rebase(int64_t dueUs) {
 static void _serveMeter() {
   const int64_t nowUs = esp_timer_get_time();
   const double el = (double)(nowUs - _meterT0Us);
-  const int64_t beat = (int64_t)(el / _meter.beatUs);
-  if (beat != _beatSeen) {
+  /* THE CLICK AND THE MIDI CLOCK FOLLOW THE GRID THAT RULES (PROPOSITION_HORLOGE.md §3): the
+   * master's measured cue when the card follows one, otherwise this cue's own. The cue's own
+   * structure — its bars, its last barline, a held GO — stays its own. A change of grid (the master
+   * heard, or lost) starts the count where it is: no click, no burst of MIDI clock. */
+  Beat::Grid g;
+  if (!Beat::grid(nowUs, g)) { g.bar0Us = _meterT0Us; g.beatUs = _meter.beatUs; g.num = _meter.num; g.den = _meter.den; g.master = false; }
+  static bool gridMaster = false;
+  const double gel = (double)(nowUs - g.bar0Us);
+  const int64_t beat = gel >= 0 ? (int64_t)(gel / g.beatUs) : -1;
+  const double tickUs = g.beatUs * g.den / 96.0;                // 24 per quarter note
+  if (g.master != gridMaster) {
+    gridMaster = g.master; _beatSeen = beat;
+    _clockSent = gel >= 0 ? (int64_t)(gel / tickUs) + 1 : 0;
+    Serial.printf("[sync] le clic suit %s\n", g.master ? "le maitre" : "la cue de la carte");
+  }
+  if (beat >= 0 && beat != _beatSeen) {
     _beatSeen = beat;
-    if (_meter.click) AudioEngine::click(beat % _meter.num == 0);
+    if (_meter.click) AudioEngine::click(beat % g.num == 0);
     if (_rappelEtat) { Etat e; _fillEtat(e); _rappelEtat(e); }
   }
-  if (_meter.clock) {
-    const double tickUs = _meter.beatUs * _meter.den / 96.0;    // 24 per quarter note
-    const int64_t tick = (int64_t)(el / tickUs);
+  if (_meter.clock && gel >= 0) {
+    const int64_t tick = (int64_t)(gel / tickUs);
     if (tick - _clockSent > 12) _clockSent = tick;              // the loop was held: no burst to catch up
     while (_clockSent <= tick) { g_midiRouter.sendClock(); _clockSent++; }
   }
@@ -1382,8 +1397,34 @@ static void _serveMeter() {
   }
 }
 
+namespace { int _datedTarget = -2; bool _datedPlay = false; int64_t _datedAtUs = 0; }   // -2: none
+bool gotoAt(int index, bool play, int64_t dueLocalUs) {
+  VerrouSeq verrou;
+  if (index >= nombre() || index < -1) return false;
+  _datedTarget = index; _datedPlay = play; _datedAtUs = dueLocalUs;
+  return true;
+}
+static void _serveDated() {
+  if (_datedTarget < -1) return;
+  const int64_t nowUs = esp_timer_get_time();
+  if (nowUs < _datedAtUs) return;
+  const int target = _datedTarget; const bool play = _datedPlay; const int64_t due = _datedAtUs;
+  _datedTarget = -2;
+  const int64_t late = nowUs - due;
+  Chronos::retardCue.noter((uint32_t)late);
+  bool ok;
+  if (target == -1) { suivant(); ok = _lecture; }
+  else if (play && !_lecture) { ok = placeHead(target); if (ok) demarrer(); }
+  else { ok = aller(target); if (ok && _lecture) AudioEngine::ouvrirSon(); }
+  /* The count starts on the instant asked for, not when the loop saw it: every card the same. */
+  if (ok && _lecture && late < 250000) _rebase(due);
+  Serial.printf("[cues] GO date : %s, %lld us apres l'heure\n", target < 0 ? "cue suivante" : "cue choisie", (long long)late);
+}
+static void _publishGrid();
 void boucle() {
   VerrouSeq verrou;
+  _publishGrid();
+  _serveDated();
   _servirReleases();
   /* The MIDI clock of a measured cue (§329): Start when one begins to play, Stop when none does
    * — a pause, a STOP, a cue that has none. From one clocked cue to the next it only changes pace. */
@@ -1445,6 +1486,21 @@ bool  enPause()     { VerrouSeq verrou; return _enPause; }
 int   indexCourant(){ VerrouSeq verrou; return _index; }
 float elapsedSec() { VerrouSeq verrou; return (float)((double)_meterElapsedUs() / 1000000.0); }
 bool  goHeld()     { VerrouSeq verrou; return _goHeld >= 0; }
+namespace {
+portMUX_TYPE _gridMux = portMUX_INITIALIZER_UNLOCKED;
+struct GridSnap { bool on; int64_t t0; double beatUs; uint8_t num, den; } _gridSnap = { false, 0, 0.0, 4, 4 };
+}
+/* Under the sequencer's lock, each turn of boucle(). */
+static void _publishGrid() {
+  GridSnap g = { _lecture && !_enPause && _meter.on, _meterT0Us, _meter.beatUs, _meter.num, _meter.den };
+  portENTER_CRITICAL(&_gridMux); _gridSnap = g; portEXIT_CRITICAL(&_gridMux);
+}
+bool meterGrid(int64_t& bar0Us, double& beatUs, uint8_t& num, uint8_t& den) {
+  portENTER_CRITICAL(&_gridMux); const GridSnap g = _gridSnap; portEXIT_CRITICAL(&_gridMux);
+  if (!g.on || g.beatUs <= 0.0) return false;
+  bar0Us = g.t0; beatUs = g.beatUs; num = g.num; den = g.den;
+  return true;
+}
 String meterJson() {
   VerrouSeq verrou;
   return String(",\"elapsed\":") + String((double)_meterElapsedUs() / 1000000.0, 3)
