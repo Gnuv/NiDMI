@@ -6,6 +6,9 @@
 #include <esp_partition.h>
 #include <esp_flash_partitions.h>   // ESP_BOOTLOADER_OFFSET, ESP_PARTITION_TABLE_OFFSET / _MAX_LEN
 #include <esp_app_format.h>         // l'en-tete d'une image ESP
+#include <esp_flash.h>              // the chip's size, known since the start
+#include <nvs.h>                    // nvs_get_stats
+#include "../config/StorageIndex.h"
 
 /*
  * OTA embarqué : POST /api/ota reçoit l'image firmware (le .bin "app", PAS le
@@ -74,7 +77,59 @@ static size_t longueurImage(const esp_partition_t* p) {
     return pos <= p->size ? pos : 0;
 }
 
+/* THE FLASH, PARTITION BY PARTITION (MESURES §364): what Régler → Firmware draws — where each
+ * partition lies, its size, what it holds. From the table in RAM; what is held is never a walk of
+ * the flash: an app slot's image length is read ONCE (a few headers, kept — only an OTA changes
+ * it, and it restarts the card), storage's from its index (§241), the NVS from nvs_get_stats.
+ * `used` is absent when it is not known. The boot loader and the table are said as zones. */
+static size_t s_imageLen[4] = {0, 0, 0, 0};
+static bool s_imageRead[4] = {false, false, false, false};
+static String partitionsJson() {
+    uint32_t chip = 0;
+    esp_flash_get_size(nullptr, &chip);
+    const esp_partition_t* run = esp_ota_get_running_partition();
+    const esp_partition_t* boot = esp_ota_get_boot_partition();
+    String j = "{\"flash\":" + String((unsigned long)chip);
+    j += ",\"running\":\"" + String(run ? run->label : "") + "\"";
+    j += ",\"boot\":\"" + String(boot ? boot->label : "") + "\"";
+    j += ",\"zones\":[{\"label\":\"bootloader\",\"offset\":" + String((unsigned)ESP_BOOTLOADER_OFFSET)
+       + ",\"size\":" + String((unsigned)(ESP_PARTITION_TABLE_OFFSET - ESP_BOOTLOADER_OFFSET)) + "}"
+       + ",{\"label\":\"table\",\"offset\":" + String((unsigned)ESP_PARTITION_TABLE_OFFSET)
+       + ",\"size\":4096,\"used\":" + String((unsigned)ESP_PARTITION_TABLE_MAX_LEN) + "}]";
+    j += ",\"partitions\":[";
+    bool first = true;
+    int app = 0;
+    esp_partition_iterator_t it = esp_partition_find(ESP_PARTITION_TYPE_ANY, ESP_PARTITION_SUBTYPE_ANY, nullptr);
+    for (; it; it = esp_partition_next(it)) {
+        const esp_partition_t* p = esp_partition_get(it);
+        long used = -1;
+        if (p->type == ESP_PARTITION_TYPE_APP && app < 4) {
+            if (!s_imageRead[app]) { s_imageLen[app] = longueurImage(p); s_imageRead[app] = true; }
+            used = (long)s_imageLen[app];
+            app++;
+        } else if (p->type == ESP_PARTITION_TYPE_DATA && p->subtype == ESP_PARTITION_SUBTYPE_DATA_NVS) {
+            nvs_stats_t st = {};
+            if (nvs_get_stats(p->label, &st) == ESP_OK) used = (long)st.used_entries * 32;
+        } else if (p->type == ESP_PARTITION_TYPE_DATA && p->subtype == ESP_PARTITION_SUBTYPE_DATA_OTA) {
+            used = 32;                       // two 32-byte selectors, one per sector
+        } else if (p->type == ESP_PARTITION_TYPE_DATA) {
+            const StorageIndex::Stats si = StorageIndex::stats();
+            if (si.measured && si.total && si.total <= p->size + 0x1000 && strcmp(p->label, "storage") == 0) used = (long)si.used;
+        }
+        j += String(first ? "" : ",") + "{\"label\":\"" + p->label + "\",\"type\":" + String((unsigned)p->type)
+           + ",\"subtype\":" + String((unsigned)p->subtype) + ",\"offset\":" + String((unsigned)p->address)
+           + ",\"size\":" + String((unsigned)p->size) + (used >= 0 ? ",\"used\":" + String(used) : String()) + "}";
+        first = false;
+    }
+    esp_partition_iterator_release(it);
+    return j + "]}";
+}
+
 void setupOtaAPI(AsyncWebServer& server) {
+    server.on("/api/system/partitions", HTTP_GET, [](AsyncWebServerRequest *request) {
+        request->send(200, "application/json", partitionsJson());
+    });
+
     server.on("/api/system/image", HTTP_GET, [](AsyncWebServerRequest *request) {
         const String partie = request->hasParam("partie") ? request->getParam("partie")->value() : String();
         const esp_partition_t* p = nullptr;
