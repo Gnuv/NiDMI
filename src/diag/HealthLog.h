@@ -19,7 +19,8 @@
 
 namespace HealthLog {
 
-/** One sample: a second, or the merge of 10 s or a minute. 20 bytes. */
+/** One sample: a second, or the merge of 10 s or a minute. 20 bytes, sent AS IS (little-endian, base64) by
+ *  /api/health/history — health-view.js reads this layout: change both together. */
 struct Sample {
   uint8_t  c0, c1;        // each core's mean load, %
   uint8_t  c0p, c1p;      // each core's worst 100 ms, %

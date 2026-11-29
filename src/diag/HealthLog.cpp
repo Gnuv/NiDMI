@@ -6,6 +6,7 @@
 #include "audio/AudioEngine.h"
 #include "diag/SurveillantFlash.h"
 #include "server/ServerCore.h"
+#include <mbedtls/base64.h>
 
 extern "C" unsigned short nidmi_sante();
 extern volatile uint32_t g_gigueMidiRetards;
@@ -48,6 +49,7 @@ struct Merge {
   Sample take() { Sample o = m; o.c0 = n ? c0 / n : 0; o.c1 = n ? c1 / n : 0; *this = Merge(); return o; }
 };
 Merge m10, m60;
+static_assert(sizeof(Sample) == 20, "the app reads 20-byte samples (health-view.js)");
 
 uint32_t nextSecondMs = 0, nextWindowUs = 0, secondUs = 0, windowUs = 0;
 uint32_t idleS[2] = {0, 0}, idleW[2] = {0, 0};
@@ -159,6 +161,7 @@ void tick() {
 
 bool json(const String& range, char*& text, size_t& len) {
   if (!started) return false;
+  const uint32_t t0 = micros();
   const uint32_t up = millis();
   const Ring* r = &r1;
   uint16_t want = 60;
@@ -169,22 +172,28 @@ bool json(const String& range, char*& text, size_t& len) {
     if (up <= 600000u) { r = &r1; want = 600; } else if (up <= 3600000u) { r = &r10; want = 360; } else { r = &r60; want = 1440; }
   }
   const uint16_t n = min(want, r->count);
-  const size_t cap = 400 + (size_t)n * 64;
+  /* The samples as they are kept, 20 bytes each, little-endian, in base64 — not n × 14 numbers
+   * printed: printing 600 rows (8 400 conversions, 25 KB) on the web server's turn made an audio
+   * block late now and then while a cue played (§362). A copy and an encoding cost nearly nothing. */
+  const size_t raw = (size_t)n * sizeof(Sample);
+  Sample* flat = (Sample*)heap_caps_malloc(raw ? raw : 1, MALLOC_CAP_SPIRAM);
+  if (!flat) return false;
+  for (uint16_t k = 0; k < n; k++) flat[k] = r->s[(r->head + r->cap - n + k) % r->cap];
+  size_t b64 = 0;
+  mbedtls_base64_encode(nullptr, 0, &b64, (const unsigned char*)flat, raw);
+  const size_t cap = 400 + b64;
   text = (char*)heap_caps_malloc(cap, MALLOC_CAP_SPIRAM);
-  if (!text) return false;
+  if (!text) { heap_caps_free(flat); return false; }
   size_t at = snprintf(text, cap,
       "{\"range\":\"%s\",\"step\":%u,\"n\":%u,\"uptime_ms\":%lu,\"newest_ms\":%lu,\"tick_worst_us\":%lu,"
-      "\"late_ms\":%lu,\"fields\":[\"c0\",\"c1\",\"c0p\",\"c1p\",\"audio\",\"render\",\"late\",\"flash_late\","
-      "\"midi_us\",\"midi_late\",\"flags\",\"heap_largest\",\"psram_kb\",\"health\"],\"rows\":[",
+      "\"late_ms\":%lu,\"sample_bytes\":%u,\"samples\":\"",
       range.c_str(), r->step, n, (unsigned long)up, (unsigned long)r->newestMs, (unsigned long)tickWorstUs,
-      (unsigned long)AudioEngine::LATE_BLOCK_MS);
-  for (uint16_t k = 0; k < n && at < cap - 80; k++) {
-    const Sample& x = r->s[(r->head + r->cap - n + k) % r->cap];
-    at += snprintf(text + at, cap - at, "%s%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u", k ? "," : "",
-                   x.c0, x.c1, x.c0p, x.c1p, x.audio, x.render, x.late, x.flashLate, x.midiUs, x.midiLate,
-                   x.flags, x.heapLargest, x.psramKb, x.health);
-  }
-  at += snprintf(text + at, cap - at, "]}");
+      (unsigned long)AudioEngine::LATE_BLOCK_MS, (unsigned)sizeof(Sample));
+  size_t wrote = 0;
+  mbedtls_base64_encode((unsigned char*)text + at, cap - at, &wrote, (const unsigned char*)flat, raw);
+  heap_caps_free(flat);
+  at += wrote;
+  at += snprintf(text + at, cap - at, "\",\"build_us\":%lu}", (unsigned long)(micros() - t0));
   len = at;
   return true;
 }
