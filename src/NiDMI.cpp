@@ -37,6 +37,7 @@
 #include "config/Live.h"
 #include "diag/SurveillantFlash.h"
 #include "diag/JournalAvant.h"
+#include "diag/HealthLog.h"
 #include "diag/Activite.h"
 #include "diag/Chronos.h"
 #include "diag/HeapTrough.h"
@@ -2146,6 +2147,7 @@ void nidmi_loop() {
     verifierSante();
     announceLoad();                     // the load of the two cores, to the tabs that asked (§210)
     announceMemory();                   // ... and who holds the memory (§217)
+    HealthLog::tick();                  // ... and kept in time, for Régler → Santé (§362)
     nidmi_chrono("sante", tc);
 
     // Recharger pins si demandé (débounce 500 ms pour grouper les sauvegardes séquentielles)

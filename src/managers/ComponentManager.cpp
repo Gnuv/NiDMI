@@ -28,6 +28,7 @@
 #include "../osc/OSCCalibrationHandler.h"
 #include "../osc/OSCConfigLoader.h"
 #include "../utils/ComponentInitializer.h"
+#include "../diag/HealthLog.h"   // the MIDI turn, worst of the second (§362)
 #include "MuxValidator.h"
 #include "../mapping/MappingEngine.h"
 #include "../midi/MidiRouter.h"
@@ -960,6 +961,7 @@ void ComponentManager::midiTaskLoop() {
             const uint32_t d = maintenantUs - precedent;           // intervalle reel
             const uint32_t ecart = (d > PERIODE_US) ? (d - PERIODE_US) : (PERIODE_US - d);
             if (ecart > g_gigueMidiMaxUs) { g_gigueMidiMaxUs = ecart; g_gigueMidiMaxAtMs = millis(); }
+            if (ecart > g_healthMidiWorstUs) g_healthMidiWorstUs = ecart;   // the health log's, worst of the second (§362)
             if (ecart > 5000) {
                 g_gigueMidiRetards++;
                 if (!g_gigueMidiFirstLateMs) g_gigueMidiFirstLateMs = millis();

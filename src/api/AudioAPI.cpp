@@ -1,6 +1,7 @@
 #include "../audio/SdStream.h"
 #include "../diag/SurveillantFlash.h"
 #include "../diag/HeapTrough.h"
+#include "../diag/HealthLog.h"
 extern "C" void nidmi_requestCrash();   // NiDMI.cpp: the loop panics (§244)
 String nidmi_sections_json();            // NiDMI.cpp: where the loop spends its time (§349)
 #include "../config/Occupations.h"
@@ -1773,6 +1774,20 @@ server.on("/api/midi/scripts", HTTP_GET, [lieuDe](AsyncWebServerRequest *request
                                                             : "{\"status\":\"ok\",\"freeze\":true}");
         if (c == "crash") nidmi_requestCrash();
         else AudioEngine::freezeForBench();
+    });
+
+    /* THE HEALTH LOG (MESURES §362): the past the card kept, for Régler → Santé — asked once when the
+     * page opens or the duration changes, never polled; range = 1m, 10m, 1h or boot. */
+    server.on("/api/health/history", HTTP_GET, [](AsyncWebServerRequest *request){
+        const String range = request->hasParam("range") ? request->getParam("range")->value() : String("10m");
+        char* text = nullptr;
+        size_t len = 0;
+        if (!HealthLog::json(range, text, len)) {
+            request->send(503, "application/json", "{\"error\":\"pas encore de mesures\"}");
+            return;
+        }
+        std::shared_ptr<char> keep(text, [](char* p) { heap_caps_free(p); });
+        request->send(nidmi_reponse_tampon(request, "application/json", keep, len));
     });
 
     /* THE INTERNAL HEAP AT BOOT (MESURES §243): state=boot arms the sampler for the next

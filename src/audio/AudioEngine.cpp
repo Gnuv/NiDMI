@@ -77,6 +77,9 @@ volatile uint32_t pireBlocUs = 0;
 // Un decrochage dans le rendu et un decrochage dans l'attente du DMA n'ont pas
 // la meme cause (MESURES §161).
 volatile uint32_t pireBlocRenduUs = 0;
+// The same worst block, for the health log (§362): its own pair, read and reset once a second
+// by HealthLog — the diagnostics above read and reset theirs at their own pace.
+volatile uint32_t healthWorstUs = 0, healthWorstRenderUs = 0;
 
 /* LES DEUX SONDES DU DECROCHAGE (MESURES §161). Quand un bloc attend le DMA,
  * deux causes : le DMA a cesse d'envoyer (plus de fin de tampon), ou le coeur
@@ -1592,7 +1595,8 @@ void boucleAudio(void*) {
     // tâche a été préemptée au point de vider le DMA.
     const uint32_t du = micros() - u0;
     if (du > pireBlocUs) { pireBlocUs = du; pireBlocRenduUs = ur - u0; }
-    if (millis() - t0 > 20) {
+    if (du > healthWorstUs) { healthWorstUs = du; healthWorstRenderUs = ur - u0; }
+    if (millis() - t0 > LATE_BLOCK_MS) {
       nRetards++;
       // Ce bloc a-t-il chevauche une ecriture volontaire ? (commencee avant lui,
       // ou pendant : la sequence a bouge, ou elle etait impaire a son debut)
@@ -3401,6 +3405,12 @@ void sondesEtRaz(uint32_t& pireEcartEofUs, uint32_t& finsDeTampon, uint32_t& pir
   pireEcartEofUs = sondePireEof;  sondePireEof = 0;
   finsDeTampon   = sondeNbEof;    sondeNbEof = 0;
   pireEcartTicUs = sondePireTic;  sondePireTic = 0;
+}
+
+void worstBlockForHealth(uint32_t& roundUs, uint32_t& renderUs, uint32_t& blockUs) {
+  roundUs = healthWorstUs; renderUs = healthWorstRenderUs;
+  healthWorstUs = 0; healthWorstRenderUs = 0;
+  blockUs = (uint32_t)((uint64_t)FRAMES * 1000000u / SAMPLE_RATE);
 }
 
 uint32_t pireBlocEtRaz(uint32_t* renduUs) {

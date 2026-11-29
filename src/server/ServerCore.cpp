@@ -735,6 +735,7 @@ void nidmi_ws_clients_ecrire(String& j) {
         abo(NIDMI_ABO_BROCHES, "broches");
         abo(NIDMI_ABO_CONSOLE, "console");
         abo(NIDMI_ABO_CHARGE, "cpu");
+        abo(NIDMI_ABO_HEALTH, "health");
         j += "],\"connexions\":" + String((unsigned)connexions) + "}";
     }
     j += "]";

@@ -270,6 +270,11 @@ void onWsEvent(AsyncWebSocket *server, AsyncWebSocketClient *client, AwsEventTyp
             if (message.substring(9) == "1") nidmi_announce_memory_now();
             return;
         }
+        /* THE HEALTH LOG (§362): this tab shows Régler → Santé. NIDMI_HEALTH once a second. */
+        if (message.startsWith("HEALTH:")) {
+            if (client) nidmi_ws_abonner(client->id(), NIDMI_ABO_HEALTH, message.substring(7) == "1");
+            return;
+        }
         if (message.startsWith("PIN_MONITORING:")) {
             const bool oui = (message.substring(15) == "1");
             if (client) {

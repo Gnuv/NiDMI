@@ -506,6 +506,11 @@ bool silencePourLaFlash();
  * `renduUs` : la part de ce bloc passee a le rendre — le reste est l'attente
  * du DMA dans i2s.write(). */
 uint32_t pireBlocEtRaz(uint32_t* renduUs = nullptr);
+/** A block is LATE when its round trip (rendering + handing to the DMA) passes this. */
+constexpr uint32_t LATE_BLOCK_MS = 20;
+/** The worst block since the last call, for the health log (§362): its round trip, its rendering, and a
+ *  block's duration, µs. Its own pair: pireBlocEtRaz's readers are not disturbed. HealthLog only. */
+void worstBlockForHealth(uint32_t& roundUs, uint32_t& renderUs, uint32_t& blockUs);
 
 /* Les deux sondes du decrochage, depuis le dernier appel (et remise a zero) :
  * le plus grand ecart entre deux fins de tampon DMA, leur nombre, et le plus
