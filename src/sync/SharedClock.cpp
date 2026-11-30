@@ -181,7 +181,7 @@ void take(const Sample& s) {
     g_curCount++;
 
     Timeline tl;
-    tl.on = s.flags & 1; tl.bar0Us = s.bar0; tl.beatUs = s.beat; tl.num = s.num; tl.den = s.den;
+    tl.on = s.flags & 1; tl.plays = s.flags & 4; tl.bar0Us = s.bar0; tl.beatUs = s.beat; tl.num = s.num; tl.den = s.den;
     tl.hasNext = s.flags & 2; tl.nextUs = s.next; tl.nextBeatUs = s.nextBeat; tl.nextNum = s.nextNum; tl.nextDen = s.nextDen;
     portENTER_CRITICAL(&g_mux);
     g_timeline = tl; g_map.leadUs = s.leadUs;

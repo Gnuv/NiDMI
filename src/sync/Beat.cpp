@@ -7,7 +7,11 @@ namespace Beat {
 bool grid(int64_t nowLocalUs, Grid& out) {
     const SharedClock::State st = SharedClock::state();
     SharedClock::Timeline tl;
-    if ((st == SharedClock::State::Locked || st == SharedClock::State::Holdover) && SharedClock::timeline(tl)) {
+    /* The master rules when it PLAYS (flag 4) or announces a cue: a cue without click then silences
+     * click(). A master that plays nothing — the Conductor stopped, the server merely running —
+     * rules nothing: the card's own measured cue does (MESURES §375). */
+    if ((st == SharedClock::State::Locked || st == SharedClock::State::Holdover) && SharedClock::timeline(tl)
+        && (tl.plays || tl.on || tl.hasNext)) {
         /* The next cue, announced ahead, rules from its instant: a beacon lost at the change costs
          * nothing. Looked at FIRST: a measured cue announced while the master plays one without
          * click rules from its instant too, not from the next beacon. */

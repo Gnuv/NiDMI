@@ -25,6 +25,7 @@ enum class State : uint8_t { None, Locking, Locked, Holdover };
 /* The timeline the master announces (its measured cue), in the MASTER's time. */
 struct Timeline {
     bool    on = false;        // a measured cue plays
+    bool    plays = false;     // the master plays a cue, measured or not (flag 4): it rules the grid
     int64_t bar0Us = 0;        // its first barline
     float   beatUs = 0.0f;     // one beat of the signature
     uint8_t num = 4, den = 4;
