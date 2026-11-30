@@ -143,7 +143,22 @@ void ServerCore::couperRadioWifi() {
     if (!radioAllumee) return;
     LectureRadio transition(portMAX_DELAY);   // voir « LE VERROU RADIO »
     radioAllumee = false;                     // avant : un lecteur qui attend lira « coupee »
+    /* THE mDNS KEEPS A POINTER TO EACH WIFI INTERFACE, AND NOTHING CLEARS IT WHEN THE INTERFACE
+     * IS DESTROYED (mdns 1.9.1, MESURES §374). The DISABLE of coupureSure() empties its table, but
+     * every mDNS packet received — over the cable too, the Mac sends many — walks the interfaces
+     * through _mdns_get_esp_netif(), which reloads an empty predefined entry from the global list,
+     * where the WiFi interfaces still live. WiFi.mode(WIFI_OFF) then destroys them: the table holds
+     * dangling pointers, and at the relight WIFI_EVENT_AP_START makes the mdns task join its
+     * multicast group on freed memory — a panic in esp_netif_is_netif_up (core 0, excvaddr 0x14).
+     * So: the handles kept, the radio cut, then DISABLE again with them. The mdns task only
+     * COMPARES them with its entries (no dereference), finds the dangling one and clears it; it
+     * does so before the relight's AP_START, queued after. An entry still empty is reloaded as
+     * NULL — the interfaces are gone — and the relight's lookups find the new ones. */
+    esp_netif_t* const gone[2] = { esp_netif_get_handle_from_ifkey("WIFI_STA_DEF"),
+                                        esp_netif_get_handle_from_ifkey("WIFI_AP_DEF") };
     WiFi.mode(WIFI_OFF);
+    for (esp_netif_t* n : gone)
+        if (n) mdns_netif_action(n, (mdns_event_actions_t)(MDNS_EVENT_DISABLE_IP4 | MDNS_EVENT_DISABLE_IP6));
     coupurePrepareeA = 0;
 }
 
