@@ -86,7 +86,7 @@ et dans `module.json` : `"kind": "cpp"`, `"class": "MonEffet"`, `"header": "MonE
 
 ```bash
 python3 scripts/modules/check-module.py mon-effet                    # sur l'ordinateur
-python3 scripts/modules/check-module.py mon-effet --carte 192.168.7.1  # + le coût mesuré par la carte
+python3 scripts/modules/check-module.py mon-effet --carte <adresse>  # + le coût mesuré par la carte
 ```
 
 Il vérifie le `module.json`, compile le module avec son adaptateur sur l'ordinateur, puis l'exécute :

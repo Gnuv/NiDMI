@@ -47,7 +47,7 @@ bool verrouille();
 
 /* Pose ou leve le verrou. Vaut tout de suite ; se memorise au premier silence
  * (Differe) ; s'annonce a tous les onglets. `par` : qui le demande, pour le dire
- * (« app · 192.168.7.2 »). */
+ * (« app · 10.68.180.2 »). */
 void fixer(bool oui, const String& par);
 
 /* LOCKED, THE CARD STOPS BEING WATCHED (MESURES §363): no load, memory, health, pins, console or

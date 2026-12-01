@@ -780,7 +780,7 @@ static void basculeCable(unsigned long now){
  *      porte de secours d'un instrument autonome. Pas memorise, a dessein.
  *   2. AUTONOME — l'option « Instrument autonome » (NVS "standalone") : la
  *      radio est coupee, cable branche ou non. On ne branche l'instrument a
- *      l'ordinateur que pour le configurer, par le cable (192.168.7.1). Refusee
+ *      l'ordinateur que pour le configurer, par le cable (10.x.y.1, §376). Refusee
  *      sur un firmware sans lien reseau USB : on s'enfermerait dehors.
  *   3. CABLE PRIORITAIRE — la bascule ci-dessus.
  * Le demarrage allume TOUJOURS la radio (§142) : la regle coupe en marche. Mais il ne

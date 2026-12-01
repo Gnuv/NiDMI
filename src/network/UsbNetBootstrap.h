@@ -95,7 +95,7 @@ String ip();
  *  tient la carte — le mot de passe WiFi enregistre (MESURES §159) : le point
  *  d'acces de la carte a un mot de passe public, a portee de quiconque.
  *  Adresse locale = celle du lien ET adresse distante dans son sous-reseau :
- *  lwIP accepte un paquet adresse a 192.168.7.1 arrive par le WiFi (hote
+ *  lwIP accepte un paquet adresse au lien (10.x.y.1) arrive par le WiFi (hote
  *  faible), mais sa reponse repart par le cable — pas de poignee de main
  *  TCP possible depuis la radio. Faux sans le variant. */
 bool parLeCable(const IPAddress& locale, const IPAddress& distante);

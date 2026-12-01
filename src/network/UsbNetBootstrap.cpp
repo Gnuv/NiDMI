@@ -4,6 +4,7 @@
 
 #include <nidmi_core.h>
 #include "tusb.h"   // tud_suspended
+#include <esp_mac.h>
 
 namespace {
 
@@ -16,8 +17,22 @@ nidmi_core::UsbNetService g_usbNet;
 
 bool g_started = false;
 
-constexpr const char* IP_DU_LIEN     = "192.168.7.1";
 constexpr const char* MASQUE_DU_LIEN = "255.255.255.0";
+
+/* Each card its own cable network, drawn from its chip MAC (MESURES §376):
+ * 10.<64 + (mac[4] & 63)>.<mac[5]>.1/24 — the host gets .2 from our DHCP. Two cards on
+ * one computer were both 192.168.7.1: the computer kept one interface and left the other
+ * inactive. 10.64-127 avoids 10.0.x (some boxes) and the 192.168.x of home networks; two
+ * cards share a network once in 16 384. Tools find a card by its host interface
+ * (10.64-127.x.2/24 → the card is .1). */
+char g_linkIp[16];
+
+const char* linkIp() {
+  uint8_t mac[6] = {};
+  esp_efuse_mac_get_default(mac);
+  snprintf(g_linkIp, sizeof g_linkIp, "10.%u.%u.1", 64u + (mac[4] & 63u), (unsigned)mac[5]);
+  return g_linkIp;
+}
 
 }  // namespace
 
@@ -40,7 +55,7 @@ bool begin() {
   cfg.interfaceName = "NiDMI USB Network";
   // Sous-reseau distinct de l'AP WiFi (192.168.4.x) pour que les deux liens
   // puissent etre actifs en meme temps.
-  cfg.ip = IP_DU_LIEN;
+  cfg.ip = linkIp();
   cfg.netmask = MASQUE_DU_LIEN;
   cfg.dhcpServer = true;
   // Ni routeur ni DNS dans le bail : brancher l'instrument ne doit jamais

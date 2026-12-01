@@ -448,7 +448,8 @@ static void _sertArchiveApp(AsyncWebServerRequest *request, const String& chemin
  * page de secours le dit a qui arrive par le WiFi. */
 #if defined(NIDMI_USB_NET) && NIDMI_USB_NET
 #define SECOURS_CABLE \
-    "<p><b>Par le cable USB</b>, l'interface complete se sert : <code>http://192.168.7.1</code>.\n" \
+    "<p><b>Par le cable USB</b>, l'interface complete se sert a l'adresse du cable :\n" \
+    "<code>http://10.x.y.1</code>, ou l'ordinateur a recu <code>10.x.y.2</code>.\n" \
     "Le cable vivant coupe le WiFi (reglage <i>cable prioritaire</i>), et c'est ce qui\n" \
     "rend a la carte la memoire qu'il lui faut.</p>\n"
 #else
