@@ -1,0 +1,41 @@
+{
+  "id": "clouds",
+  "label": "Clouds",
+  "role": "fx",
+  "family": "granular",
+  "kind": "cpp",
+  "class": "CloudsModule",
+  "header": "CloudsModule.h",
+  "sources": ["CloudsSources.cpp"],
+  "stmlib": true,
+  "prefix": "cl",
+  "inputs": 2,
+  "outputs": 2,
+  "params": [
+    { "id": "position", "label": "Position",   "min": 0, "max": 1, "def": 0.5, "step": 0.01 },
+    { "id": "size",     "label": "Taille",     "min": 0, "max": 1, "def": 0.5, "step": 0.01 },
+    { "id": "pitch",    "label": "Hauteur",    "min": -48, "max": 48, "def": 0, "step": 0.1 },
+    { "id": "density",  "label": "Densité",    "min": 0, "max": 1, "def": 0.7, "step": 0.01 },
+    { "id": "texture",  "label": "Texture",    "min": 0, "max": 1, "def": 0.5, "step": 0.01 },
+    { "id": "dry_wet",  "label": "Mélange",    "min": 0, "max": 1, "def": 1, "step": 0.01 },
+    { "id": "spread",   "label": "Largeur",    "min": 0, "max": 1, "def": 0.5, "step": 0.01 },
+    { "id": "feedback", "label": "Réinjection", "min": 0, "max": 1, "def": 0, "step": 0.01 },
+    { "id": "reverb",   "label": "Réverbe",    "min": 0, "max": 1, "def": 0, "step": 0.01 },
+    { "id": "mode",     "label": "Mode",       "min": 0, "max": 3, "def": 0, "step": 1,
+      "options": ["Granulaire", "Étirement", "Boucle et délai", "Spectral"] },
+    { "id": "freeze",   "label": "Gel",        "min": 0, "max": 1, "def": 0, "step": 1,
+      "options": ["Non", "Oui"] },
+    { "id": "quality",  "label": "Qualité",    "min": 0, "max": 3, "def": 0, "step": 1,
+      "options": ["Stéréo", "Mono", "Stéréo lo-fi", "Mono lo-fi"] }
+  ],
+  "provenance": {
+    "tool": "cpp",
+    "origin": "upstream",
+    "upstream": "https://github.com/pichenettes/eurorack",
+    "upstreamModule": "Clouds",
+    "commit": "08460a69a7e1f7a81c5a2abcc7189c9a6b7208d4",
+    "license": "mit",
+    "author": "Émilie Gillet",
+    "notes": "stmlib's shy_fft.h (stmlib e3bd7c9, eurorack's submodule) vendored in mi/: PlaitsDSP's stmlib has no fft/."
+  }
+}
