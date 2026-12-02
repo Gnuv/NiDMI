@@ -15,12 +15,27 @@ python3 scripts/modules/check-module.py mon-effet
 ```
 
 L'importeur écrit `src/audio/modules/mon-effet/` : le `.dsp`, la classe C++ (`FaustMonEffet.h`, jamais
-éditée à la main) et `module.json`. Les paramètres viennent des curseurs : `hslider("cutoff[unit:Hz][scale:log]",
+éditée à la main) et `module.json`.
+
+**Le geste unique** (dépôt app, MESURES §377) fait tout d'un coup, d'UNE source : le module de la carte, le
+banc, le même module compilé pour le navigateur (`engines/card-modules/`), ce que déclare la maquette — rouge
+au banc, rien d'autre n'est écrit :
+
+```bash
+python3 scripts/modules/faust.py mon-effet.dsp mon-effet --prefix me --label "Mon effet" --family filter …
+python3 scripts/modules/faust.py --again mon-effet      # après avoir modifié le .dsp du module
+```
+
+Le `.dsp` du module EST la source : aucun paquet `engines/core/<id>` à côté (le vérificateur du catalogue le
+refuse). Les paramètres viennent des curseurs : `hslider("cutoff[unit:Hz][scale:log]",
 1200, 20, 20000, 1)`. Rien d'autre à écrire.
 
 Règles pour un `.dsp` qui tient sur la carte :
 
-- **un effet mono se double** : `process = fx, fx;` ;
+- **un effet mono se double** : `process = fx, fx;` (ou `par(i, 2, fx)`) ;
+- **pas de table statique** : `os.osc` lit une table de sinus de 256 Ko, STATIQUE — hors de l'état, dans la
+  RAM interne de la carte, qui n'a que quelques dizaines de Ko libres. `os.oscs` (sans table) pour un LFO ou une
+  sinusoïde ; le banc refuse plus de 1 Ko de tableaux statiques, et tout ce que `create()` prendrait au tas ;
 - **pas de `tan`, `exp`, `pow` par échantillon** quand on peut les calculer une fois par bloc puis lisser
   (`: si.smoo`) — sur la carte, une division coûte un appel de fonction (`__divsf3`) : l'inverse d'un nombre
   passe par `ffunction(float nidmi_inverse(float), "FaustArch.h", "")` (voir `low-pass/lowpass.dsp`) ;
@@ -90,7 +105,7 @@ python3 scripts/modules/check-module.py mon-effet --carte <adresse>  # + le coû
 ```
 
 Il vérifie le `module.json`, compile le module avec son adaptateur sur l'ordinateur, puis l'exécute :
-aucune allocation dans `compute`, chaque paramètre balayé (par octaves s'il en a) et sauté de borne à borne
+aucune allocation dans `compute` ni dans `create`, pas plus de 1 Ko de tableaux statiques, chaque paramètre balayé (par octaves s'il en a) et sauté de borne à borne
 sur du bruit et des impulsions — ni NaN, ni infini, rien au-delà de +36 dB —, le silence qui suit (fini, sans
 dénormaux), `clear()`. **Rouge : corriger et relancer, ne pas livrer.** Les avertissements (`!`) se lisent :
 un état de plus de 32 Ko, des dénormaux.

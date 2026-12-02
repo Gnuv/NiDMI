@@ -1,0 +1,32 @@
+{
+  "id": "vca",
+  "label": "VCA",
+  "role": "fx",
+  "family": "gain-vca",
+  "kind": "faust",
+  "source": "vca.dsp",
+  "class": "FaustVca",
+  "header": "FaustVca.h",
+  "prefix": "vca",
+  "inputs": 2,
+  "outputs": 2,
+  "params": [
+    {
+      "id": "gain",
+      "zone": "gain",
+      "label": "Gain",
+      "min": 0,
+      "max": 1,
+      "def": 0.8,
+      "step": 0.01
+    }
+  ],
+  "provenance": {
+    "tool": "faust",
+    "origin": "own",
+    "license": "mit",
+    "author": "NiDMI",
+    "compiler": "FAUST Version 2.88.0",
+    "notes": "Light series: exercise zero, a multiplication."
+  }
+}
