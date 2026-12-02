@@ -8,6 +8,7 @@
   "header": "ElementsModule.h",
   "sources": ["ElementsSources.cpp"],
   "stmlib": true,
+  "background": true,
   "prefix": "e",
   "inputs": 0,
   "outputs": 2,

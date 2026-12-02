@@ -12,6 +12,7 @@
 #include "ProcessCosts.h"
 #include "BlockLoads.h"
 #include "modules/Module.h"
+#include "Effects.h"
 
 namespace Instruments {
 namespace {
@@ -158,6 +159,7 @@ bool ensure(Unit& u, uint8_t kind, uint8_t voices, String& reason) {
     }
     __sync_synchronize();
     d = h;
+    if (m->idle) Effects::startBackground();
   }
   return true;
 }
@@ -485,6 +487,16 @@ bool shed() {
     Serial.printf("[audio] core 1 over budget: %s (block %lu) silenced until the next cue — one voice is too much\n",
                   moduleOf(bx->kind)->id, (unsigned long)bx->bloc);
   return true;
+}
+
+void background() {
+  for (Slot& s : slots)
+    for (Unit& u : s.unit)
+      for (uint8_t k = 0; k < KINDS; k++) {
+        if (!Modules::INST[k]->idle) continue;
+        for (uint8_t i = 0; i < VOICES_MAX; i++)
+          if (u.dsp[k][i]) Modules::INST[k]->idle(u.dsp[k][i]);
+      }
 }
 
 void clear(uint8_t slot) {

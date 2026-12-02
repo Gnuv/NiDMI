@@ -83,9 +83,12 @@ dimensionne ses tables sur le plus grand (`Modules::PARAMS_MAX`, généré). §3
 **Un travail de fond** (§387, Clouds) : ce qu'un module Eurorack fait dans sa boucle principale pendant que
 l'interruption rend le son (les FFT du Spectral de Clouds, son corrélateur) se met dans
 `static void idle(void* h)`, avec `"background": true`. La carte l'appelle depuis une tâche du cœur 0
-(priorité 1, `Effects.cpp`) après chaque bloc rendu ; le banc, le navigateur et l'ordinateur l'appellent
+(priorité 1, `Effects.cpp`), chaque milliseconde, pour chaque DSP construit du module — effets et instruments ; le banc, le navigateur et l'ordinateur l'appellent
 après `compute()`, à tour de rôle. Sur la carte il tourne EN MÊME TEMPS que `compute()` et `clear()` : le
 module garde lui-même ce qui ne peut pas se chevaucher (atomiques : voir `clouds/CloudsModule.h`).
+Un état de plus de ~100 Ko s'efface là aussi (Elements, Clouds : 180 Ko remis à zéro coûtaient 10 à 25 ms à la
+tâche audio, un bloc en retard à chaque STOP) : `clear()` ne remet que ce que la tâche audio possède et reste
+muet jusqu'à ce que `idle()` ait fait le reste.
 
 ## 3. Le `module.json`
 

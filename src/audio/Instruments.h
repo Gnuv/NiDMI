@@ -65,6 +65,9 @@ uint32_t bloc(uint8_t slot, uint8_t i);
 bool render(uint8_t slot, uint8_t i, float* l, float* r, size_t frames, float e0, float de, float& peak);
 /* The slot is emptied: its voices go silent, the next cue starts from silence. */
 void clear(uint8_t slot);
+/* The background work of its modules (§387): every DSP built of a module with an idle(), run by
+ * Effects' task of core 0 — never the audio task. */
+void background();
 /* THE GUARD (AudioEngine, MESURES §383): core 1 over budget — the instrument whose sounding voices
  * cost the most loses one: faded out over one block, and the block keeps one voice fewer until the
  * next cue (a new note steals rather than takes it back). Its last voice too: an instrument that does

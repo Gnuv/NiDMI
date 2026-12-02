@@ -24,9 +24,11 @@
  *                            loop publishes it as r("<id>.<output>") (Effects::publishBus);
  *   idle(h)                  its BACKGROUND work (§387, module.json "background": true; null if
  *                            none): what a Eurorack module does in its main loop while the
- *                            interrupt renders — Clouds' FFTs. Called by a task of core 0
- *                            (Effects, priority 1) after the audio task rendered it, CONCURRENTLY
- *                            with compute() and clear(): the module guards what may not overlap.
+ *                            interrupt renders — Clouds' FFTs —, or a clear() too heavy for the
+ *                            audio task (Elements' 180 KB). Called by a task of core 0 (Effects,
+ *                            priority 1) every millisecond, for every DSP built of the module,
+ *                            CONCURRENTLY with compute() and clear(): the module guards what may
+ *                            not overlap, and returns at once when it has nothing to do.
  * A Faust class gets all four from FaustModule<T> (FaustModule.h): a Faust module has no C++
  * written by hand. */
 #include <stdint.h>

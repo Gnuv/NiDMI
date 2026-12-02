@@ -12,6 +12,7 @@
 #include "ProcessCosts.h"
 #include "BlockLoads.h"
 #include "modules/Module.h"
+#include "Instruments.h"
 #include "../mapping/MappingEngine.h"   // FluxRegistry: what a module says (§380)
 
 namespace Effects {
@@ -134,28 +135,24 @@ void parse(const String& params, Chain& c) {
 }
 
 /* THE BACKGROUND WORK (§387): the modules with an idle() — their main loop's, as on the hardware
- * (Clouds' FFTs) — get it from this task, core 0, priority 1 (with sd-card: under the streams, the synth
- * voice, the MIDI; it sleeps a tick every round, so IDLE0 always runs). It is started the first time
- * such a module is built, and runs every unit the audio task ran that module in last; the module guards
- * what may not overlap its compute() and clear() (Module.h). Its stack in internal RAM: it reads the
+ * (Clouds' FFTs), and a wipe too heavy for the audio task (Clouds', Elements' 180 KB) — get it from this
+ * task, core 0, priority 1 (with sd-card: under the streams, the synth voice, the MIDI; it sleeps a tick
+ * every round, so IDLE0 always runs). Started the first time such a module is built, it runs EVERY DSP
+ * built of them, the effects' here and the instruments' (Instruments::background) — a wipe asked by a
+ * drained slot waits for no cue; idle() returns at once when it has nothing to do. The module guards what
+ * may not overlap its compute() and clear() (Module.h). Its stack in internal RAM: it reads the
  * modules' tables in flash. */
 TaskHandle_t idleTask = nullptr;
 void idleLoop(void*) {
   for (;;) {
     for (Slot& s : slots)
-      for (Unit& u : s.unit) {
-        const uint8_t kind = u.kind;
-        const Modules::Module* m = moduleOf(kind);
-        if (m && m->idle && u.dsp[kind - 1]) m->idle(u.dsp[kind - 1]);
-      }
+      for (Unit& u : s.unit)
+        for (uint8_t k = 0; k < KINDS; k++) {
+          void* d = u.dsp[k];
+          if (d && Modules::FX[k]->idle) Modules::FX[k]->idle(d);
+        }
+    Instruments::background();
     vTaskDelay(1);
-  }
-}
-void startIdle(const Modules::Module& m) {
-  if (!m.idle || idleTask) return;
-  if (xTaskCreatePinnedToCore(idleLoop, "fx-idle", 4096, nullptr, 1, &idleTask, 0) != pdPASS) {
-    idleTask = nullptr;
-    Serial.println("[fx] la tâche de fond des effets n'a pas démarré");
   }
 }
 
@@ -173,7 +170,7 @@ bool ensure(Unit& u, uint8_t kind, String& reason) {
     return false;
   }
   d = h;
-  startIdle(*m);
+  if (m->idle) startBackground();
   return true;
 }
 
@@ -392,6 +389,21 @@ void clear(uint8_t slot) {
     for (uint8_t k = 0; k < KINDS; k++) if (u.dsp[k]) Modules::FX[k]->clear(u.dsp[k]);
     u.kind = NONE;
     u.bloc = 0;
+  }
+}
+
+void startBackground() {
+  static portMUX_TYPE once = portMUX_INITIALIZER_UNLOCKED;
+  static bool starting = false;
+  portENTER_CRITICAL(&once);
+  const bool mine = !starting;
+  starting = true;
+  portEXIT_CRITICAL(&once);
+  if (!mine) return;
+  if (xTaskCreatePinnedToCore(idleLoop, "fx-idle", 4096, nullptr, 1, &idleTask, 0) != pdPASS) {
+    idleTask = nullptr;
+    starting = false;
+    Serial.println("[fx] la tâche de fond des modules n'a pas démarré");
   }
 }
 

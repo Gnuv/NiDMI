@@ -24,7 +24,13 @@
  * Elements' sources: Part::set_resolution and Voice::set_resolution, to reach the resonator.
  * The hardware seeds its random details (modulation, reverb colour, exciter signature) with its serial
  * number: here a fixed seed, every card sounds alike. The state (~180 KB) lives in the PSRAM create()
- * is given. */
+ * is given.
+ *
+ * Its CLEAR is BACKGROUND work (§387, idle(), core 0): wiping and laying out those 180 KB took 10 to 20 ms
+ * in the audio task — a late block at every STOP (the slot drained). clear() resets only what the audio
+ * task owns (the note, the resampler) and stays silent (`clearPending`) until core 0 has wiped the Part:
+ * while it is set the audio task touches nothing of it, not even a parameter (stored, applied after). */
+#include <atomic>
 #include <math.h>
 #include <new>
 #include <stdint.h>
@@ -47,6 +53,8 @@ struct ElementsModule {
     float hist[2][4];              // the last four Elements samples, per channel
     int   at;                      // the next unread sample of the block
     float silence[BLOCK], out[BLOCK], aux[BLOCK];
+    std::atomic<bool> clearPending{false};   // cleared by the audio task: the background wipes the Part
+    bool  stale;                              // the audio task's: parameters stored while it was set
   };
 
   static constexpr uint32_t bytes() { return sizeof(State); }
@@ -80,17 +88,13 @@ struct ElementsModule {
     State* s = new (mem) State();
     s->step = elements::kSampleRate / (float)(sampleRate > 0 ? sampleRate : 32000);
     for (uint8_t i = 0; i < self.paramCount && i < P_COUNT; i++) s->p[i] = self.params[i].def;
-    clear(s);
+    resetIo(s);
+    resetPart(s);
     return s;
   }
 
-  static void clear(void* h) {
-    State* s = static_cast<State*>(h);
-    memset(s->reverb, 0, sizeof s->reverb);
-    memset(static_cast<void*>(&s->part), 0, sizeof s->part);   // its voice and reverb too: silence
-    s->part.Init(s->reverb);
-    uint32_t seed[3] = { 0x4e69444du, 0x49656c65u, 0x6d656e74u };   // "NiDM", "Iele", "ment"
-    s->part.Seed(seed, 3);
+  // What the audio task owns, from silence: the note, the resampler.
+  static void resetIo(State* s) {
     s->perf.gate = false;
     s->perf.note = 69.0f;
     s->perf.modulation = 0.0f;
@@ -99,14 +103,41 @@ struct ElementsModule {
     memset(s->hist, 0, sizeof s->hist);
     s->frac = 0.0f;
     s->at = BLOCK;                     // empty: the first sample renders a block
+    s->stale = false;
+  }
+
+  // The Part and its reverb, from silence: the background's (or the writer's, at create).
+  static void resetPart(State* s) {
+    memset(s->reverb, 0, sizeof s->reverb);
+    memset(static_cast<void*>(&s->part), 0, sizeof s->part);   // its voice and reverb too: silence
+    s->part.Init(s->reverb);
+    uint32_t seed[3] = { 0x4e69444du, 0x49656c65u, 0x6d656e74u };   // "NiDM", "Iele", "ment"
+    s->part.Seed(seed, 3);
     apply(s);
   }
+
+  // The audio task: its own state now, the Part by the background — silent until it is done.
+  static void clear(void* h) {
+    State* s = static_cast<State*>(h);
+    resetIo(s);
+    s->clearPending.store(true);
+  }
+
+  // THE BACKGROUND WORK (§387): only the wipe a clear() asked for.
+  static void idle(void* h) {
+    State* s = static_cast<State*>(h);
+    if (!s->clearPending.load()) return;
+    resetPart(s);
+    s->clearPending.store(false);
+  }
+
 
   static void set(void* h, uint8_t i, float v) {
     State* s = static_cast<State*>(h);
     if (i >= P_COUNT) return;
     s->p[i] = v;
-    apply(s);
+    if (s->clearPending.load()) s->stale = true;   // the background is in the Part: applied after
+    else apply(s);
   }
 
   static void note(void* h, float freq, float gate, float gain) {
@@ -141,6 +172,11 @@ struct ElementsModule {
 
   static void compute(void* h, int frames, float** /*in*/, float** out) {
     State* s = static_cast<State*>(h);
+    if (s->clearPending.load()) {                  // the background wipes: silence
+      for (int i = 0; i < frames; i++) out[0][i] = out[1][i] = 0.0f;
+      return;
+    }
+    if (s->stale) { s->stale = false; apply(s); }
     for (int i = 0; i < frames; i++) {
       while (s->frac >= 1.0f) { push(s); s->frac -= 1.0f; }
       out[0][i] = hermite(s->hist[0], s->frac);

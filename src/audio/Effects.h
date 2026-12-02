@@ -79,5 +79,8 @@ void clear(uint8_t slot);
 /* The guard (AudioEngine): core 1 is over budget — drop the dearest kind of effect that runs
  * (measured by ProcessCosts; the heaviest in PSRAM when nothing is measured), until the next cue. */
 void shed();
+/* THE BACKGROUND WORK of the modules (§387, Module.h idle()): the task of core 0 that runs it —
+ * effects and instruments — started by the first DSP built of a module that has one (a writer). */
+void startBackground();
 
 }  // namespace Effects
