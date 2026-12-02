@@ -1,0 +1,114 @@
+#pragma once
+/* ELEMENTS (MESURES §386) — the modal voice of Mutable Instruments (Émilie Gillet, 2014, MIT: mi/LICENSE),
+ * as an INSTRUMENT module of the card (Module.h): bow, blow and strike excite a resonator (modal, one
+ * string, or strings), then Elements' own reverb ("space"). Elements is monophonic: ONE voice per block
+ * (voices max 1), a note steals it; the GATE is held until the note-off (bow and blow sustain), the
+ * velocity is Elements' "strength" (its pressure input). Its external inputs (blow, strike) are silent.
+ *
+ * The sources in mi/ are Elements' own (eurorack 08460a6, elements/dsp, dsp/fx and resources), the includes
+ * flattened, the headers prefixed, the .cc named .inc (ElementsSources.cpp, one unit at -O3), the
+ * debug pin's include removed; nothing else changed. stmlib is PlaitsDSP's (-DTEST).
+ *
+ * Elements is written for 32 kHz and blocks of 16 samples. compute() slices any block in 16-sample
+ * pieces (MODULES_PORTAGE §4 quater); at another rate the note is moved by 12·log2(32000/rate) semitones
+ * so that it sounds in tune, and its time constants shorten by the same ratio — said, not corrected.
+ * The hardware seeds its random details (modulation, reverb colour, exciter signature) with its serial
+ * number: here a fixed seed, every card sounds alike. The state (~180 KB) lives in the PSRAM create()
+ * is given. */
+#include <math.h>
+#include <new>
+#include <stdint.h>
+#include <string.h>
+#include "../Module.h"
+#include "mi/elements_part.h"
+
+struct ElementsModule {
+  static constexpr int BLOCK = (int)elements::kMaxBlockSize;
+  enum { P_SHAPE, P_BOW, P_BOW_TIMBRE, P_BLOW, P_BLOW_META, P_BLOW_TIMBRE, P_STRIKE, P_STRIKE_META,
+         P_STRIKE_TIMBRE, P_GEOMETRY, P_BRIGHTNESS, P_DAMPING, P_POSITION, P_SPACE, P_MODEL, P_COUNT };
+
+  struct State {
+    elements::Part part;
+    uint16_t reverb[32768];
+    elements::PerformanceState perf;
+    float p[P_COUNT];
+    float tune;
+    float silence[BLOCK], out[BLOCK], aux[BLOCK];
+  };
+
+  static constexpr uint32_t bytes() { return sizeof(State); }
+
+  static void apply(State* s) {
+    elements::Patch* q = s->part.mutable_patch();
+    q->exciter_envelope_shape = s->p[P_SHAPE];
+    q->exciter_bow_level      = s->p[P_BOW];
+    q->exciter_bow_timbre     = s->p[P_BOW_TIMBRE];
+    q->exciter_blow_level     = s->p[P_BLOW];
+    q->exciter_blow_meta      = s->p[P_BLOW_META];
+    q->exciter_blow_timbre    = s->p[P_BLOW_TIMBRE];
+    q->exciter_strike_level   = s->p[P_STRIKE];
+    q->exciter_strike_meta    = s->p[P_STRIKE_META];
+    q->exciter_strike_timbre  = s->p[P_STRIKE_TIMBRE];
+    q->resonator_geometry     = s->p[P_GEOMETRY];
+    q->resonator_brightness   = s->p[P_BRIGHTNESS];
+    q->resonator_damping      = s->p[P_DAMPING];
+    q->resonator_position     = s->p[P_POSITION];
+    q->space                  = s->p[P_SPACE];
+    int model = (int)lrintf(s->p[P_MODEL]);
+    if (model < 0) model = 0;
+    if (model > 2) model = 2;
+    s->part.set_resonator_model(static_cast<elements::ResonatorModel>(model));
+  }
+
+  static void* create(void* mem, int sampleRate, const Modules::Module& self) {
+    if (!mem) return nullptr;
+    State* s = new (mem) State();
+    s->tune = 12.0f * log2f(32000.0f / (float)(sampleRate > 0 ? sampleRate : 32000));
+    for (uint8_t i = 0; i < self.paramCount && i < P_COUNT; i++) s->p[i] = self.params[i].def;
+    clear(s);
+    return s;
+  }
+
+  static void clear(void* h) {
+    State* s = static_cast<State*>(h);
+    memset(s->reverb, 0, sizeof s->reverb);
+    memset(static_cast<void*>(&s->part), 0, sizeof s->part);   // its voice and reverb too: silence
+    s->part.Init(s->reverb);
+    uint32_t seed[3] = { 0x4e69444du, 0x49656c65u, 0x6d656e74u };   // "NiDM", "Iele", "ment"
+    s->part.Seed(seed, 3);
+    s->perf.gate = false;
+    s->perf.note = 69.0f + s->tune;
+    s->perf.modulation = 0.0f;
+    s->perf.strength = 0.5f;
+    memset(s->silence, 0, sizeof s->silence);
+    apply(s);
+  }
+
+  static void set(void* h, uint8_t i, float v) {
+    State* s = static_cast<State*>(h);
+    if (i >= P_COUNT) return;
+    s->p[i] = v;
+    apply(s);
+  }
+
+  static void note(void* h, float freq, float gate, float gain) {
+    State* s = static_cast<State*>(h);
+    if (gate <= 0.0f) { s->perf.gate = false; return; }
+    if (!(freq > 0.0f)) return;
+    s->perf.note = 69.0f + 12.0f * log2f(freq / 440.0f) + s->tune;
+    s->perf.strength = gain < 0.0f ? 0.0f : (gain > 1.0f ? 1.0f : gain);
+    s->perf.gate = true;
+  }
+
+  static void compute(void* h, int frames, float** /*in*/, float** out) {
+    State* s = static_cast<State*>(h);
+    for (int at = 0; at < frames; at += BLOCK) {
+      const int n = frames - at < BLOCK ? frames - at : BLOCK;
+      s->part.Process(s->perf, s->silence, s->silence, s->out, s->aux, (size_t)n);
+      for (int i = 0; i < n; i++) {
+        out[0][at + i] = s->out[i];
+        out[1][at + i] = s->aux[i];
+      }
+    }
+  }
+};

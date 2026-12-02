@@ -78,6 +78,8 @@ nommées : `"options": ["Modal", …]`, un nom par entier de `min` à `max`, `st
 **Deux modules, les mêmes sources** (§385, `rings-fx/`) : le second dit `"needs": ["rings"]` et
 `"sources": ["../rings/RingsSources.cpp"]`, et inclut `../rings/mi/…` ; `construire.sh` garde alors le
 dossier `rings/` (compilé une fois) même si la recette ne prend pas Rings, sans l'enregistrer.
+Un module C++ a jusqu'à **16 paramètres** (Elements : 15) ; un module Faust reste à 8 (ses zones). La carte
+dimensionne ses tables sur le plus grand (`Modules::PARAMS_MAX`, généré). §386.
 
 ## 3. Le `module.json`
 

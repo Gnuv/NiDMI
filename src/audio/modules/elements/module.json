@@ -1,0 +1,42 @@
+{
+  "id": "elements",
+  "label": "Elements",
+  "role": "inst",
+  "family": "physical-modeling",
+  "kind": "cpp",
+  "class": "ElementsModule",
+  "header": "ElementsModule.h",
+  "sources": ["ElementsSources.cpp"],
+  "stmlib": true,
+  "prefix": "e",
+  "inputs": 0,
+  "outputs": 2,
+  "params": [
+    { "id": "contour", "label": "Contour",        "min": 0, "max": 1, "def": 0.5, "step": 0.01 },
+    { "id": "bow",      "label": "Archet",           "min": 0, "max": 1, "def": 0,   "step": 0.01 },
+    { "id": "bow_timbre",     "label": "Archet, timbre",   "min": 0, "max": 1, "def": 0.5, "step": 0.01 },
+    { "id": "blow",     "label": "Souffle",          "min": 0, "max": 1, "def": 0,   "step": 0.01 },
+    { "id": "flow",      "label": "Flux",    "min": 0, "max": 1, "def": 0.5, "step": 0.01 },
+    { "id": "blow_timbre",    "label": "Souffle, timbre",  "min": 0, "max": 1, "def": 0.5, "step": 0.01 },
+    { "id": "strike",   "label": "Frappe",           "min": 0, "max": 1, "def": 0.8, "step": 0.01 },
+    { "id": "mallet",    "label": "Mailloche",     "min": 0, "max": 1, "def": 0.5, "step": 0.01 },
+    { "id": "strike_timbre",  "label": "Frappe, timbre",   "min": 0, "max": 1, "def": 0.5, "step": 0.01 },
+    { "id": "geometry",     "label": "Géométrie",        "min": 0, "max": 1, "def": 0.2, "step": 0.01 },
+    { "id": "brightness",   "label": "Brillance",        "min": 0, "max": 1, "def": 0.5, "step": 0.01 },
+    { "id": "damping",      "label": "Amortissement",    "min": 0, "max": 1, "def": 0.25, "step": 0.01 },
+    { "id": "position",     "label": "Position",         "min": 0, "max": 1, "def": 0.3, "step": 0.01 },
+    { "id": "space",                  "label": "Espace",           "min": 0, "max": 2, "def": 0.5, "step": 0.01 },
+    { "id": "model",                  "label": "Résonateur",       "min": 0, "max": 2, "def": 0, "step": 1,
+      "options": ["Modal", "Corde", "Cordes"] }
+  ],
+  "voices": { "def": 1, "max": 1 },
+  "provenance": {
+    "tool": "cpp",
+    "origin": "upstream",
+    "upstream": "https://github.com/pichenettes/eurorack",
+    "upstreamModule": "Elements",
+    "commit": "08460a69a7e1f7a81c5a2abcc7189c9a6b7208d4",
+    "license": "mit",
+    "author": "Émilie Gillet"
+  }
+}

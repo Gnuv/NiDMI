@@ -12,7 +12,8 @@ ID_RE = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 PREFIX_RE = re.compile(r"^[a-z][a-z0-9]{0,5}$")
 PARAM_RE = re.compile(r"^[a-z][a-z0-9_]*$")
 CARD_NAME_MAX = 15            # CcMap: char cible[16]
-PARAMS_MAX = 8                # FaustModule ZONES_MAX
+PARAMS_MAX = 8                # FaustModule ZONES_MAX: a Faust module
+PARAMS_MAX_CPP = 16           # a C++ module (Elements: 15) — the card sizes its tables on the largest (§386)
 ROLES = {"fx", "inst"}
 VOICES_MAX = 8                # Instruments::VOICES_MAX
 VOICE_ZONES = ("freq", "gate", "gain")   # an instrument's voice: the Faust convention (§378)
@@ -100,8 +101,9 @@ def check(m, folder=None):
     if not isinstance(params, list) or not params:
         e.append("params : au moins un paramètre")
         params = []
-    if len(params) > PARAMS_MAX:
-        e.append("au plus %d paramètres" % PARAMS_MAX)
+    pmax = PARAMS_MAX_CPP if m.get("kind") == "cpp" else PARAMS_MAX
+    if len(params) > pmax:
+        e.append("au plus %d paramètres" % pmax)
     seen = set()
     for p in params:
         pid = p.get("id", "")
