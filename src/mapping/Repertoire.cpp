@@ -168,7 +168,10 @@ bool effacerDossier(const String& dossier, int profondeur = 0) {
     else if (LittleFS.remove(enfants[i])) StorageIndex::removed(enfants[i].c_str());
     else ok = false;
   }
-  if (reste) ok = effacerDossier(dossier, profondeur) && ok;   // plus de seize : on repasse
+  // More than sixteen: go round again — that pass removes the rest AND the folder, so it says the end.
+  // (Removing it a second time here failed, and a composition of 17 files said "effacement incomplet",
+  // though it was gone: MESURES §389.)
+  if (reste) return effacerDossier(dossier, profondeur) && ok;
   if (!LittleFS.rmdir(dossier)) return false;
   StorageIndex::removed(dossier.c_str());
   return ok;
