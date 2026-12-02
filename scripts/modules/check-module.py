@@ -14,6 +14,9 @@ par une IA ou par quiconque. Vert, il peut entrer dans une recette ; rouge, il d
      - le silence en entrée, après le bruit : la sortie revient finie, sans valeurs
        dénormales (le coût caché d'une queue qui décroît, sur la carte) ;
      - clear() : après lui, du silence donne du silence ;
+  3 bis. ce que le C++ du module garde HORS de son état : un tableau statique (une table de sinus
+     d'os.osc : 256 Ko) va dans la RAM interne de la carte, qui n'en a que quelques dizaines de Ko
+     libres — refusé au-delà de 1 Ko ; et create() ne doit rien prendre au tas (la PSRAM donnée suffit) ;
   4. avec --carte : ce que la CARTE a mesuré de ce module (GET /api/audio/costs), s'il a déjà
      joué — le coût réel, cycles par échantillon, et la part du cœur 1.
 
@@ -22,6 +25,7 @@ serveur de construction. Le compilateur : c++ de l'ordinateur (clang sur un Mac)
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -127,6 +131,28 @@ int main() {
 '''
 
 
+STATIC_MAX = 1024
+SIZES = {"float": 4, "int": 4, "double": 8, "char": 1, "short": 2, "int32_t": 4, "uint32_t": 4,
+         "int16_t": 2, "uint16_t": 2, "int8_t": 1, "uint8_t": 1, "long": 8}
+STATIC_RE = re.compile(r"^\s*static\s+(?:const\s+)?(\w+)\s+(\w+)((?:\[\d+\])+)\s*(?:=|;)", re.M)
+
+
+def static_tables(header):
+    """The static arrays of a module's C++ — (name, bytes), largest first."""
+    try:
+        with open(header, encoding="utf-8") as f:
+            text = f.read()
+    except OSError:
+        return []
+    out = []
+    for t, name, dims in STATIC_RE.findall(text):
+        n = 1
+        for d in re.findall(r"\d+", dims):
+            n *= int(d)
+        out.append((name, n * SIZES.get(t, 4)))
+    return sorted(out, key=lambda x: -x[1])
+
+
 def cfloat(v):
     return repr(float(v)) + "f"
 
@@ -152,6 +178,12 @@ def main():
         return 1
     print("  ✓ module.json")
 
+    statics = static_tables(os.path.join(folder, m["header"]))
+    res["static_bytes"] = sum(b for _, b in statics)
+    if res["static_bytes"] > STATIC_MAX:
+        res["errors"].append("%d octets de tableaux statiques (%s) : hors de l'état, dans la RAM interne de la carte — "
+                             "en Faust, os.oscs ou os.osci au lieu d'os.osc (sa table de sinus fait 256 Ko)" % (
+                                 res["static_bytes"], ", ".join("%s %d o" % x for x in statics[:4])))
     params = ", ".join("{%s, %s, %s, %s, %s, %s, %s}" % (
         json.dumps(p["id"]), json.dumps(ml.card_name(m, p)), json.dumps(p["zone"]) if p.get("zone") else "nullptr",
         cfloat(p["def"]), cfloat(p["min"]), cfloat(p["max"]), "true" if p.get("scale") == "log" else "false")
@@ -185,6 +217,8 @@ def main():
     E, W = res["errors"], res["warnings"]
     if not r.get("create"):
         E.append("create() rend null")
+    elif r.get("create_news"):
+        E.append("create() prend %d fois au tas : sur la carte, la RAM interne — tout l'état dans la mémoire qu'il reçoit" % r["create_news"])
     else:
         res["bytes"] = r["bytes"]
         if r["bytes"] > 512 * 1024:
