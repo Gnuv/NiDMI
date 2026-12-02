@@ -25,7 +25,23 @@ LICENSES = {"proprietary", "mit", "bsd-2-clause", "bsd-3-clause", "isc", "zlib",
 # The pictures the app's grid knows how to draw (js/ui/block-view.js), and the parameters each reads.
 PICTURES = {"lowpass": ("f", "q"), "decay": ("decay", "damp", "wet")}
 # What the card declares of a module (GET /api/audio/modules): module.json without the build's fields.
-BUILD_ONLY = {"kind", "source", "class", "header"}
+BUILD_ONLY = {"kind", "source", "class", "header", "sources", "stmlib"}
+# A C++ module may carry sources of its own ("sources": globs in its folder, compiled with it) and use
+# the stmlib of Mutable Instruments ("stmlib": true) — PlaitsDSP's, the one the firmware already
+# carries, built with -DTEST (its portable C: construire.sh). MESURES §384.
+PLAITSDSP_SRC = os.path.expanduser("~/Documents/Arduino/libraries/PlaitsDSP/src")
+STMLIB_SOURCES = ("stmlib/dsp/units.cpp", "stmlib/dsp/atan.cpp", "stmlib/utils/random.cpp")
+
+
+def sources(m, folder):
+    """A C++ module's own sources and, with "stmlib", stmlib's: the files the bench links."""
+    import glob
+    out = []
+    for g in m.get("sources") or []:
+        out += sorted(glob.glob(os.path.join(folder, g)))
+    if m.get("stmlib"):
+        out += [os.path.join(PLAITSDSP_SRC, f) for f in STMLIB_SOURCES]
+    return out
 
 
 def module_ids():
@@ -106,6 +122,10 @@ def check(m, folder=None):
                 e.append("« %s » : le défaut hors des bornes" % pid)
             if p.get("scale") == "log" and lo <= 0:
                 e.append("« %s » : une échelle log exige min > 0" % pid)
+            if "options" in p:      # named values (§384): one name per integer from min to max
+                o = p["options"]
+                if not isinstance(o, list) or len(o) != int(hi - lo) + 1 or lo != int(lo) or p.get("step") != 1:
+                    e.append("« %s » : options = un nom par entier de min à max, step 1" % pid)
         except (KeyError, TypeError, ValueError):
             e.append("« %s » : min, max et def numériques" % pid)
         if m.get("kind") == "faust" and not p.get("zone"):

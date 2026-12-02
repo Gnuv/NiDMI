@@ -1550,7 +1550,7 @@ void boucleAudio(void*) {
     cyclesEch = renderCycles / FRAMES;
     /* THE GUARD OF CORE 1 (§209-210, §383): a render over 95 % of its block — the audio task
      * yields to nothing below it, the web server and the loop starve: eight fm-2op voices made the
-     * card deaf (§382). An instrument module's voice goes first, after 4 blocks in a row (10 ms):
+     * card deaf (§382). An instrument module's voice goes first — its last one too (§384) —, after 4 blocks in a row (10 ms):
      * the notes are what moves a cue over its budget. Then, 20 blocks in a row, the dearest effect,
      * until the next cue. Samples and kits never. */
     {

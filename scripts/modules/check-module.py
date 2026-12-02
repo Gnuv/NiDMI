@@ -263,8 +263,10 @@ def main():
         cpp, exe = os.path.join(tmp, "check.cpp"), os.path.join(tmp, "check")
         with open(cpp, "w") as f:
             f.write(src)
-        cc = subprocess.run(["c++", "-std=c++17", "-O2", "-Wall", "-Wno-unused-function", "-I", ml.MODULES_DIR,
-                             "-o", exe, cpp], capture_output=True, text=True)
+        extra = ml.sources(m, folder)
+        inc = ["-I", ml.PLAITSDSP_SRC, "-DTEST"] if m.get("stmlib") else []
+        cc = subprocess.run(["c++", "-std=c++17", "-O2", "-Wall", "-Wno-unused-function", "-I", ml.MODULES_DIR]
+                            + inc + ["-o", exe, cpp] + extra, capture_output=True, text=True)
         if cc.returncode:
             res["errors"].append("ne compile pas sur l'ordinateur : " + (cc.stderr.strip().splitlines() or ["?"])[0])
             res["compiler"] = cc.stderr[-3000:]

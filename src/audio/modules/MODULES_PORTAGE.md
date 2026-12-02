@@ -66,6 +66,16 @@ et dans `module.json` : `"kind": "cpp"`, `"class": "MonEffet"`, `"header": "MonE
 `double`** (le S3 n'a d'unité flottante que simple précision), `sinf`/`expf` plutôt que leurs versions
 `double`. Tout l'état dans la mémoire que `create` reçoit (la carte la prend en PSRAM).
 
+**Un moteur existant, avec ses sources** (MESURES §384, exemple : `rings/`) : ses fichiers copiés dans un
+sous-dossier sans rien changer que les includes (aplatis, en-têtes préfixés — un `string.h` local masquerait
+celui du système), ses `.cc` renommés `.inc` et inclus par UN `.cpp` qui commence par
+`#pragma GCC optimize ("O3")` (Arduino compile en -Os : Rings y prenait 107 % du cœur, 47 % en -O3). Dans
+`module.json` : `"sources": ["RingsSources.cpp"]` (ce que le banc et le navigateur compilent avec lui) et
+`"stmlib": true` pour la stmlib de Mutable Instruments (celle de PlaitsDSP, `-DTEST`). Un instrument ajoute
+`static void note(void* h, float freq, float gate, float gain)`. Le navigateur le compile avec emscripten
+(`build-web.py`, derrière un shim qui lui donne l'interface d'un module Faust). Un paramètre à valeurs
+nommées : `"options": ["Modal", …]`, un nom par entier de `min` à `max`, `step` 1 — l'app en fait un menu.
+
 ## 3. Le `module.json`
 
 ```json

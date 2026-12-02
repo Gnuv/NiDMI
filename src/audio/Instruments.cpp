@@ -467,7 +467,7 @@ bool shed() {
       if (x.kind == NONE || un.kind != x.kind) continue;
       uint8_t n = 0;
       for (uint8_t i = 0; i < usable(un, x); i++) if (un.v[i].sounding && !un.v[i].fading) n++;
-      if (n < 2) continue;                           // one voice left: the guard leaves it (§383)
+      if (n < 1) continue;   // its last voice goes too: one Rings alone took 107 % of the core (§384)
       const float mean = ProcessCosts::mean(ProcessCosts::INST + (x.kind - 1));
       const float cost = n * (mean > 0.0f ? mean : 1.0f);
       if (cost > worst) { worst = cost; best = &un; bx = &x; }
@@ -478,8 +478,12 @@ bool shed() {
   for (int8_t i = (int8_t)top - 1; i >= 0 && cut < 0; i--) if (best->v[i].sounding && !best->v[i].fading) cut = i;
   best->limit = (uint8_t)cut;                        // the voices under `cut` stay; it, and above, go
   for (uint8_t i = (uint8_t)cut; i < top; i++) if (best->v[i].sounding) { best->v[i].fading = true; best->v[i].open = false; }
-  Serial.printf("[audio] core 1 over budget: a %s voice cut, %u left to block %lu until the next cue\n",
-                moduleOf(bx->kind)->id, (unsigned)best->limit, (unsigned long)bx->bloc);
+  if (best->limit)
+    Serial.printf("[audio] core 1 over budget: a %s voice cut, %u left to block %lu until the next cue\n",
+                  moduleOf(bx->kind)->id, (unsigned)best->limit, (unsigned long)bx->bloc);
+  else
+    Serial.printf("[audio] core 1 over budget: %s (block %lu) silenced until the next cue — one voice is too much\n",
+                  moduleOf(bx->kind)->id, (unsigned long)bx->bloc);
   return true;
 }
 

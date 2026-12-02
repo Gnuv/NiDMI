@@ -67,7 +67,8 @@ bool render(uint8_t slot, uint8_t i, float* l, float* r, size_t frames, float e0
 void clear(uint8_t slot);
 /* THE GUARD (AudioEngine, MESURES §383): core 1 over budget — the instrument whose sounding voices
  * cost the most loses one: faded out over one block, and the block keeps one voice fewer until the
- * next cue (a new note steals rather than takes it back). A block with one voice left keeps it.
+ * next cue (a new note steals rather than takes it back). Its last voice too: an instrument that does
+ * not fit alone is silenced until the next cue (§384) — never the card deaf.
  * False: nothing to cut (the effects are next). */
 bool shed();
 
