@@ -17,6 +17,12 @@ par une IA ou par quiconque. Vert, il peut entrer dans une recette ; rouge, il d
   3 bis. ce que le C++ du module garde HORS de son état : un tableau statique (une table de sinus
      d'os.osc : 256 Ko) va dans la RAM interne de la carte, qui n'en a que quelques dizaines de Ko
      libres — refusé au-delà de 1 Ko ; et create() ne doit rien prendre au tas (la PSRAM donnée suffit) ;
+  3 ter. sa version pour le NAVIGATEUR (MESURES §388) : engines/card-modules/<id>.wasm du dépôt de
+     l'app (NIDMI_APP, sinon ~/Documents/OSC CRReaM/nidmi), construite par scripts/modules/build-web.py
+     depuis CETTE source — l'empreinte gravée dans <id>.json doit être celle du module tel qu'il est.
+     Sans elle, une carte simulée et le relais sans carte se taisent sur ce module, sans le dire.
+     --skip-web l'écarte (le geste unique, faust.py, avant de construire le wasm ; dit en avertissement),
+     --web-only ne fait qu'elle (faust.py, après) ;
   4. avec --carte : ce que la CARTE a mesuré de ce module (GET /api/audio/costs), s'il a déjà
      joué — le coût réel, cycles par échantillon, et la part du cœur 1.
 
@@ -213,6 +219,36 @@ def static_tables(header):
     return sorted(out, key=lambda x: -x[1])
 
 
+APP = os.environ.get("NIDMI_APP", os.path.expanduser("~/Documents/OSC CRReaM/nidmi"))
+
+
+def web_build(mid):
+    """Its build for the browser (MESURES 388): the errors, empty when it is there and up to date."""
+    out = os.path.join(APP, "engines", "card-modules")
+    rebuild = "relancer : python3 scripts/modules/build-web.py %s (dépôt de l'app), puis commiter engines/card-modules/" % mid
+    if not os.path.isdir(out):
+        return ["le dépôt de l'app est introuvable (%s) : NIDMI_APP=<dépôt de l'app>" % APP]
+    if not os.path.isfile(os.path.join(out, mid + ".wasm")):
+        return ["pas de version pour le navigateur (engines/card-modules/%s.wasm) : une carte simulée ne le jouerait pas — %s" % (mid, rebuild)]
+    try:
+        with open(os.path.join(out, mid + ".json"), encoding="utf-8") as f:
+            built = json.load(f).get("source")
+    except (OSError, ValueError) as e:
+        return ["engines/card-modules/%s.json illisible (%s) — %s" % (mid, e, rebuild)]
+    if not built:
+        return ["la version pour le navigateur ne dit pas de quelle source elle vient — %s" % rebuild]
+    if built != ml.source_fingerprint(mid):
+        return ["la version pour le navigateur a été construite depuis une autre source que celle du module — %s" % rebuild]
+    try:
+        with open(os.path.join(out, "modules.json"), encoding="utf-8") as f:
+            decl = json.load(f)
+        if mid not in [x.get("id") for x in (decl.get("fx") or []) + (decl.get("inst") or [])]:
+            return ["engines/card-modules/modules.json ne le déclare pas (le relais sans carte ne l'offrirait pas) — %s" % rebuild]
+    except (OSError, ValueError) as e:
+        return ["engines/card-modules/modules.json illisible (%s) — %s" % (e, rebuild)]
+    return []
+
+
 def cfloat(v):
     return repr(float(v)) + "f"
 
@@ -221,6 +257,8 @@ def main():
     a = argparse.ArgumentParser()
     a.add_argument("id")
     a.add_argument("--carte")
+    a.add_argument("--skip-web", action="store_true")
+    a.add_argument("--web-only", action="store_true")
     o = a.parse_args()
     mid = o.id
     res = {"ok": False, "id": mid, "errors": [], "warnings": []}
@@ -237,6 +275,20 @@ def main():
         print(json.dumps(res, ensure_ascii=False))
         return 1
     print("  ✓ module.json")
+    if o.skip_web:
+        res["warnings"].append("version pour le navigateur non vérifiée (--skip-web)")
+    else:
+        web = web_build(mid)
+        res["errors"] += web
+        if not web:
+            print("  ✓ version pour le navigateur à jour (engines/card-modules/%s.wasm)" % mid)
+    if o.web_only:
+        for e in res["errors"]:
+            print("  ✗ " + e)
+        res["ok"] = not res["errors"]
+        print(("  VERT : " if res["ok"] else "  ROUGE : ") + mid + " (version pour le navigateur)")
+        print(json.dumps(res, ensure_ascii=False))
+        return 0 if res["ok"] else 1
 
     statics = static_tables(os.path.join(folder, m["header"]))
     res["static_bytes"] = sum(b for _, b in statics)

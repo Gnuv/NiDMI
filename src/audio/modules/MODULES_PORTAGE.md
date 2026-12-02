@@ -128,11 +128,22 @@ python3 scripts/modules/check-module.py mon-effet                    # sur l'ord
 python3 scripts/modules/check-module.py mon-effet --carte <adresse>  # + le coût mesuré par la carte
 ```
 
-Il vérifie le `module.json`, compile le module avec son adaptateur sur l'ordinateur, puis l'exécute :
+Il vérifie le `module.json`, **sa version pour le navigateur** (ci-dessous), compile le module avec son adaptateur sur l'ordinateur, puis l'exécute :
 aucune allocation dans `compute` ni dans `create`, pas plus de 1 Ko de tableaux statiques, chaque paramètre balayé (par octaves s'il en a) et sauté de borne à borne
 sur du bruit et des impulsions — ni NaN, ni infini, rien au-delà de +36 dB —, le silence qui suit (fini, sans
 dénormaux), `clear()`. **Rouge : corriger et relancer, ne pas livrer.** Les avertissements (`!`) se lisent :
 un état de plus de 32 Ko, des dénormaux.
+
+**Sa version pour le navigateur** (MESURES §388) : le navigateur est le son d'une carte simulée et du relais
+sans carte ; il joue le module par `engines/card-modules/<id>.wasm` du dépôt de l'app, construit depuis LA
+MÊME source par `scripts/modules/build-web.py <id>` (dépôt app ; Faust, ou emscripten pour un C++). Ce
+script grave dans `<id>.json` l'empreinte de la source — tous les fichiers du dossier du module et de ceux
+qu'il `needs`, plus `Module.h` pour un C++ (stmlib, hors du firmware, n'y est pas). Le banc est ROUGE si le
+wasm manque, si l'empreinte ne correspond plus au module tel qu'il est, ou si `modules.json` ne le déclare
+pas : relancer `build-web.py <id>`, puis commiter `engines/card-modules/` dans le dépôt de l'app. Le dépôt
+app : `NIDMI_APP`, sinon `~/Documents/OSC CRReaM/nidmi`. Le geste unique (`faust.py`) le fait de lui-même
+(le banc en `--skip-web`, la construction, puis `--web-only`). Un module qu'aucun outil ne sait encore
+construire pour le navigateur (Heavy, RNBO) reste donc rouge : c'est voulu, il ne serait pas simulé.
 
 Vert, le module entre dans une recette (`recettes/*.json` du dépôt app, ou le panneau FIRMWARE) ; la carte le
 mesure en le jouant, et le banc avec `--carte` dit ce qu'il coûte réellement (part du cœur 1 : au-delà de

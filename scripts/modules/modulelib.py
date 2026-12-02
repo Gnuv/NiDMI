@@ -1,6 +1,7 @@
 """What a module is, read and checked (MESURES §284): shared by generate-registry.py,
 import-faust.py and check-module.py. A module is a folder src/audio/modules/<id>/ holding its
 module.json; see src/audio/modules/Module.h and MODULES_PORTAGE.md."""
+import hashlib
 import json
 import os
 import re
@@ -165,3 +166,30 @@ def check(m, folder=None):
 def declared(m):
     """What the card declares of it."""
     return {k: v for k, v in m.items() if k not in BUILD_ONLY}
+
+
+def source_fingerprint(mid):
+    """What the browser's build of a module is made from (MESURES 388): every file of its folder
+    (module.json, its Faust or C++ and what it imports there) and of the modules it `needs`,
+    hashed with their paths, and for a C++ module the Module.h its browser shim compiles —
+    build-web.py writes it into engines/card-modules/<id>.json, and check-module.py refuses a
+    module whose wasm was built from another source. stmlib (outside the firmware) is not in it."""
+    m = load(mid)
+    h = hashlib.sha256()
+    if m.get("kind") == "cpp":
+        with open(os.path.join(MODULES_DIR, "Module.h"), "rb") as f:
+            data = f.read()
+        h.update(b"Module.h\0" + str(len(data)).encode() + b"\0" + data)
+    for name in [mid] + sorted(set(m.get("needs") or []) - {mid}):
+        folder = os.path.join(MODULES_DIR, name)
+        for base, dirs, files in os.walk(folder):
+            dirs[:] = sorted(d for d in dirs if not d.startswith(".") and d != "__pycache__")
+            for fn in sorted(files):
+                if fn.startswith(".") or fn.endswith(".pyc"):
+                    continue
+                path = os.path.join(base, fn)
+                rel = os.path.relpath(path, MODULES_DIR).replace(os.sep, "/")
+                with open(path, "rb") as f:
+                    data = f.read()
+                h.update(rel.encode() + b"\0" + str(len(data)).encode() + b"\0" + data)
+    return "sha256:" + h.hexdigest()
