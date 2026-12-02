@@ -1552,14 +1552,26 @@ void boucleAudio(void*) {
      * yields to nothing below it, the web server and the loop starve: eight fm-2op voices made the
      * card deaf (§382). An instrument module's voice goes first — its last one too (§384) —, after 4 blocks in a row (10 ms):
      * the notes are what moves a cue over its budget. Then, 20 blocks in a row, the dearest effect,
-     * until the next cue. Samples and kits never. */
+     * until the next cue. Samples and kits never.
+     * And a DEBT (§387): the cycles over budget, summed, paid back by the blocks under it. Blocks in a
+     * row missed a load whose AVERAGE is over the core but whose blocks are not all heavy — Clouds'
+     * spectral mode, an FFT of 20-40 ms between light blocks: one light block set the count back to
+     * 0, the guard never cut, the card went deaf. Twenty blocks of debt: an instrument's voice, else
+     * the dearest effect. */
     {
       static uint32_t surCharge = 0;
+      static uint64_t debt = 0;
+      if (renderCycles > budgetBloc) debt += renderCycles - budgetBloc;
+      else debt = debt > budgetBloc - renderCycles ? debt - (budgetBloc - renderCycles) : 0;
       if (renderCycles > budgetBloc) {
         ++surCharge;
         if (surCharge >= 4 && Instruments::shed()) surCharge = 0;
         else if (surCharge >= 20) { Effects::shed(); surCharge = 0; }
       } else surCharge = 0;
+      if (debt > 20ull * budgetBloc) {
+        if (!Instruments::shed()) Effects::shed();
+        debt = 0;
+      }
     }
     SfzStore::costBlock(cyclesEch * FRAMES);          // what the SFZ blocks cost, kernel and whole (§208)
 #if NIDMI_DSP_BENCH
