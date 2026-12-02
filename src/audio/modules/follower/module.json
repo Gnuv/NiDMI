@@ -1,0 +1,60 @@
+{
+  "id": "follower",
+  "label": "Suiveur",
+  "role": "fx",
+  "family": "utility",
+  "kind": "faust",
+  "source": "follower.dsp",
+  "class": "FaustFollower",
+  "header": "FaustFollower.h",
+  "prefix": "fol",
+  "inputs": 2,
+  "outputs": 2,
+  "params": [
+    {
+      "id": "attack",
+      "zone": "attack",
+      "label": "Attaque",
+      "min": 0.001,
+      "max": 1,
+      "def": 0.01,
+      "step": 0.001,
+      "unit": "s",
+      "scale": "log"
+    },
+    {
+      "id": "release",
+      "zone": "release",
+      "label": "Relâchement",
+      "min": 0.005,
+      "max": 5,
+      "def": 0.2,
+      "step": 0.001,
+      "unit": "s",
+      "scale": "log"
+    }
+  ],
+  "bus": [
+    {
+      "id": "env",
+      "zone": "env",
+      "min": 0,
+      "max": 1,
+      "label": "Enveloppe"
+    },
+    {
+      "id": "peak",
+      "zone": "peak",
+      "min": 0,
+      "max": 1,
+      "label": "Crête"
+    }
+  ],
+  "provenance": {
+    "tool": "faust",
+    "origin": "own",
+    "license": "mit",
+    "author": "NiDMI",
+    "compiler": "FAUST Version 2.88.0"
+  }
+}

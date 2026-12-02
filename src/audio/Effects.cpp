@@ -12,6 +12,7 @@
 #include "ProcessCosts.h"
 #include "BlockLoads.h"
 #include "modules/Module.h"
+#include "../mapping/MappingEngine.h"   // FluxRegistry: what a module says (§380)
 
 namespace Effects {
 namespace {
@@ -64,6 +65,12 @@ SemaphoreHandle_t writers = nullptr;                    // the writers that allo
 volatile uint32_t dropped = 0;
 
 float tmpL[MAX_FRAMES], tmpR[MAX_FRAMES];   // audio-path scratch, internal RAM (the slots in turn)
+
+/* WHAT THE MODULES SAY (§380): each kind's outputs to the scripts' bus, left by the audio task
+ * after compute (a float write, no lock), published by the loop (publishBus). Two blocks of the
+ * same kind share the names: the last one rendered wins, as two blocks running the same script. */
+float             busVal[KINDS > 0 ? KINDS : 1][Modules::BUS_MAX];
+volatile uint32_t busTick[KINDS > 0 ? KINDS : 1];
 
 inline Slot* slotOf(uint8_t s) { return s < SLOTS ? &slots[s] : nullptr; }
 
@@ -224,6 +231,10 @@ void run(uint8_t slot, Unit& u, uint8_t kind, float* l, float* r, size_t frames)
   if (!m || !d) return;
   const uint32_t t = ESP.getCycleCount();
   m->compute(d, (int)frames, in, out);
+  if (m->busCount && m->read) {
+    for (uint8_t i = 0; i < m->busCount && i < Modules::BUS_MAX; i++) busVal[kind - 1][i] = m->read(d, i);
+    busTick[kind - 1] = busTick[kind - 1] + 1;
+  }
   float e0, de;
   AudioEngine::blockRamp(slot, u.bloc, e0, de);
   if (e0 >= 1.0f && de == 0.0f) {
@@ -372,6 +383,28 @@ void shed() {
   if (pick < 0) return;                       // nothing of ours to drop: the overload is elsewhere
   dropped = dropped | (1u << pick);
   Serial.printf("[audio] core 1 over budget: the %s effects dropped until the next cue\n", Modules::FX[pick]->id);
+}
+
+void publishBus() {
+  static uint32_t last = 0, seen[KINDS > 0 ? KINDS : 1] = {};
+  static float said[KINDS > 0 ? KINDS : 1][Modules::BUS_MAX];
+  static bool once[KINDS > 0 ? KINDS : 1] = {};
+  const uint32_t now = millis();
+  if (now - last < BUS_PERIOD_MS) return;
+  last = now;
+  for (uint8_t k = 0; k < KINDS; k++) {
+    const Modules::Module* m = Modules::FX[k];
+    if (!m->busCount || busTick[k] == seen[k]) continue;        // not rendered since: nothing new
+    seen[k] = busTick[k];
+    for (uint8_t i = 0; i < m->busCount && i < Modules::BUS_MAX; i++) {
+      const float v = busVal[k][i];
+      if (v != v) continue;                                     // a NaN never reaches a script
+      if (once[k] && fabsf(v - said[k][i]) < 1e-4f) continue;   // only what moved
+      said[k][i] = v;
+      FluxRegistry::update(m->bus[i].name, v);
+    }
+    once[k] = true;
+  }
 }
 
 uint32_t bytesOf(const char* kind) {

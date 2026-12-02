@@ -44,6 +44,15 @@ def sliders(ui):
             yield it
 
 
+def bargraphs(ui):
+    """Every OUTPUT widget (a bargraph): what the module says to the scripts' bus (§380)."""
+    for it in ui:
+        if it.get("type") in ("vgroup", "hgroup", "tgroup"):
+            yield from bargraphs(it.get("items", []))
+        elif it.get("type") in ("hbargraph", "vbargraph"):
+            yield it
+
+
 def meta_of(it):
     out = {}
     for m in it.get("meta", []) or []:
@@ -171,6 +180,17 @@ def main():
         if o.voices:
             v = {"def": max(1, min(o.voices, ml.VOICES_MAX)), "max": max(v.get("max", ml.VOICES_MAX), min(o.voices, ml.VOICES_MAX))}
         m["voices"] = v
+    # ITS OUTPUTS TO THE SCRIPTS' BUS (§380): its bargraphs, read by r("<id>.<output>").
+    kept_bus = {b.get("zone") or b["id"]: b for b in old.get("bus", [])}
+    bus = []
+    for it in bargraphs(fj.get("ui", [])):
+        was = kept_bus.get(it["label"], {})
+        b = {"id": was.get("id") or param_id(it["label"]), "zone": it["label"], "min": it.get("min", 0), "max": it.get("max", 1)}
+        if was.get("label"):
+            b["label"] = was["label"]
+        bus.append(b)
+    if bus:
+        m["bus"] = bus
     if old.get("ui"):
         m["ui"] = old["ui"]
     m["provenance"] = old.get("provenance") or {

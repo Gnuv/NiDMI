@@ -2089,6 +2089,7 @@ void nidmi_loop() {
     }
     tc = nidmi_section("wifiBoucle");
     publierEtatsCv();
+    Effects::publishBus();      // what the modules say: a follower's envelope (§380)
     direRefusRegistre();
     wifiBoucle();
     nidmi_chrono("wifiBoucle", tc);

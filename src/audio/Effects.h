@@ -58,6 +58,10 @@ bool applyKeys(uint8_t slot, const String& params, String& reason);
 String status(uint8_t slot);                 // JSON for /api/audio/status and the route
 uint32_t psramBytes();                       // the effects allocated, kept once allocated (§217)
 uint32_t bytesOf(const char* kind);          // what one effect of `kind` holds in PSRAM, 0 unknown (§235)
+/* The loop, every turn: what the modules SAY (§380 — module.json "bus", a follower's envelope),
+ * into the scripts' registry as r("<id>.<output>"), at most every BUS_PERIOD_MS, only what moved. */
+constexpr uint32_t BUS_PERIOD_MS = 10;
+void publishBus();
 
 // ── Audio task ───────────────────────────────────────────────────────────────
 /* At the start of the slot's block: the chain a writer posted is adopted, whole. */

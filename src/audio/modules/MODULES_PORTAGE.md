@@ -131,6 +131,13 @@ La voix doit **retomber au silence** après `gate` 0 : une voix fermée sous −
 bloc puis la rouvre : l'enveloppe doit repartir sur un front de `gate`. Ligne de cue :
 `inst=<id>:<bloc>:<groupe>:<canal>:<voix>:<gain>:<réglages…>` (`Instruments.h`).
 
+## 4 ter. Ce qu'un module dit aux scripts (MESURES §380)
+
+Un **bargraph** Faust est une sortie vers le bus des scripts : `x : hbargraph("env", 0, 1)` (attaché au signal
+par `attach`) devient `r("<id>.env")` dans un `.nms`, sur la carte comme dans le navigateur. L'importeur les
+déclare (`"bus"`, quatre au plus) ; la tâche audio dépose leurs valeurs après chaque bloc, la boucle les publie
+toutes les 10 ms, seulement ce qui a bougé. Jamais un NaN (le banc le compte). Exemple : `follower`.
+
 ## 5. Ce qui n'est pas encore un module
 
 Les instruments d'avant (play-sf, play-list, play-sfz, Plaits), les effets à entrée latérale, les modules mono, les

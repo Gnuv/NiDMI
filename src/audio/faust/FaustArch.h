@@ -27,11 +27,12 @@ struct UI {
   virtual void addVerticalSlider(const char* label, FAUSTFLOAT* zone, FAUSTFLOAT, FAUSTFLOAT, FAUSTFLOAT, FAUSTFLOAT) { addParam(label, zone); }
   virtual void addHorizontalSlider(const char* label, FAUSTFLOAT* zone, FAUSTFLOAT, FAUSTFLOAT, FAUSTFLOAT, FAUSTFLOAT) { addParam(label, zone); }
   virtual void addNumEntry(const char* label, FAUSTFLOAT* zone, FAUSTFLOAT, FAUSTFLOAT, FAUSTFLOAT, FAUSTFLOAT) { addParam(label, zone); }
-  virtual void addHorizontalBargraph(const char*, FAUSTFLOAT*, FAUSTFLOAT, FAUSTFLOAT) {}
-  virtual void addVerticalBargraph(const char*, FAUSTFLOAT*, FAUSTFLOAT, FAUSTFLOAT) {}
+  virtual void addHorizontalBargraph(const char* label, FAUSTFLOAT* zone, FAUSTFLOAT, FAUSTFLOAT) { addOutput(label, zone); }
+  virtual void addVerticalBargraph(const char* label, FAUSTFLOAT* zone, FAUSTFLOAT, FAUSTFLOAT) { addOutput(label, zone); }
   virtual void addSoundfile(const char*, const char*, Soundfile**) {}
   virtual void declare(FAUSTFLOAT*, const char*, const char*) {}
   virtual void addParam(const char*, FAUSTFLOAT*) {}
+  virtual void addOutput(const char*, FAUSTFLOAT*) {}
 };
 
 class FaustDsp {
@@ -63,6 +64,18 @@ struct FaustParams : UI {
   }
   FAUSTFLOAT* find(const char* label) const {
     for (int i = 0; i < n; i++) if (strcmp(labels[i], label) == 0) return zones[i];
+    return nullptr;
+  }
+  /* Its bargraphs: what the class SAYS (MESURES §380 — a follower's envelope), read after compute. */
+  static constexpr int OUT_MAX = 4;
+  const char* outLabels[OUT_MAX];
+  FAUSTFLOAT* outZones[OUT_MAX];
+  int nOut = 0;
+  void addOutput(const char* label, FAUSTFLOAT* zone) override {
+    if (nOut < OUT_MAX) { outLabels[nOut] = label; outZones[nOut] = zone; nOut++; }
+  }
+  FAUSTFLOAT* findOutput(const char* label) const {
+    for (int i = 0; i < nOut; i++) if (strcmp(outLabels[i], label) == 0) return outZones[i];
     return nullptr;
   }
 };

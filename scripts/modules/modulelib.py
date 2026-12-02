@@ -16,6 +16,8 @@ PARAMS_MAX = 8                # FaustModule ZONES_MAX
 ROLES = {"fx", "inst"}
 VOICES_MAX = 8                # Instruments::VOICES_MAX
 VOICE_ZONES = ("freq", "gate", "gain")   # an instrument's voice: the Faust convention (§378)
+BUS_MAX = 4                   # Module.h BUS_MAX: its outputs to the scripts' bus (§380)
+REG_NAME_MAX = 31             # FluxRegistry::NAME_LENGTH
 KINDS = {"faust", "cpp"}
 # The project's rule (25/10): permissive licences only — or our own.
 LICENSES = {"proprietary", "mit", "bsd-2-clause", "bsd-3-clause", "isc", "zlib", "apache-2.0",
@@ -108,6 +110,16 @@ def check(m, folder=None):
             e.append("« %s » : min, max et def numériques" % pid)
         if m.get("kind") == "faust" and not p.get("zone"):
             e.append("« %s » : zone (le libellé du curseur Faust) manquante" % pid)
+    bus = m.get("bus") or []
+    if len(bus) > BUS_MAX:
+        e.append("au plus %d sorties vers le bus des scripts" % BUS_MAX)
+    for b in bus:
+        if not ID_RE.match(str(b.get("id", ""))):
+            e.append("bus « %s » : des minuscules, des chiffres et des tirets" % b.get("id"))
+        elif len(mid) + 1 + len(b["id"]) > REG_NAME_MAX:
+            e.append("bus « %s.%s » : %d caractères au plus (le registre des scripts)" % (mid, b["id"], REG_NAME_MAX))
+        if m.get("kind") == "faust" and not b.get("zone"):
+            e.append("bus « %s » : zone (le libellé du bargraph Faust) manquante" % b.get("id"))
     pic = m.get("picture")
     if pic is not None:
         if pic.get("type") not in PICTURES:

@@ -19,6 +19,7 @@ struct FaustModule {
     T           dsp;
     FAUSTFLOAT* zone[ZONES_MAX];
     FAUSTFLOAT* voice[3];            // an instrument's freq, gate, gain (§378); null for an effect
+    FAUSTFLOAT* bus[BUS_MAX];        // its bargraphs, the outputs to the scripts' bus (§380)
   };
 
   static void* create(void* mem, int sampleRate, const Module& self) {
@@ -33,7 +34,13 @@ struct FaustModule {
       if (h->zone[i]) *h->zone[i] = self.params[i].def;
     static const char* const VOICE[3] = {"freq", "gate", "gain"};
     for (uint8_t i = 0; i < 3; i++) h->voice[i] = self.role == INST_ROLE ? p.find(VOICE[i]) : nullptr;
+    for (uint8_t i = 0; i < BUS_MAX; i++)
+      h->bus[i] = (i < self.busCount && self.bus[i].zone) ? p.findOutput(self.bus[i].zone) : nullptr;
     return h;
+  }
+  static float read(void* h, uint8_t i) {
+    Holder* x = static_cast<Holder*>(h);
+    return (i < BUS_MAX && x->bus[i]) ? float(*x->bus[i]) : 0.0f;
   }
   static void note(void* h, float freq, float gate, float gain) {
     Holder* x = static_cast<Holder*>(h);

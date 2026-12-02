@@ -18,7 +18,10 @@
  *                            no allocation, no lock, no I/O;
  *   clear(h)                 forget its state: the next block starts from silence;
  *   set(h, i, v)             parameter i (module.json order), already within its bounds;
- *   note(h, freq, gate, gain) an instrument's voice: the note it plays (null for an effect).
+ *   note(h, freq, gate, gain) an instrument's voice: the note it plays (null for an effect);
+ *   read(h, i)               what the module SAYS (§380): its output i to the scripts' bus,
+ *                            after compute — a follower's envelope. Read by the audio task, the
+ *                            loop publishes it as r("<id>.<output>") (Effects::publishBus).
  * A Faust class gets all four from FaustModule<T> (FaustModule.h): a Faust module has no C++
  * written by hand. */
 #include <stdint.h>
@@ -39,6 +42,15 @@ typedef void  (*ComputeFn)(void* h, int frames, float** in, float** out);
 typedef void  (*ClearFn)(void* h);
 typedef void  (*SetFn)(void* h, uint8_t i, float v);
 typedef void  (*NoteFn)(void* h, float freq, float gate, float gain);
+typedef float (*ReadFn)(void* h, uint8_t i);
+
+/* One output to the scripts' bus (§380): module.json "bus", a Faust bargraph. */
+struct BusOut {
+  const char* id;       // "env"
+  const char* name;     // "follower.env": what r() reads
+  const char* zone;     // the bargraph's label
+};
+constexpr uint8_t BUS_MAX = 4;
 
 enum Role : uint8_t { FX_ROLE = 0, INST_ROLE = 1 };
 
@@ -57,6 +69,9 @@ struct Module {
   uint8_t      voicesDef;     // an instrument: the voices a block gets by default, and at most
   uint8_t      voicesMax;
   NoteFn       note;          // an instrument's voice; null for an effect
+  const BusOut* bus;          // its outputs to the scripts' bus (§380), null if none
+  uint8_t      busCount;
+  ReadFn       read;
 };
 
 }  // namespace Modules

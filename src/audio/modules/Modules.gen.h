@@ -3,7 +3,7 @@
 #include <stdint.h>
 
 namespace Modules {
-constexpr uint8_t FX_COUNT = 5;    // the effects this firmware carries
+constexpr uint8_t FX_COUNT = 6;    // the effects this firmware carries
 constexpr uint8_t INST_COUNT = 9;  // its instruments (MESURES §378)
 constexpr uint8_t PARAMS_MAX = 7;  // the most parameters of one of them
 }  // namespace Modules

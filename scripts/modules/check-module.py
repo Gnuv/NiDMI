@@ -55,9 +55,10 @@ void operator delete[](void* p, std::size_t) noexcept { std::free(p); }
 
 namespace Modules {
 const Param P[] = { @PARAMS@ };
+const BusOut B[] = { @BUSLIST@ };
 using Ops = @OPS@;
 const Module M = {"@ID@", "@PREFIX@", P, @NP@, Ops::bytes(), Ops::create, Ops::compute, Ops::clear, Ops::set,
-                  @ROLE@, @OUTS@, 1, 8, @NOTE@};
+                  @ROLE@, @OUTS@, 1, 8, @NOTE@, @BUS@, @NBUS@, @READ@};
 }
 using namespace Modules;
 
@@ -80,6 +81,10 @@ static void run(void* h, int blocks, int kind, Stat& s) {    // kind 0 noise, 1 
     long before = g_news;
     M.compute(h, N, in, out);
     s.news += g_news - before;
+    for (uint8_t k = 0; k < M.busCount; k++) {         // what it says to the scripts (§380): never a NaN
+      float v = M.read(h, k);
+      if (std::isnan(v)) s.nan++; else if (std::isinf(v)) s.inf++;
+    }
     for (int i = 0; i < N; i++)
       for (float y : {outL[i], outR[i]}) {
         if (std::isnan(y)) s.nan++;
@@ -244,10 +249,16 @@ def main():
         for p in m["params"])
     ops = ("FaustModule<%s>" % m["class"]) if m["kind"] == "faust" else m["class"]
     inst = m.get("role") == "inst"
+    bus = m.get("bus") or []
     src = (HARNESS.replace("@ID@", mid).replace("@HEADER@", m["header"]).replace("@PARAMS@", params)
            .replace("@OPS@", ops).replace("@PREFIX@", m["prefix"]).replace("@NP@", str(len(m["params"])))
            .replace("@ROLE@", "INST_ROLE" if inst else "FX_ROLE").replace("@OUTS@", str(int(m.get("outputs", 2))))
-           .replace("@NOTE@", "Ops::note" if inst else "nullptr").replace("@ISINST@", "true" if inst else "false"))
+           .replace("@NOTE@", "Ops::note" if inst else "nullptr").replace("@ISINST@", "true" if inst else "false")
+           .replace("@BUSLIST@", ", ".join("{%s, %s, %s}" % (json.dumps(b["id"]), json.dumps(mid + "." + b["id"]),
+                                                              json.dumps(b.get("zone") or b["id"])) for b in bus)
+                    or "{nullptr, nullptr, nullptr}")
+           .replace("@BUS@", "B" if bus else "nullptr").replace("@NBUS@", str(len(bus)))
+           .replace("@READ@", "Ops::read" if bus else "nullptr"))
     with tempfile.TemporaryDirectory() as tmp:
         cpp, exe = os.path.join(tmp, "check.cpp"), os.path.join(tmp, "check")
         with open(cpp, "w") as f:

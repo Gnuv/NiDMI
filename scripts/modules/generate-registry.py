@@ -94,11 +94,19 @@ def main():
         lines.append("};")
         is_inst = m.get("role") == "inst"
         v = m.get("voices") or {}
+        bus = m.get("bus") or []
+        if bus:
+            lines.append("const BusOut B_%s[] = {" % n)
+            for b in bus:
+                lines.append("  {%s, %s, %s}," % (cstr(b["id"]), cstr(m["id"] + "." + b["id"]), cstr(b.get("zone") or b["id"])))
+            lines.append("};")
         lines.append("const Module M_%s = {%s, %s, P_%s, %d, Ops_%s::bytes(), Ops_%s::create, Ops_%s::compute," % (
             n, cstr(m["id"]), cstr(m["prefix"]), n, len(m["params"]), n, n, n))
-        lines.append("                    Ops_%s::clear, Ops_%s::set, %s, %d, %d, %d, %s};" % (
+        lines.append("                    Ops_%s::clear, Ops_%s::set, %s, %d, %d, %d, %s," % (
             n, n, "INST_ROLE" if is_inst else "FX_ROLE", int(m.get("outputs", 2)),
             int(v.get("def", 0)), int(v.get("max", 0)), ("Ops_%s::note" % n) if is_inst else "nullptr"))
+        lines.append("                    %s, %d, %s};" % (
+            ("B_%s" % n) if bus else "nullptr", len(bus), ("Ops_%s::read" % n) if bus else "nullptr"))
         lines.append("")
     lines.append("}  // namespace")
     lines.append("")
