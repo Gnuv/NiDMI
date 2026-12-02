@@ -9,9 +9,12 @@
  * flattened, the headers prefixed, the .cc named .inc (ElementsSources.cpp, one unit at -O3), the
  * debug pin's include removed; nothing else changed. stmlib is PlaitsDSP's (-DTEST).
  *
- * Elements is written for 32 kHz and blocks of 16 samples. compute() slices any block in 16-sample
- * pieces (MODULES_PORTAGE §4 quater); at another rate the note is moved by 12·log2(32000/rate) semitones
- * so that it sounds in tune, and its time constants shorten by the same ratio — said, not corrected.
+ * Elements RUNS AT ITS OWN 32 kHz (§386, Gaël's choice): its tables, its decays, its reverb are computed
+ * for that rate, and at the card's 44.1 kHz it cost 120 % of core 1 (its resonator: 52 modes, "runs with
+ * 56 extremely tightly" on its own hardware). It renders 16-sample blocks at 32 kHz into a little FIFO;
+ * compute() reads them at the host's rate, whatever its block (MODULES_PORTAGE §4 quater), through a
+ * 4-point Hermite interpolation — 32 000/rate of an Elements sample per output sample: ×0.73 at 44.1 kHz.
+ * Its output is band-limited to 16 kHz, as the hardware's.
  * The hardware seeds its random details (modulation, reverb colour, exciter signature) with its serial
  * number: here a fixed seed, every card sounds alike. The state (~180 KB) lives in the PSRAM create()
  * is given. */
@@ -32,7 +35,10 @@ struct ElementsModule {
     uint16_t reverb[32768];
     elements::PerformanceState perf;
     float p[P_COUNT];
-    float tune;
+    float step;                    // Elements samples per host sample: 32000 / rate
+    float frac;                    // where the host sample falls between hist[1] and hist[2]
+    float hist[2][4];              // the last four Elements samples, per channel
+    int   at;                      // the next unread sample of the block
     float silence[BLOCK], out[BLOCK], aux[BLOCK];
   };
 
@@ -63,7 +69,7 @@ struct ElementsModule {
   static void* create(void* mem, int sampleRate, const Modules::Module& self) {
     if (!mem) return nullptr;
     State* s = new (mem) State();
-    s->tune = 12.0f * log2f(32000.0f / (float)(sampleRate > 0 ? sampleRate : 32000));
+    s->step = elements::kSampleRate / (float)(sampleRate > 0 ? sampleRate : 32000);
     for (uint8_t i = 0; i < self.paramCount && i < P_COUNT; i++) s->p[i] = self.params[i].def;
     clear(s);
     return s;
@@ -77,10 +83,13 @@ struct ElementsModule {
     uint32_t seed[3] = { 0x4e69444du, 0x49656c65u, 0x6d656e74u };   // "NiDM", "Iele", "ment"
     s->part.Seed(seed, 3);
     s->perf.gate = false;
-    s->perf.note = 69.0f + s->tune;
+    s->perf.note = 69.0f;
     s->perf.modulation = 0.0f;
     s->perf.strength = 0.5f;
     memset(s->silence, 0, sizeof s->silence);
+    memset(s->hist, 0, sizeof s->hist);
+    s->frac = 0.0f;
+    s->at = BLOCK;                     // empty: the first sample renders a block
     apply(s);
   }
 
@@ -95,20 +104,39 @@ struct ElementsModule {
     State* s = static_cast<State*>(h);
     if (gate <= 0.0f) { s->perf.gate = false; return; }
     if (!(freq > 0.0f)) return;
-    s->perf.note = 69.0f + 12.0f * log2f(freq / 440.0f) + s->tune;
+    s->perf.note = 69.0f + 12.0f * log2f(freq / 440.0f);
     s->perf.strength = gain < 0.0f ? 0.0f : (gain > 1.0f ? 1.0f : gain);
     s->perf.gate = true;
   }
 
+  // One more Elements sample into the history (a block rendered at 32 kHz when the last is read).
+  static void push(State* s) {
+    if (s->at >= BLOCK) {
+      s->part.Process(s->perf, s->silence, s->silence, s->out, s->aux, (size_t)BLOCK);
+      s->at = 0;
+    }
+    const float v[2] = { s->out[s->at], s->aux[s->at] };
+    s->at++;
+    for (int c = 0; c < 2; c++) {
+      float* h = s->hist[c];
+      h[0] = h[1]; h[1] = h[2]; h[2] = h[3]; h[3] = v[c];
+    }
+  }
+
+  static inline float hermite(const float* h, float t) {   // between h[1] and h[2]
+    const float c1 = 0.5f * (h[2] - h[0]);
+    const float c2 = h[0] - 2.5f * h[1] + 2.0f * h[2] - 0.5f * h[3];
+    const float c3 = 0.5f * (h[3] - h[0]) + 1.5f * (h[1] - h[2]);
+    return ((c3 * t + c2) * t + c1) * t + h[1];
+  }
+
   static void compute(void* h, int frames, float** /*in*/, float** out) {
     State* s = static_cast<State*>(h);
-    for (int at = 0; at < frames; at += BLOCK) {
-      const int n = frames - at < BLOCK ? frames - at : BLOCK;
-      s->part.Process(s->perf, s->silence, s->silence, s->out, s->aux, (size_t)n);
-      for (int i = 0; i < n; i++) {
-        out[0][at + i] = s->out[i];
-        out[1][at + i] = s->aux[i];
-      }
+    for (int i = 0; i < frames; i++) {
+      while (s->frac >= 1.0f) { push(s); s->frac -= 1.0f; }
+      out[0][i] = hermite(s->hist[0], s->frac);
+      out[1][i] = hermite(s->hist[1], s->frac);
+      s->frac += s->step;
     }
   }
 };
