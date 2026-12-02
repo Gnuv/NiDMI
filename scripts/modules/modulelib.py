@@ -26,12 +26,13 @@ LICENSES = {"proprietary", "mit", "bsd-2-clause", "bsd-3-clause", "isc", "zlib",
 # The pictures the app's grid knows how to draw (js/ui/block-view.js), and the parameters each reads.
 PICTURES = {"lowpass": ("f", "q"), "decay": ("decay", "damp", "wet")}
 # What the card declares of a module (GET /api/audio/modules): module.json without the build's fields.
-BUILD_ONLY = {"kind", "source", "class", "header", "sources", "stmlib", "needs"}
+BUILD_ONLY = {"kind", "source", "class", "header", "sources", "stmlib", "needs", "background"}
 # A C++ module may carry sources of its own ("sources": globs in its folder, compiled with it) and use
 # the stmlib of Mutable Instruments ("stmlib": true) — PlaitsDSP's, the one the firmware already
 # carries, built with -DTEST (its portable C: construire.sh). MESURES §384.
 # It may also compile ANOTHER module's sources ("needs": ["rings"], and "sources": ["../rings/…"]):
 # construire.sh then keeps that folder, compiled once, without registering its module. MESURES §385.
+# "background": true — it has an idle(h), its main loop's work, run on core 0 (Module.h). MESURES §387.
 PLAITSDSP_SRC = os.path.expanduser("~/Documents/Arduino/libraries/PlaitsDSP/src")
 STMLIB_SOURCES = ("stmlib/dsp/units.cpp", "stmlib/dsp/atan.cpp", "stmlib/utils/random.cpp")
 

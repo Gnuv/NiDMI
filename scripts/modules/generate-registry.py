@@ -105,8 +105,9 @@ def main():
         lines.append("                    Ops_%s::clear, Ops_%s::set, %s, %d, %d, %d, %s," % (
             n, n, "INST_ROLE" if is_inst else "FX_ROLE", int(m.get("outputs", 2)),
             int(v.get("def", 0)), int(v.get("max", 0)), ("Ops_%s::note" % n) if is_inst else "nullptr"))
-        lines.append("                    %s, %d, %s};" % (
-            ("B_%s" % n) if bus else "nullptr", len(bus), ("Ops_%s::read" % n) if bus else "nullptr"))
+        lines.append("                    %s, %d, %s, %s};" % (
+            ("B_%s" % n) if bus else "nullptr", len(bus), ("Ops_%s::read" % n) if bus else "nullptr",
+            ("Ops_%s::idle" % n) if m.get("background") else "nullptr"))
         lines.append("")
     lines.append("}  // namespace")
     lines.append("")

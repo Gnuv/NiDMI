@@ -21,7 +21,12 @@
  *   note(h, freq, gate, gain) an instrument's voice: the note it plays (null for an effect);
  *   read(h, i)               what the module SAYS (§380): its output i to the scripts' bus,
  *                            after compute — a follower's envelope. Read by the audio task, the
- *                            loop publishes it as r("<id>.<output>") (Effects::publishBus).
+ *                            loop publishes it as r("<id>.<output>") (Effects::publishBus);
+ *   idle(h)                  its BACKGROUND work (§387, module.json "background": true; null if
+ *                            none): what a Eurorack module does in its main loop while the
+ *                            interrupt renders — Clouds' FFTs. Called by a task of core 0
+ *                            (Effects, priority 1) after the audio task rendered it, CONCURRENTLY
+ *                            with compute() and clear(): the module guards what may not overlap.
  * A Faust class gets all four from FaustModule<T> (FaustModule.h): a Faust module has no C++
  * written by hand. */
 #include <stdint.h>
@@ -43,6 +48,7 @@ typedef void  (*ClearFn)(void* h);
 typedef void  (*SetFn)(void* h, uint8_t i, float v);
 typedef void  (*NoteFn)(void* h, float freq, float gate, float gain);
 typedef float (*ReadFn)(void* h, uint8_t i);
+typedef void  (*IdleFn)(void* h);
 
 /* One output to the scripts' bus (§380): module.json "bus", a Faust bargraph. */
 struct BusOut {
@@ -72,6 +78,7 @@ struct Module {
   const BusOut* bus;          // its outputs to the scripts' bus (§380), null if none
   uint8_t      busCount;
   ReadFn       read;
+  IdleFn       idle;          // its background work on core 0 (§387), null if none
 };
 
 }  // namespace Modules

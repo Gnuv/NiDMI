@@ -80,6 +80,12 @@ nommées : `"options": ["Modal", …]`, un nom par entier de `min` à `max`, `st
 dossier `rings/` (compilé une fois) même si la recette ne prend pas Rings, sans l'enregistrer.
 Un module C++ a jusqu'à **16 paramètres** (Elements : 15) ; un module Faust reste à 8 (ses zones). La carte
 dimensionne ses tables sur le plus grand (`Modules::PARAMS_MAX`, généré). §386.
+**Un travail de fond** (§387, Clouds) : ce qu'un module Eurorack fait dans sa boucle principale pendant que
+l'interruption rend le son (les FFT du Spectral de Clouds, son corrélateur) se met dans
+`static void idle(void* h)`, avec `"background": true`. La carte l'appelle depuis une tâche du cœur 0
+(priorité 1, `Effects.cpp`) après chaque bloc rendu ; le banc, le navigateur et l'ordinateur l'appellent
+après `compute()`, à tour de rôle. Sur la carte il tourne EN MÊME TEMPS que `compute()` et `clear()` : le
+module garde lui-même ce qui ne peut pas se chevaucher (atomiques : voir `clouds/CloudsModule.h`).
 
 ## 3. Le `module.json`
 

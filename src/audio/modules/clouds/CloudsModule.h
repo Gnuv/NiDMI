@@ -14,10 +14,17 @@
  * sample, and 1 ms of latency more (a block, kept in a little ring). Its buffers are those of the
  * hardware (118 784 and 65 408 bytes), in the PSRAM create() is given, with the rest of its state.
  *
- * Its main loop's work — GranularProcessor::Prepare(), which reallocates on a mode or quality change and
- * runs the phase vocoder's FFTs and the WSOLA correlator — is done once per Clouds block, in the audio
- * task: a change of mode costs a block, and the correlator evaluates fewer candidates than on the
- * hardware, which calls it whenever it is idle. No trigger and no gate inputs. */
+ * Its MAIN LOOP's work — GranularProcessor::Prepare(): the reallocation on a change of mode or quality,
+ * the phase vocoder's FFTs, the WSOLA correlator — is its BACKGROUND work (§387, idle()), as on the
+ * hardware, where Process() runs in the interrupt and Prepare() in the main loop: the card runs it on
+ * core 0 (Effects), once per Clouds block rendered. The spectral mode's FFTs took 20 to 40 ms in a
+ * row in the audio task and made the card deaf. What may not overlap is guarded here, by atomics:
+ * a change of mode or quality reallocates while Process() is held out (`exclusive`: its blocks are
+ * silent, a block or two), and a clear() asked while the background works waits for the next block
+ * (`clearPending`: silent until then). The rest overlaps as on the hardware: Process() feeds the
+ * vocoder's frames, Prepare() transforms them. No trigger and no gate inputs.
+ */
+#include <atomic>
 #include <math.h>
 #include <new>
 #include <stdint.h>
@@ -30,8 +37,8 @@ struct CloudsModule {
   static constexpr int RING = 128, PRIME = 40;               // the output ring: a block and some
   // Clouds' output is half its level (SoftConvert: ×0.5 before the 16 bits, a headroom the hardware's
   // output stage gives back), and its dry signal, fully dry, is 0.707 of that (an equal-power fade):
-  // ×√2 here, so that the dry signal comes out at unity.
-  static constexpr float GAIN = 1.41421356f / 32768.0f;
+  // ×2√2 here, so that the dry signal comes out at unity (×√2 alone left it at -6 dB, §387).
+  static constexpr float GAIN = 2.0f * 1.41421356f / 32768.0f;
   enum { P_POSITION, P_SIZE, P_PITCH, P_DENSITY, P_TEXTURE, P_DRYWET, P_SPREAD, P_FEEDBACK, P_REVERB,
          P_MODE, P_FREEZE, P_QUALITY, P_COUNT };
 
@@ -58,6 +65,13 @@ struct CloudsModule {
     float ring[2][RING];
     int rd, count;
     Biquad aa[2][2];               // the anti-aliasing low-pass, per channel, two sections
+    // The background work (§387), across the cores:
+    std::atomic<bool> clearPending{false};   // the audio task asked for a clear while the background worked
+    std::atomic<bool> busy{false};           // the background is in Prepare()
+    std::atomic<bool> inProcess{false};      // the audio task is in Process()
+    std::atomic<bool> exclusive{false};      // the background reallocates: Process() stays out
+    std::atomic<uint32_t> blocks{0};         // Clouds blocks rendered (the audio task's count)
+    uint32_t handled;                        // of which the background has prepared (its own)
   };
 
   static constexpr uint32_t bytes() { return sizeof(State); }
@@ -68,7 +82,17 @@ struct CloudsModule {
     f.z1 = f.z2 = 0.0f;
   }
 
-  static void apply(State* s) {
+  static int modeOf(const State* s) {
+    const int mode = (int)lrintf(s->p[P_MODE]);
+    return mode < 0 ? 0 : (mode > 3 ? 3 : mode);
+  }
+  static int qualityOf(const State* s) {
+    const int quality = (int)lrintf(s->p[P_QUALITY]);
+    return quality < 0 ? 0 : (quality > 3 ? 3 : quality);
+  }
+
+  // What Process() reads: the audio task's, before each block (the hardware's main loop sets them).
+  static void applyLive(State* s) {
     clouds::Parameters* q = s->proc.mutable_parameters();
     q->position = s->p[P_POSITION];
     q->size = s->p[P_SIZE];
@@ -81,11 +105,16 @@ struct CloudsModule {
     q->reverb = s->p[P_REVERB];
     q->trigger = false;
     q->gate = false;
-    int mode = (int)lrintf(s->p[P_MODE]);
-    s->proc.set_playback_mode(static_cast<clouds::PlaybackMode>(mode < 0 ? 0 : (mode > 3 ? 3 : mode)));
     s->proc.set_freeze(s->p[P_FREEZE] >= 0.5f);
-    int quality = (int)lrintf(s->p[P_QUALITY]);
-    s->proc.set_quality(quality < 0 ? 0 : (quality > 3 ? 3 : quality));
+  }
+
+  // What reallocates: only where Process() cannot run (reset, or the background held exclusive).
+  static void applyLayout(State* s) {
+    s->proc.set_playback_mode(static_cast<clouds::PlaybackMode>(modeOf(s)));
+    s->proc.set_quality(qualityOf(s));
+  }
+  static bool layoutChanged(const State* s) {
+    return (int)s->proc.playback_mode() != modeOf(s) || (int)s->proc.quality() != qualityOf(s);
   }
 
   static void* create(void* mem, int sampleRate, const Modules::Module& self) {
@@ -98,12 +127,12 @@ struct CloudsModule {
       lowpass(s->aa[c][1], 14000.0f, rate, 1.3066f);
     }
     for (uint8_t i = 0; i < self.paramCount && i < P_COUNT; i++) s->p[i] = self.params[i].def;
-    clear(s);
+    reset(s);
     return s;
   }
 
-  static void clear(void* h) {
-    State* s = static_cast<State*>(h);
+  // From silence: the audio task (or the writer, before the audio sees it) — never with the background in.
+  static void reset(State* s) {
     memset(static_cast<void*>(&s->proc), 0, sizeof s->proc);
     memset(s->large, 0, sizeof s->large);
     memset(s->small, 0, sizeof s->small);
@@ -118,8 +147,18 @@ struct CloudsModule {
     s->rd = 0;
     s->count = PRIME;                  // silence ahead: the output never waits for a block
     for (int c = 0; c < 2; c++) for (int k = 0; k < 2; k++) s->aa[c][k].z1 = s->aa[c][k].z2 = 0.0f;
-    apply(s);
-    s->proc.Prepare();
+    applyLive(s);
+    applyLayout(s);
+    s->proc.Prepare();                 // its buffers laid out for that mode
+    s->handled = s->blocks.load();
+  }
+
+  static void clear(void* h) {
+    State* s = static_cast<State*>(h);
+    s->clearPending.store(true);
+    if (s->busy.load()) return;        // the background is in Prepare(): the next block clears
+    reset(s);
+    s->clearPending.store(false);
   }
 
   static void set(void* h, uint8_t i, float v) {
@@ -142,17 +181,52 @@ struct CloudsModule {
     return (short)(v > 32767.0f ? 32767 : (v < -32768.0f ? -32768 : (int)v));
   }
 
-  // A Clouds block: its main loop's work, then the block; its output into the ring.
+  // A Clouds block (the audio task): Process() — its main loop's work is idle()'s; its output into the ring.
   static void block(State* s) {
-    apply(s);
-    s->proc.Prepare();
-    s->proc.Process(s->cin, s->cout, (size_t)BLOCK);
+    bool silent = false;
+    if (s->clearPending.load()) {
+      if (s->busy.load()) silent = true;               // still in: silence until it is out
+      else { reset(s); s->clearPending.store(false); }
+    }
+    if (!silent) {
+      s->inProcess.store(true);
+      if (s->exclusive.load()) silent = true;          // the background reallocates
+      else {
+        applyLive(s);
+        s->proc.Process(s->cin, s->cout, (size_t)BLOCK);
+      }
+      s->inProcess.store(false);
+    }
     int w = (s->rd + s->count) % RING;
     for (int i = 0; i < BLOCK && s->count < RING; i++, s->count++, w = (w + 1) % RING) {
-      s->ring[0][w] = s->cout[i].l * GAIN;
-      s->ring[1][w] = s->cout[i].r * GAIN;
+      s->ring[0][w] = silent ? 0.0f : s->cout[i].l * GAIN;
+      s->ring[1][w] = silent ? 0.0f : s->cout[i].r * GAIN;
     }
     s->nin = 0;
+    s->blocks.fetch_add(1);
+  }
+
+  /* THE BACKGROUND WORK (§387): a task of core 0, after the audio task rendered — once per Clouds block
+   * rendered since, eight at most (behind, the rest is let go: the vocoder skips frames, as the hardware
+   * would). A change of mode or quality first: Process() held out, then reallocated. */
+  static void idle(void* h) {
+    State* s = static_cast<State*>(h);
+    s->busy.store(true);
+    if (s->clearPending.load()) { s->busy.store(false); return; }   // the audio task clears first
+    const uint32_t now = s->blocks.load();
+    uint32_t n = now - s->handled;
+    s->handled = now;
+    if (n > 8) n = 8;
+    if (n && layoutChanged(s)) {
+      s->exclusive.store(true);
+      while (s->inProcess.load()) {}                  // a Process() under way: well under a block
+      applyLayout(s);
+      s->proc.Prepare();
+      s->exclusive.store(false);
+      n--;
+    }
+    while (n--) s->proc.Prepare();
+    s->busy.store(false);
   }
 
   static void compute(void* h, int frames, float** in, float** out) {

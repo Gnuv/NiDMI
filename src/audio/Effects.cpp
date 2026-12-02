@@ -133,6 +133,32 @@ void parse(const String& params, Chain& c) {
   }
 }
 
+/* THE BACKGROUND WORK (§387): the modules with an idle() — their main loop's, as on the hardware
+ * (Clouds' FFTs) — get it from this task, core 0, priority 1 (with sd-card: under the streams, the synth
+ * voice, the MIDI; it sleeps a tick every round, so IDLE0 always runs). It is started the first time
+ * such a module is built, and runs every unit the audio task ran that module in last; the module guards
+ * what may not overlap its compute() and clear() (Module.h). Its stack in internal RAM: it reads the
+ * modules' tables in flash. */
+TaskHandle_t idleTask = nullptr;
+void idleLoop(void*) {
+  for (;;) {
+    for (Slot& s : slots)
+      for (Unit& u : s.unit) {
+        const uint8_t kind = u.kind;
+        const Modules::Module* m = moduleOf(kind);
+        if (m && m->idle && u.dsp[kind - 1]) m->idle(u.dsp[kind - 1]);
+      }
+    vTaskDelay(1);
+  }
+}
+void startIdle(const Modules::Module& m) {
+  if (!m.idle || idleTask) return;
+  if (xTaskCreatePinnedToCore(idleLoop, "fx-idle", 4096, nullptr, 1, &idleTask, 0) != pdPASS) {
+    idleTask = nullptr;
+    Serial.println("[fx] la tâche de fond des effets n'a pas démarré");
+  }
+}
+
 /* The DSP of `kind` in that unit, built if it has none yet (a writer: never the audio task). */
 bool ensure(Unit& u, uint8_t kind, String& reason) {
   const Modules::Module* m = moduleOf(kind);
@@ -147,6 +173,7 @@ bool ensure(Unit& u, uint8_t kind, String& reason) {
     return false;
   }
   d = h;
+  startIdle(*m);
   return true;
 }
 

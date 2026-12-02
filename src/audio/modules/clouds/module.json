@@ -8,6 +8,7 @@
   "header": "CloudsModule.h",
   "sources": ["CloudsSources.cpp"],
   "stmlib": true,
+  "background": true,
   "prefix": "cl",
   "inputs": 2,
   "outputs": 2,

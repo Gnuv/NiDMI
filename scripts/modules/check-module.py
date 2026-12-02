@@ -58,7 +58,7 @@ const Param P[] = { @PARAMS@ };
 const BusOut B[] = { @BUSLIST@ };
 using Ops = @OPS@;
 const Module M = {"@ID@", "@PREFIX@", P, @NP@, Ops::bytes(), Ops::create, Ops::compute, Ops::clear, Ops::set,
-                  @ROLE@, @OUTS@, 1, 8, @NOTE@, @BUS@, @NBUS@, @READ@};
+                  @ROLE@, @OUTS@, 1, 8, @NOTE@, @BUS@, @NBUS@, @READ@, @IDLE@};
 }
 using namespace Modules;
 
@@ -80,6 +80,7 @@ static void run(void* h, int blocks, int kind, Stat& s) {    // kind 0 noise, 1 
     float* out[2] = {outL, outR};
     long before = g_news;
     M.compute(h, N, in, out);
+    if (M.idle) M.idle(h);                               // its background work (§387), here in turn
     s.news += g_news - before;
     for (uint8_t k = 0; k < M.busCount; k++) {         // what it says to the scripts (§380): never a NaN
       float v = M.read(h, k);
@@ -258,7 +259,8 @@ def main():
                                                               json.dumps(b.get("zone") or b["id"])) for b in bus)
                     or "{nullptr, nullptr, nullptr}")
            .replace("@BUS@", "B" if bus else "nullptr").replace("@NBUS@", str(len(bus)))
-           .replace("@READ@", "Ops::read" if bus else "nullptr"))
+           .replace("@READ@", "Ops::read" if bus else "nullptr")
+           .replace("@IDLE@", "Ops::idle" if m.get("background") else "nullptr"))
     with tempfile.TemporaryDirectory() as tmp:
         cpp, exe = os.path.join(tmp, "check.cpp"), os.path.join(tmp, "check")
         with open(cpp, "w") as f:
