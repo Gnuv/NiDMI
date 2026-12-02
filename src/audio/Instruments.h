@@ -16,7 +16,7 @@
  * free voice of its block, else the one this note already plays, else the oldest — which is
  * closed for one block (2.5 ms) and opened again, so that the envelope starts over. A voice
  * whose gate is closed and whose output stayed under -100 dB for 40 blocks is free again, and
- * costs nothing more.
+ * costs nothing more. Over budget, the guard of core 1 takes voices away (shed, §383).
  *
  * Memory: each voice's DSP in PSRAM, allocated the first time a cue needs it, kept (like the
  * effects: never freed — the audio task may hold it). Costs measured per voice (ProcessCosts,
@@ -65,5 +65,10 @@ uint32_t bloc(uint8_t slot, uint8_t i);
 bool render(uint8_t slot, uint8_t i, float* l, float* r, size_t frames, float e0, float de, float& peak);
 /* The slot is emptied: its voices go silent, the next cue starts from silence. */
 void clear(uint8_t slot);
+/* THE GUARD (AudioEngine, MESURES §383): core 1 over budget — the instrument whose sounding voices
+ * cost the most loses one: faded out over one block, and the block keeps one voice fewer until the
+ * next cue (a new note steals rather than takes it back). A block with one voice left keeps it.
+ * False: nothing to cut (the effects are next). */
+bool shed();
 
 }  // namespace Instruments

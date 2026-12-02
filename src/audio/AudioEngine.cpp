@@ -1548,14 +1548,18 @@ void boucleAudio(void*) {
     const uint32_t renderCycles = ESP.getCycleCount() - c0;
     ProcessCosts::endBlock();
     cyclesEch = renderCycles / FRAMES;
-    /* THE GUARD OF CORE 1 (§209-210): a render over 95 % of its block, 20 blocks
-     * in a row — the audio task would never yield again, and the watchdog
-     * restarts the card. The effects go first (the reverb, then the low-pass),
-     * until the next cue; samples and kit never. */
+    /* THE GUARD OF CORE 1 (§209-210, §383): a render over 95 % of its block — the audio task
+     * yields to nothing below it, the web server and the loop starve: eight fm-2op voices made the
+     * card deaf (§382). An instrument module's voice goes first, after 4 blocks in a row (10 ms):
+     * the notes are what moves a cue over its budget. Then, 20 blocks in a row, the dearest effect,
+     * until the next cue. Samples and kits never. */
     {
       static uint32_t surCharge = 0;
-      if (renderCycles > budgetBloc) { if (++surCharge >= 20) { Effects::shed(); surCharge = 0; } }
-      else surCharge = 0;
+      if (renderCycles > budgetBloc) {
+        ++surCharge;
+        if (surCharge >= 4 && Instruments::shed()) surCharge = 0;
+        else if (surCharge >= 20) { Effects::shed(); surCharge = 0; }
+      } else surCharge = 0;
     }
     SfzStore::costBlock(cyclesEch * FRAMES);          // what the SFZ blocks cost, kernel and whole (§208)
 #if NIDMI_DSP_BENCH

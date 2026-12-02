@@ -44,6 +44,7 @@ struct Voice {
   bool     open = false;          // its gate
   bool     sounding = false;      // rendered: open, or released and still ringing
   bool     reopen = false;        // stolen: closed for this block, opened at the next
+  bool     fading = false;        // cut by the guard: faded out over this block, then free
   float    freq = 0.0f, vel = 0.0f;
   uint16_t quiet = 0;
   uint32_t age = 0;
@@ -58,11 +59,14 @@ struct Unit {
   uint32_t bloc = 0;
   float    gainNow = 0.0f;
   uint32_t clock = 0;
+  uint8_t  limit = VOICES_MAX;    // the voices the guard leaves it, until the next cue (§383)
 };
 
 struct Slot {
   Set               posted;
   volatile uint32_t postedSeq = 0;
+  volatile uint32_t cueSeq = 0;     // a new cue (configureFromCue): the guard's limits go
+  uint32_t          cueSeen = 0;
   Set               running;
   uint32_t          runningSeq = 0;
   Unit              unit[PER_SLOT];
@@ -230,7 +234,11 @@ void silence(Unit& u) {
   u.kind = NONE;
   u.bloc = 0;
   u.gainNow = 0.0f;
+  u.limit = VOICES_MAX;
 }
+
+/* The voices a unit may use: its block's, fewer if the guard took some. */
+inline uint8_t usable(const Unit& u, const Entry& x) { return x.voices < u.limit ? x.voices : u.limit; }
 
 }  // namespace
 
@@ -242,6 +250,7 @@ void off(uint8_t slot) {
   portENTER_CRITICAL(&mux);
   s->posted = Set();
   s->postedSeq = s->postedSeq + 1;
+  s->cueSeq = s->cueSeq + 1;
   portEXIT_CRITICAL(&mux);
 }
 
@@ -309,7 +318,12 @@ uint32_t groups(uint8_t slot) {
 
 void beginBlock(uint8_t slot) {
   Slot* s = slotOf(slot);
-  if (!s || s->postedSeq == s->runningSeq) return;
+  if (!s) return;
+  if (s->cueSeq != s->cueSeen) {                          // a new cue: what the guard took comes back
+    s->cueSeen = s->cueSeq;
+    for (Unit& u : s->unit) u.limit = VOICES_MAX;
+  }
+  if (s->postedSeq == s->runningSeq) return;
   portENTER_CRITICAL(&mux);
   s->running = s->posted;
   s->runningSeq = s->postedSeq;
@@ -357,18 +371,21 @@ void note(uint8_t slot, uint8_t group, uint8_t channel, uint8_t n, uint8_t veloc
       }
       continue;
     }
-    /* Which voice: the one that plays this note, else a free one, else the oldest. */
+    /* Which voice: the one that plays this note, else a free one, else the oldest — among the
+     * voices the guard leaves it (§383). */
+    const uint8_t nv = usable(un, x);
     int8_t pick = -1;
-    for (uint8_t i = 0; i < x.voices && pick < 0; i++) if (un.v[i].sounding && un.v[i].note == n) pick = i;
-    for (uint8_t i = 0; i < x.voices && pick < 0; i++) if (!un.v[i].sounding && un.dsp[x.kind - 1][i]) pick = i;
+    for (uint8_t i = 0; i < nv && pick < 0; i++) if (un.v[i].sounding && !un.v[i].fading && un.v[i].note == n) pick = i;
+    for (uint8_t i = 0; i < nv && pick < 0; i++) if (!un.v[i].sounding && un.dsp[x.kind - 1][i]) pick = i;
     if (pick < 0) {
       uint32_t oldest = UINT32_MAX;
-      for (uint8_t i = 0; i < x.voices; i++) if (un.dsp[x.kind - 1][i] && un.v[i].age < oldest) { oldest = un.v[i].age; pick = i; }
+      for (uint8_t i = 0; i < nv; i++) if (un.dsp[x.kind - 1][i] && un.v[i].age < oldest) { oldest = un.v[i].age; pick = i; }
     }
     if (pick < 0) continue;
     Voice& v = un.v[pick];
     void* d = un.dsp[x.kind - 1][pick];
-    const bool wasOpen = v.open;
+    const bool wasOpen = v.open && !v.fading;
+    v.fading = false;
     v.note = n;
     v.freq = hzOf(n);
     v.vel = (float)velocity / 127.0f;
@@ -411,15 +428,20 @@ bool render(uint8_t slot, uint8_t i, float* l, float* r, size_t frames, float e0
     if (v.reopen) { v.reopen = false; m->note(d, v.freq, 1.0f, v.vel); }
     const float* b = m->outputs > 1 ? tmpR : tmpL;
     float e = e0, gg = g0, vp = 0.0f;
-    for (size_t n = 0; n < frames; n++, e += de, gg += dg) {
-      const float k2 = e * gg;
+    const float fade = v.fading ? 1.0f / float(frames) : 0.0f;   // cut by the guard: to 0 over this block
+    float f = 1.0f;
+    for (size_t n = 0; n < frames; n++, e += de, gg += dg, f -= fade) {
+      const float k2 = e * gg * f;
       const float a = tmpL[n], c = b[n];
       l[n] += a * k2;
       r[n] += c * k2;
       const float aa = fabsf(a) > fabsf(c) ? fabsf(a) : fabsf(c);
       if (aa > vp) vp = aa;
     }
-    if (!v.open) {
+    if (v.fading) {
+      m->clear(d);
+      v = Voice();
+    } else if (!v.open) {
       if (vp < QUIET) { if (++v.quiet >= QUIET_BLOCKS) v.sounding = false; }
       else v.quiet = 0;
     }
@@ -430,6 +452,35 @@ bool render(uint8_t slot, uint8_t i, float* l, float* r, size_t frames, float e0
     BlockLoads::add(1, x.bloc, dt);
   }
   return any;
+}
+
+bool shed() {
+  /* Of the units that sound, the one whose voices cost the most now (measured, else the most
+   * voices): its usable voices one fewer, the highest sounding one of them faded out. */
+  Unit* best = nullptr;
+  const Entry* bx = nullptr;
+  float worst = 0.0f;
+  for (Slot& s : slots)
+    for (uint8_t u = 0; u < PER_SLOT; u++) {
+      Unit& un = s.unit[u];
+      const Entry& x = s.running.e[u];
+      if (x.kind == NONE || un.kind != x.kind) continue;
+      uint8_t n = 0;
+      for (uint8_t i = 0; i < usable(un, x); i++) if (un.v[i].sounding && !un.v[i].fading) n++;
+      if (n < 2) continue;                           // one voice left: the guard leaves it (§383)
+      const float mean = ProcessCosts::mean(ProcessCosts::INST + (x.kind - 1));
+      const float cost = n * (mean > 0.0f ? mean : 1.0f);
+      if (cost > worst) { worst = cost; best = &un; bx = &x; }
+    }
+  if (!best) return false;
+  uint8_t top = usable(*best, *bx);
+  int8_t cut = -1;
+  for (int8_t i = (int8_t)top - 1; i >= 0 && cut < 0; i--) if (best->v[i].sounding && !best->v[i].fading) cut = i;
+  best->limit = (uint8_t)cut;                        // the voices under `cut` stay; it, and above, go
+  for (uint8_t i = (uint8_t)cut; i < top; i++) if (best->v[i].sounding) { best->v[i].fading = true; best->v[i].open = false; }
+  Serial.printf("[audio] core 1 over budget: a %s voice cut, %u left to block %lu until the next cue\n",
+                moduleOf(bx->kind)->id, (unsigned)best->limit, (unsigned long)bx->bloc);
+  return true;
 }
 
 void clear(uint8_t slot) {
@@ -472,9 +523,9 @@ String status(uint8_t slot) {
     if (!m) continue;
     uint8_t sounding = 0;
     for (uint8_t k = 0; k < x.voices; k++) if (s->unit[i].v[k].sounding) sounding++;
-    snprintf(b, sizeof b, "%s{\"kind\":\"%s\",\"bloc\":%lu,\"group\":%u,\"channel\":%u,\"voices\":%u,\"sounding\":%u,\"gain\":%.3f",
+    snprintf(b, sizeof b, "%s{\"kind\":\"%s\",\"bloc\":%lu,\"group\":%u,\"channel\":%u,\"voices\":%u,\"sounding\":%u,\"limit\":%u,\"gain\":%.3f",
              first ? "" : ",", m->id, (unsigned long)x.bloc, (unsigned)x.group, (unsigned)x.channel,
-             (unsigned)x.voices, (unsigned)sounding, x.gain);
+             (unsigned)x.voices, (unsigned)sounding, (unsigned)usable(s->unit[i], x), x.gain);
     first = false;
     j += b;
     for (uint8_t k = 0; k < m->paramCount; k++) {
