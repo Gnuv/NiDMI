@@ -160,6 +160,11 @@ String json() {
       meterJson(j, meters[FX + i]);
       j += "},";
     }
+    for (uint8_t i = 0; i < Modules::INST_COUNT; i++) {  // its instrument modules, per voice (§378)
+      j += "\""; j += Modules::INST[i]->id; j += "\":{\"core\":1,\"per\":\"voice\",";
+      meterJson(j, meters[INST + i]);
+      j += "},";
+    }
     static const Simple simple[] = {
       {"play-sf", PLAY_SF, 1, "voice"}, {"play-list", PLAY_LIST, 1, "voice"},
       {"play-sfz", PLAY_SFZ, 1, "voice"},

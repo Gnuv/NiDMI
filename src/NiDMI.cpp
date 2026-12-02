@@ -22,6 +22,7 @@
 #include "config/SdCard.h"
 #include "audio/SdStream.h"
 #include "audio/Effects.h"     // the effects' PSRAM, in the memory report (§217)
+#include "audio/Instruments.h" // the instrument modules' (§378)
 #include "audio/SfzStore.h"
 #include "audio/SampleStore.h"
 #include "audio/SynthVoice.h"   // with the kits and the sounds: who holds the memory (§217)
@@ -327,15 +328,16 @@ static void announceMemory() {
     next = now + 1000;
     if (!nidmi_ws_abonne(NIDMI_ABO_CHARGE)) return;
     const auto kb = [](size_t b) { return (unsigned long)((b + 512) / 1024); };
-    char frame[200];
+    char frame[224];
     snprintf(frame, sizeof frame,
              "{\"psram\":[%lu,%lu,%lu],\"kits\":[%lu,%lu,%d],\"sounds\":%lu,\"heads\":[%lu,%lu],"
-             "\"streams\":%lu,\"synth\":%lu,\"fx\":%lu,\"internal\":[%lu,%lu]}",
+             "\"streams\":%lu,\"synth\":%lu,\"fx\":%lu,\"inst\":%lu,\"internal\":[%lu,%lu]}",
              kb(heap_caps_get_total_size(MALLOC_CAP_SPIRAM)), kb(heap_caps_get_free_size(MALLOC_CAP_SPIRAM)),
              kb(heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM)),
              kb(SfzStore::octets()), kb(SfzStore::BUDGET_PSRAM), SfzStore::enMemoire(),
              kb(SampleStore::octetsPsram()), kb(SdStream::headsBytes()), kb(SdStream::HEADS_BUDGET_BYTES),
              kb(SdStream::streamsBytes()), kb(SynthVoice::psramBytes()), kb(Effects::psramBytes()),
+             kb(Instruments::psramBytes()),
              kb(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)),
              kb(heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)));
     const bool forced = s_memoryNow;

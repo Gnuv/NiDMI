@@ -17,6 +17,7 @@ String nidmi_sections_json();            // NiDMI.cpp: where the loop spends its
 #include "../audio/DspBench.h"
 #include "../audio/SynthVoice.h"    // the synth voice beside the sampler (§210)
 #include "../audio/Effects.h"       // the effects of the card (§210)
+#include "../audio/Instruments.h"   // its instrument modules (§378)
 #include "../audio/modules/Module.h" // the modules this firmware carries (§284)
 #include "../audio/ProcessCosts.h"  // what each process costs on this card (§231)
 #include "../midi/MidiRouter.h"
@@ -187,6 +188,7 @@ void setupAudioAPI(AsyncWebServer& server) {
         const int8_t voix2Ici = AudioEngine::synth2DuSlot(ici);   // its second voice (§214), or null
         json += "\"synth2\":" + (voix2Ici >= 0 ? SynthVoice::status((uint8_t)voix2Ici) : String("null")) + ",";
         json += "\"fx\":" + Effects::status(ici) + ",";
+        json += "\"inst\":" + Instruments::status(ici) + ",";
         json += "\"slots\":" + AudioEngine::etatSlots() + ",";
         json += "\"sfz\":{";
         json += "\"chemin\":\"" + SfzStore::echapper(SfzStore::chemin(kitIci)) + "\",";
@@ -411,6 +413,9 @@ void setupAudioAPI(AsyncWebServer& server) {
                  + ",\"effects\":{";
         for (uint8_t i = 0; i < Modules::FX_COUNT; i++)          // the modules this firmware carries (§284)
             j += String(i ? "," : "") + "\"" + Modules::FX[i]->id + "\":" + String((unsigned)Modules::FX[i]->bytes);
+        j += "},\"instruments\":{";                                // one voice of each (§378)
+        for (uint8_t i = 0; i < Modules::INST_COUNT; i++)
+            j += String(i ? "," : "") + "\"" + Modules::INST[i]->id + "\":" + String((unsigned)Modules::INST[i]->bytes);
         j += String("},\"synth_voice\":") + String((unsigned)SynthVoice::bytesPerVoice())
                  + ",\"heads\":" + String((unsigned)SdStream::headsBytes()) + "}";
         request->send(200, "application/json", j);
@@ -442,6 +447,31 @@ void setupAudioAPI(AsyncWebServer& server) {
             return;
         }
         request->send(200, "application/json", Effects::status(ici));
+    });
+
+    /* THE INSTRUMENT MODULES, LIVE (§378): those of the cue that plays, whole — the cue's key `inst`
+     * (each with its block, group, channel, voices, gain and settings); empty: none. One that stays the
+     * same block keeps its ringing voices. A game gesture (Live.cpp). GET: their state. */
+    server.on("/api/audio/inst", HTTP_GET, [](AsyncWebServerRequest *request){
+        const int8_t sc = AudioEngine::slotCourant();
+        uint8_t ici = (sc >= 0) ? (uint8_t)sc : 0;
+        if (request->hasParam("slot")) ici = (uint8_t)constrain(request->getParam("slot")->value().toInt(), 0, AudioEngine::CUE_SLOTS - 1);
+        request->send(200, "application/json", Instruments::status(ici));
+    });
+    server.on("/api/audio/inst", HTTP_POST, [](AsyncWebServerRequest *request){
+        if (!request->hasParam("inst", true)) {
+            request->send(400, "application/json", "{\"status\":\"error\",\"message\":\"inst manquant : les instruments entiers de la cue\"}");
+            return;
+        }
+        const String keys = "inst=" + request->getParam("inst", true)->value() + ";";
+        String reason;
+        const int8_t sc = AudioEngine::slotCourant();
+        const uint8_t ici = (sc >= 0) ? (uint8_t)sc : 0;
+        if (!Instruments::configureFromCue(ici, keys, reason)) {
+            request->send(422, "application/json", "{\"status\":\"error\",\"message\":\"" + reason + "\"}");
+            return;
+        }
+        request->send(200, "application/json", Instruments::status(ici));
     });
 
     /* Réglages Plaits — la charge d'une CUE. Occasionnelle et courte, donc dans

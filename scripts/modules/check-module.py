@@ -56,7 +56,8 @@ void operator delete[](void* p, std::size_t) noexcept { std::free(p); }
 namespace Modules {
 const Param P[] = { @PARAMS@ };
 using Ops = @OPS@;
-const Module M = {"@ID@", "@PREFIX@", P, @NP@, Ops::bytes(), Ops::create, Ops::compute, Ops::clear, Ops::set};
+const Module M = {"@ID@", "@PREFIX@", P, @NP@, Ops::bytes(), Ops::create, Ops::compute, Ops::clear, Ops::set,
+                  @ROLE@, @OUTS@, 1, 8, @NOTE@};
 }
 using namespace Modules;
 
@@ -66,8 +67,10 @@ static unsigned rng = 22222;
 static float noise() { rng = rng * 1664525u + 1013904223u; return ((rng >> 8) / 8388608.0f - 1.0f) * 0.5f; }
 
 struct Stat { long nan = 0, inf = 0, loud = 0, denorm = 0, news = 0; float peak = 0; };
+static const bool IS_INST = @ISINST@;
 static void run(void* h, int blocks, int kind, Stat& s) {    // kind 0 noise, 1 impulses, 2 silence
   for (int b = 0; b < blocks; b++) {
+    if (IS_INST) kind = 2;                // a voice has no input: what it plays is the note
     for (int i = 0; i < N; i++) {
       float x = kind == 0 ? noise() : (kind == 1 ? ((b * N + i) % 4800 == 0 ? 1.0f : 0.0f) : 0.0f);
       inL[i] = x; inR[i] = kind == 0 ? noise() : x;
@@ -94,12 +97,63 @@ static float at(const Param& p, float f) {
   return p.octaves && p.lo > 0 ? p.lo * std::pow(p.hi / p.lo, f) : p.lo + (p.hi - p.lo) * f;
 }
 
+/* AN INSTRUMENT'S VOICE (§378): notes across the keyboard and the velocities, held then released,
+ * every parameter swept and jumped WHILE a note sounds; after the release, does it fall silent? */
+static float hz(int note) { return 440.0f * std::pow(2.0f, (note - 69) / 12.0f); }
+static int voice(void* h) {
+  Stat sweep, jumps, tail, cleared, silence;
+  const int notes[] = {0, 36, 60, 69, 96, 127};
+  for (int k = 0; k < (M.paramCount ? M.paramCount : 1); k++) {
+    for (int step = 0; step <= 8; step++) {
+      for (int j = 0; j < M.paramCount; j++) M.set(h, j, M.params[j].def);
+      if (M.paramCount) M.set(h, k, at(M.params[k], step / 8.0f));
+      const int n = notes[step % 6];
+      M.note(h, hz(n), 1.0f, step % 2 ? 1.0f : 0.3f);
+      run(h, 40, 2, sweep);
+      M.note(h, hz(n), 0.0f, 0.0f);
+      run(h, 40, 2, sweep);
+    }
+    M.note(h, hz(60), 1.0f, 1.0f);
+    for (int b = 0; b < 200 && M.paramCount; b++) { M.set(h, k, (b & 1) ? M.params[k].hi : M.params[k].lo); run(h, 1, 2, jumps); }
+    M.note(h, hz(60), 0.0f, 0.0f);
+    if (M.paramCount) M.set(h, k, M.params[k].def);
+  }
+  for (int j = 0; j < M.paramCount; j++) M.set(h, j, M.params[j].def);
+  for (int r = 0; r < 20; r++) {        // fast notes: retriggers, the last one held
+    M.note(h, hz(48 + r), 1.0f, 1.0f); run(h, 2, 2, tail);
+    M.note(h, hz(48 + r), 0.0f, 0.0f); run(h, 1, 2, tail);
+  }
+  M.note(h, hz(60), 1.0f, 1.0f);
+  run(h, 400, 2, tail);
+  M.note(h, hz(60), 0.0f, 0.0f);
+  run(h, 3750, 2, silence);            // 10 s after the release: finite, normal — and silent?
+  Stat last;
+  run(h, 40, 2, last);
+  M.clear(h);
+  run(h, 40, 2, cleared);
+  std::printf("{\"create\":true,\"bytes\":%u,\"create_news\":%ld,\"inst\":true,"
+              "\"sweep\":{\"nan\":%ld,\"inf\":%ld,\"loud\":%ld,\"news\":%ld,\"peak\":%g},"
+              "\"jumps\":{\"nan\":%ld,\"inf\":%ld,\"loud\":%ld,\"news\":%ld,\"peak\":%g},"
+              "\"tail\":{\"peak\":%g,\"nan\":%ld},"
+              "\"silence\":{\"nan\":%ld,\"inf\":%ld,\"denorm\":%ld,\"peak\":%g},\"released\":{\"peak\":%g},"
+              "\"cleared\":{\"peak\":%g}}\n",
+              (unsigned)M.bytes, 0L,
+              sweep.nan, sweep.inf, sweep.loud, sweep.news, sweep.peak,
+              jumps.nan, jumps.inf, jumps.loud, jumps.news, jumps.peak, tail.peak, tail.nan,
+              silence.nan, silence.inf, silence.denorm, silence.peak, last.peak, cleared.peak);
+  return 0;
+}
+
 int main() {
   void* mem = std::malloc(M.bytes);
   long before = g_news;
   void* h = M.create(mem, SR, M);
   long createNews = g_news - before;
   if (!h) { std::printf("{\"create\":false}\n"); return 0; }
+  if (IS_INST) {
+    if (createNews) { std::printf("{\"create\":true,\"bytes\":%u,\"create_news\":%ld}\n", (unsigned)M.bytes, createNews); return 0; }
+    return voice(h);
+  }
   Stat sweep, jumps, tail, cleared;
   for (int k = 0; k < M.paramCount; k++) {
     for (int step = 0; step <= 8; step++) {
@@ -189,8 +243,11 @@ def main():
         cfloat(p["def"]), cfloat(p["min"]), cfloat(p["max"]), "true" if p.get("scale") == "log" else "false")
         for p in m["params"])
     ops = ("FaustModule<%s>" % m["class"]) if m["kind"] == "faust" else m["class"]
+    inst = m.get("role") == "inst"
     src = (HARNESS.replace("@ID@", mid).replace("@HEADER@", m["header"]).replace("@PARAMS@", params)
-           .replace("@OPS@", ops).replace("@PREFIX@", m["prefix"]).replace("@NP@", str(len(m["params"]))))
+           .replace("@OPS@", ops).replace("@PREFIX@", m["prefix"]).replace("@NP@", str(len(m["params"])))
+           .replace("@ROLE@", "INST_ROLE" if inst else "FX_ROLE").replace("@OUTS@", str(int(m.get("outputs", 2))))
+           .replace("@NOTE@", "Ops::note" if inst else "nullptr").replace("@ISINST@", "true" if inst else "false"))
     with tempfile.TemporaryDirectory() as tmp:
         cpp, exe = os.path.join(tmp, "check.cpp"), os.path.join(tmp, "check")
         with open(cpp, "w") as f:
@@ -222,7 +279,7 @@ def main():
     else:
         res["bytes"] = r["bytes"]
         if r["bytes"] > 512 * 1024:
-            E.append("%d octets : plus de 512 Ko de PSRAM pour un effet" % r["bytes"])
+            E.append("%d octets : plus de 512 Ko de PSRAM pour un module" % r["bytes"])
         elif r["bytes"] > 32 * 1024:
             W.append("%d octets : au-delà de 32 Ko, l'état ne tient plus dans le cache de la carte (la leçon de freeverb, §209)" % r["bytes"])
         for phase, label in (("sweep", "balayage des paramètres"), ("jumps", "sauts min <-> max")):
@@ -233,9 +290,17 @@ def main():
                 E.append("%s : %d échantillon(s) au-delà de +36 dB (crête %.3g)" % (label, s["loud"], s["peak"]))
             if s["news"]:
                 E.append("%s : %d allocation(s) dans compute() — interdit sur le chemin audio" % (label, s["news"]))
+        if r.get("inst"):
+            if r["tail"]["nan"]:
+                E.append("notes rapides puis tenue : %d NaN" % r["tail"]["nan"])
+            if r["tail"]["peak"] < 1e-4 and r["sweep"]["peak"] < 1e-4:
+                E.append("la voix ne sonne jamais (freq, gate, gain : les curseurs de la note ?)")
+            if r["released"]["peak"] > 1e-4:
+                W.append("10 s après le relâchement, la voix sonne encore (crête %.3g) : la carte ne la libère "
+                         "jamais — un bourdon, ou une enveloppe sans Release" % r["released"]["peak"])
         s = r["silence"]
         if s["nan"] or s["inf"]:
-            E.append("silence après le bruit : %d NaN, %d infini(s)" % (s["nan"], s["inf"]))
+            E.append("silence après le %s : %d NaN, %d infini(s)" % ("relâchement" if r.get("inst") else "bruit", s["nan"], s["inf"]))
         if s["denorm"]:
             W.append("silence après le bruit : %d valeur(s) dénormale(s) en sortie — sur la carte, une queue qui coûte" % s["denorm"])
         if r["cleared"]["peak"] > 1e-6:

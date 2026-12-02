@@ -8,6 +8,7 @@
 
 #include "../audio/AudioEngine.h"
 #include "../audio/Effects.h"           // an effect's parameter as a target (§228)
+#include "../audio/Instruments.h"       // an instrument module's parameter (§378)
 #include "../mapping/MappingEngine.h"   // FluxRegistry
 #include "../mapping/Repertoire.h"      // cc.txt de la composition ouverte
 
@@ -98,6 +99,13 @@ static void poser(const Entree& e, uint8_t valeur, AudioEngine::Pour pour = Audi
         const float v = Effects::inOctaves(e.cible) ? spreadOctaves(valeur, e.min, e.max)
                                                     : etaler(valeur, e.min, e.max);
         Effects::setParam(e.cible, v, AudioEngine::masqueSlots(pour), e.groupe);
+        return;
+    }
+    /* An instrument module's parameter (§378): likewise, in its block's group. */
+    if (Instruments::isParam(e.cible)) {
+        const float v = Instruments::inOctaves(e.cible) ? spreadOctaves(valeur, e.min, e.max)
+                                                        : etaler(valeur, e.min, e.max);
+        Instruments::setParam(e.cible, v, AudioEngine::masqueSlots(pour), e.groupe);
         return;
     }
     const float v = etaler(valeur, e.min, e.max);

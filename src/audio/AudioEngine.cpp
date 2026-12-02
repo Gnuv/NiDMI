@@ -22,6 +22,7 @@
 #include "DspBench.h"
 #include "SynthVoice.h"
 #include "Effects.h"
+#include "Instruments.h"
 #include "ProcessCosts.h"
 #include "BlockLoads.h"
 #include "AudioIn.h"
@@ -420,6 +421,7 @@ static inline bool _forGroup(uint8_t group, const CueSlot& c, uint32_t bloc) {
  * lost there, a meter does not notice. */
 struct PeakBlock { uint32_t bloc = 0; uint16_t g = 0, d = 0; };
 PeakBlock kitPeak[SfzStore::MOTEURS], synthPeak[CUE_SLOTS], inputPeak[CUE_SLOTS];
+PeakBlock instPeak[CUE_SLOTS * Instruments::PER_SLOT];   // the instrument modules (§378)
 volatile int8_t   slotCurrent = -1;         // the cue that plays (loopTask writes, anyone reads)
 volatile int8_t   slotLeaving = -1;         // the one in its Release, -1 none
 
@@ -543,6 +545,7 @@ static void _drainSlot(uint8_t s) {
   _desarmerListes(s);
   for (const int8_t k : slots[s].kit) if (k >= 0) SfzStore::toutEteindre((uint8_t)k);
   Effects::clear(s);
+  Instruments::clear(s);
   slots[s].env = EnvCue{};
   slots[s].cut = 1.0f;
   if (blockEnvs) _resetBlockEnvs(blockEnvs[s]);
@@ -1089,6 +1092,7 @@ void rendreSlot(uint8_t s, uint8_t& underruns) {
   /* A free slot has nothing armed: only what the inspector plays in it. */
   if (c.state == SLOT_FREE && !voix) return;
   Effects::beginBlock(s);
+  Instruments::beginBlock(s);                 // the instrument modules posted (§378)
   _beginBlockEnvs(s);                         // its blocks' envelopes, this block's ramps (§272)                     // the chain a writer posted, adopted whole
   /* WHICH SUM EACH INSTRUMENT GOES INTO (§230): its group's, when that group has FX of its own;
    * else straight into the slot's mix. Asked once per block. */
@@ -1137,6 +1141,13 @@ void rendreSlot(uint8_t s, uint8_t& underruns) {
   if (ainBloc && mesurer)
     _notePeak(inputPeak[s], ainBloc, ainSrc == INPUT_RIGHT ? inputR : inputL,
               ainSrc == INPUT_LEFT ? inputL : inputR, ainK);
+  /* THE SLOT'S INSTRUMENT MODULES (§378): their lane, like the kits'. */
+  uint8_t instLane[Instruments::PER_SLOT];
+  uint32_t instBloc[Instruments::PER_SLOT];
+  for (uint8_t k = 0; k < Instruments::PER_SLOT; k++) {
+    instBloc[k] = Instruments::bloc(s, k);
+    instLane[k] = instBloc[k] ? laneOf(instBloc[k]) : DIRECT;
+  }
   /* One sum: the voices of that lane, and the kits and the synth voice when they are in it. */
   auto sum = [&](uint8_t want, float* l, float* r) {
     memset(l, 0, FRAMES * sizeof(float));
@@ -1166,6 +1177,18 @@ void rendreSlot(uint8_t s, uint8_t& underruns) {
       blockRamp(s, SfzStore::blocId((uint8_t)m), e, de);
       e *= g; de *= g;
       for (size_t i = 0; i < FRAMES; i++, e += de) { l[i] += sfzG[i] * e; r[i] += sfzD[i] * e; }
+    }
+    for (uint8_t k = 0; k < Instruments::PER_SLOT; k++) {
+      if (!instBloc[k] || instLane[k] != want) continue;
+      float e, de, pk;
+      blockRamp(s, instBloc[k], e, de);
+      if (Instruments::render(s, k, l, r, FRAMES, e, de, pk) && mesurer) {
+        PeakBlock& p = instPeak[s * Instruments::PER_SLOT + k];
+        const uint16_t v = (uint16_t)fminf(65535.0f, pk * 32767.0f);
+        p.bloc = instBloc[k];
+        if (v > p.g) p.g = v;
+        if (v > p.d) p.d = v;
+      }
     }
     if (synthSonne && synthLane == want) {
       float e, de;
@@ -1270,7 +1293,8 @@ float frequenceDeNote(uint8_t note) {
  * too (the frozen-voice defect, through another door). */
 bool lecteurPret() {
   return moteurCourant == -2 && (SampleStore::nombreCharges() > 0 || SfzStore::actif()
-                                 || SynthVoice::active(0) || SynthVoice::active(1));
+                                 || SynthVoice::active(0) || SynthVoice::active(1)
+                                 || Instruments::armed(0) || Instruments::armed(1));
 }
 
 void appliquer(const Evenement& e) {
@@ -1288,6 +1312,7 @@ void appliquer(const Evenement& e) {
       if (!(e.slots & (1u << s))) continue;
       CueSlot& c = slots[s];
       if (e.velo != 0) _notePourLesListes(e.note, e.canal, s, e.group);
+      Instruments::note(s, e.group, e.canal, e.note, e.velo);   // the instrument modules (§378)
       /* One voice: it takes every note. Two (§214): they take turns — a voice the guard
        * stopped is skipped, the other takes them all. The voice of another group's track
        * takes none (§221). */
@@ -2196,6 +2221,7 @@ uint32_t instrumentGroups() {
     const int8_t sv = c.synth;
     for (const int8_t kit : c.kit) if (kit >= 0) m |= 1u << _groupOf(c, SfzStore::blocId((uint8_t)kit));
     if (sv >= 0)  m |= 1u << _groupOf(c, SynthVoice::bloc((uint8_t)sv));
+    m |= Instruments::groups(s);                                        // §378
     if (banques) {
       const Banque& b = banques[banqueActive];
       for (uint8_t li = 0; li < b.n; li++) if (b.listes[li].slot == s) m |= 1u << _groupOf(c, b.listes[li].bloc);
@@ -2667,7 +2693,9 @@ uint8_t fixerGainBloc(uint32_t bloc, float gain, int8_t slot, bool instant) {
   if (tous) {
     SfzStore::fixerGainBloc(bloc, gain);
     SynthVoice::setBlockGain(bloc, gain);    // the synth voice is one block's too (§210)
+    Instruments::setBlockGain(bloc, gain);   // and an instrument module (§378)
   } else if (bloc) {
+    Instruments::setBlockGain(bloc, gain, slot);
     /* One slot's (§274): its kits and its synth voices, by what they are. */
     for (uint8_t i = 0; i < KITS_PER_SLOT; i++) {
       const int8_t k = slots[slot].kit[i];
@@ -2736,10 +2764,11 @@ uint8_t releverCretes(uint32_t* blocs, uint16_t* cretesG, uint16_t* cretesD, uin
   }
   /* The kits (one per engine) and the synth voices (one per slot), §220: each its block, beside
    * the sample voices. */
-  for (uint8_t t = 0; t < SfzStore::MOTEURS + 2 * CUE_SLOTS; t++) {
+  for (uint8_t t = 0; t < SfzStore::MOTEURS + 2 * CUE_SLOTS + CUE_SLOTS * Instruments::PER_SLOT; t++) {
     PeakBlock& p = (t < SfzStore::MOTEURS) ? kitPeak[t]
                  : (t < SfzStore::MOTEURS + CUE_SLOTS) ? synthPeak[t - SfzStore::MOTEURS]
-                 : inputPeak[t - SfzStore::MOTEURS - CUE_SLOTS];   // the audio input (AudioIn.h)
+                 : (t < SfzStore::MOTEURS + 2 * CUE_SLOTS) ? inputPeak[t - SfzStore::MOTEURS - CUE_SLOTS]   // the audio input (AudioIn.h)
+                 : instPeak[t - SfzStore::MOTEURS - 2 * CUE_SLOTS];                                        // §378
     const uint16_t pg = p.g, pd = p.d;
     if (!pg && !pd) continue;
     p.g = 0; p.d = 0;

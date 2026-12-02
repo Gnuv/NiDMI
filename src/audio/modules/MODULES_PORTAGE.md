@@ -1,7 +1,7 @@
 # Porter un module pour la carte NiDMI
 
-> Pour une IA comme pour quiconque (MESURES §284). Un module est un EFFET stéréo que la carte
-> fait tourner sur son cœur audio. Ce guide dit quoi écrire ; le **banc de conformité** dit si
+> Pour une IA comme pour quiconque (MESURES §284). Un module est un EFFET stéréo (rôle `fx`) ou un
+> INSTRUMENT (rôle `inst`, §378 : une voix, jouée N fois) que la carte fait tourner sur son cœur audio. Ce guide dit quoi écrire ; le **banc de conformité** dit si
 > c'est juste. Un module n'est fini que lorsque le banc est VERT.
 
 ## 1. Le plus court chemin : Faust
@@ -114,7 +114,24 @@ Vert, le module entre dans une recette (`recettes/*.json` du dépôt app, ou le 
 mesure en le jouant, et le banc avec `--carte` dit ce qu'il coûte réellement (part du cœur 1 : au-delà de
 ~15 %, une cue ne peut en porter que peu).
 
+## 4 bis. Un instrument : une voix Faust (MESURES §378)
+
+Un `.dsp` **sans entrée**, à une ou deux sorties, qui a les curseurs de la convention Faust `freq`, `gate` et
+`gain` : c'est UNE voix ; la carte (et le navigateur) en jouent `voices` par bloc et posent ces trois curseurs à
+chaque note — `gain` vaut la vélocité (0..1). L'importeur le reconnaît seul, écarte ces trois curseurs des
+paramètres et écrit `"role": "inst"`, `"voices": {"def": 4, "max": 8}` (`--voices 4:8`) :
+
+```faust
+freq = hslider("freq", 440, 20, 20000, 0.01);  gate = button("gate");  gain = hslider("gain", 0.5, 0, 1, 0.01);
+process = os.oscs(freq) * en.asr(attack, 1, release, gate) * gain;
+```
+
+La voix doit **retomber au silence** après `gate` 0 : une voix fermée sous −100 dB 40 blocs de suite est libérée
+(et ne coûte plus rien) ; le banc avertit si elle sonne encore 10 s après. Une note qui vole une voix la ferme un
+bloc puis la rouvre : l'enveloppe doit repartir sur un front de `gate`. Ligne de cue :
+`inst=<id>:<bloc>:<groupe>:<canal>:<voix>:<gain>:<réglages…>` (`Instruments.h`).
+
 ## 5. Ce qui n'est pas encore un module
 
-Les instruments (play-sf, play-list, play-sfz, Plaits), les effets à entrée latérale, les modules mono, les
+Les instruments d'avant (play-sf, play-list, play-sfz, Plaits), les effets à entrée latérale, les modules mono, les
 adaptateurs RNBO, Heavy et Cmajor : à venir (CONSTRUCTEUR_FIRMWARE.md, §8).

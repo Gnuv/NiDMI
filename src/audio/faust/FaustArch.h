@@ -51,10 +51,10 @@ class FaustDsp {
   virtual void compute(int count, FAUSTFLOAT** inputs, FAUSTFLOAT** outputs) = 0;
 };
 
-/* A parameter by its label ("cutoff", "Wet"…): what the route sets. At most
- * eight per class, which is more than the two filters here have. */
+/* A parameter by its label ("cutoff", "Wet"…): what the route sets. At most twelve per
+ * class: an instrument's eight parameters and its voice's freq, gate and gain (§378). */
 struct FaustParams : UI {
-  static constexpr int MAX = 8;
+  static constexpr int MAX = 12;
   const char* labels[MAX];
   FAUSTFLOAT* zones[MAX];
   int n = 0;

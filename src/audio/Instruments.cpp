@@ -1,0 +1,491 @@
+/* THE INSTRUMENT MODULES OF THE CARD — see Instruments.h. No instrument is named here: they are
+ * the modules of role "inst" this firmware carries (the generated registry, MESURES §378). -O3
+ * like every DSP kernel here (Effects.cpp, sfz16.c): the regime the costs are measured in. */
+#pragma GCC optimize ("O3")
+#include "Instruments.h"
+
+#include <esp_heap_caps.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/semphr.h>
+#include <math.h>
+#include "AudioEngine.h"
+#include "ProcessCosts.h"
+#include "BlockLoads.h"
+#include "modules/Module.h"
+
+namespace Instruments {
+namespace {
+
+constexpr size_t   MAX_FRAMES = 128;
+constexpr uint8_t  NONE = 0;                    // a kind is the module's index + 1 (Modules::INST)
+constexpr uint8_t  KINDS = Modules::INST_COUNT;
+constexpr float    QUIET = 1e-5f;               // -100 dB: a released voice under it is ending
+constexpr uint16_t QUIET_BLOCKS = 40;           // … for 40 blocks (100 ms): free again
+constexpr float    GAIN_GLIDE = 0.25f;          // a fader's move, over a few blocks
+
+inline const Modules::Module* moduleOf(uint8_t kind) {
+  return (kind > NONE && kind <= KINDS) ? Modules::INST[kind - 1] : nullptr;
+}
+
+struct Entry {
+  uint8_t  kind = NONE, group = 0, channel = 0, voices = 1;
+  uint32_t bloc = 0;
+  float    gain = 1.0f;
+  float    p[Modules::PARAMS_MAX] = {};
+};
+struct Set {
+  uint8_t n = 0, refused = 0;
+  Entry   e[PER_SLOT];
+};
+
+/* ONE VOICE: its DSP (PSRAM), and — the audio task's only — what it plays. */
+struct Voice {
+  uint8_t  note = 0;
+  bool     open = false;          // its gate
+  bool     sounding = false;      // rendered: open, or released and still ringing
+  bool     reopen = false;        // stolen: closed for this block, opened at the next
+  float    freq = 0.0f, vel = 0.0f;
+  uint16_t quiet = 0;
+  uint32_t age = 0;
+};
+
+/* THE PLACE OF ONE INSTRUMENT: its voices' DSP per kind (allocated by a writer, never freed) and
+ * what the audio task ran there last (another block starts from silence). */
+struct Unit {
+  void*    dsp[KINDS > 0 ? KINDS : 1][VOICES_MAX] = {};
+  Voice    v[VOICES_MAX];
+  uint8_t  kind = NONE;
+  uint32_t bloc = 0;
+  float    gainNow = 0.0f;
+  uint32_t clock = 0;
+};
+
+struct Slot {
+  Set               posted;
+  volatile uint32_t postedSeq = 0;
+  Set               running;
+  uint32_t          runningSeq = 0;
+  Unit              unit[PER_SLOT];
+};
+Slot slots[SLOTS];
+
+portMUX_TYPE      mux = portMUX_INITIALIZER_UNLOCKED;
+StaticSemaphore_t writersBuffer;
+SemaphoreHandle_t writers = nullptr;
+
+float tmpL[MAX_FRAMES], tmpR[MAX_FRAMES];     // audio-path scratch, internal RAM
+
+inline Slot* slotOf(uint8_t s) { return s < SLOTS ? &slots[s] : nullptr; }
+
+String valueOf(const String& params, const char* key) {
+  const String k = String(key) + "=";
+  int at = 0;
+  while (at < (int)params.length()) {
+    int end = params.indexOf(';', at);
+    if (end < 0) end = params.length();
+    String kv = params.substring(at, end);
+    kv.trim();
+    if (kv.startsWith(k)) return kv.substring(k.length());
+    at = end + 1;
+  }
+  return String();
+}
+
+inline float clampTo(float v, const Modules::Param& s) { return v != v ? s.def : (v < s.lo ? s.lo : (v > s.hi ? s.hi : v)); }
+inline float clampGain(float g) { return g != g ? 1.0f : (g < 0.0f ? 0.0f : (g > 4.0f ? 4.0f : g)); }
+
+/* "<module>:<block>:<group>:<channel>:<voices>:<gain>:<setting 1>…". False: not a module of
+ * role "inst" this firmware carries. */
+bool parseEntry(const String& item, Entry& x) {
+  constexpr uint8_t FIELDS = 6 + Modules::PARAMS_MAX;
+  String f[FIELDS];
+  uint8_t n = 0;
+  for (int at = 0; n < FIELDS;) {
+    const int end = item.indexOf(':', at);
+    f[n++] = item.substring(at, end < 0 ? item.length() : end);
+    if (end < 0) break;
+    at = end + 1;
+  }
+  uint8_t index = 0;
+  const Modules::Module* m = Modules::findInst(f[0].c_str(), &index);
+  if (!m) return false;
+  x.kind    = index + 1;
+  x.bloc    = (uint32_t)f[1].toInt();
+  x.group   = (uint8_t)constrain(f[2].toInt(), 0, (long)AudioEngine::GROUP_MAX);
+  x.channel = (uint8_t)constrain(f[3].toInt(), 0, 16L);
+  const long v = (n > 4 && f[4].length()) ? f[4].toInt() : (long)m->voicesDef;
+  x.voices  = (uint8_t)constrain(v, 1L, (long)(m->voicesMax ? m->voicesMax : VOICES_MAX));
+  x.gain    = (n > 5 && f[5].length()) ? clampGain(f[5].toFloat()) : 1.0f;
+  for (uint8_t i = 0; i < m->paramCount; i++)
+    x.p[i] = (6 + i < n && f[6 + i].length()) ? clampTo(f[6 + i].toFloat(), m->params[i]) : m->params[i].def;
+  return true;
+}
+
+void parse(const String& params, Set& c) {
+  c = Set();
+  const String list = valueOf(params, "inst");
+  for (int at = 0; at < (int)list.length();) {
+    int end = list.indexOf(',', at);
+    if (end < 0) end = list.length();
+    String item = list.substring(at, end);
+    item.trim();
+    if (item.length()) {
+      Entry x;
+      if (c.n < PER_SLOT && parseEntry(item, x)) c.e[c.n++] = x;
+      else c.refused++;
+    }
+    at = end + 1;
+  }
+}
+
+/* Its first `voices` DSPs of `kind`, built if missing (a writer: never the audio task). */
+bool ensure(Unit& u, uint8_t kind, uint8_t voices, String& reason) {
+  const Modules::Module* m = moduleOf(kind);
+  if (!m) return false;
+  for (uint8_t i = 0; i < voices && i < VOICES_MAX; i++) {
+    void*& d = u.dsp[kind - 1][i];
+    if (d) continue;
+    void* raw = heap_caps_malloc(m->bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    void* h = raw ? m->create(raw, (int)AudioEngine::SAMPLE_RATE, *m) : nullptr;
+    if (!h) {
+      if (raw) heap_caps_free(raw);
+      reason = String(m->id) + ": " + m->bytes + " B of PSRAM not available for voice " + (i + 1);
+      return false;
+    }
+    __sync_synchronize();
+    d = h;
+  }
+  return true;
+}
+
+void lockWriters() {
+  if (!writers) {
+    portENTER_CRITICAL(&mux);
+    if (!writers) writers = xSemaphoreCreateMutexStatic(&writersBuffer);
+    portEXIT_CRITICAL(&mux);
+  }
+  xSemaphoreTake(writers, portMAX_DELAY);
+}
+void unlockWriters() { xSemaphoreGive(writers); }
+
+/* THE SET POSTED: each instrument in the unit that ran its block (its voices keep ringing), else
+ * a free one; its voices' DSP allocated; then published whole. One refused is left out, and said. */
+bool post(Slot& s, Set& c, String& reason) {
+  lockWriters();
+  Set prev;
+  portENTER_CRITICAL(&mux);
+  prev = s.posted;
+  portEXIT_CRITICAL(&mux);
+  uint8_t unitOf[PER_SLOT];
+  bool used[PER_SLOT] = {}, bound[PER_SLOT] = {};
+  for (uint8_t j = 0; j < c.n; j++)
+    for (uint8_t k = 0; k < prev.n; k++)
+      if (prev.e[k].kind == c.e[j].kind && prev.e[k].bloc == c.e[j].bloc && !used[k]) {
+        unitOf[j] = k; used[k] = bound[j] = true;
+        break;
+      }
+  for (uint8_t j = 0; j < c.n; j++) {
+    if (bound[j]) continue;
+    for (uint8_t u = 0; u < PER_SLOT; u++) if (!used[u]) { unitOf[j] = u; used[u] = true; break; }
+  }
+  /* The units follow the entries' positions: reorder so that entry j runs in unit j. */
+  Set out;
+  out.refused = c.refused;
+  bool ok = true;
+  Entry byUnit[PER_SLOT];
+  bool has[PER_SLOT] = {};
+  for (uint8_t j = 0; j < c.n; j++) { byUnit[unitOf[j]] = c.e[j]; has[unitOf[j]] = true; }
+  for (uint8_t u = 0; u < PER_SLOT; u++) {
+    if (!has[u]) { out.e[u] = Entry(); continue; }
+    if (!ensure(s.unit[u], byUnit[u].kind, byUnit[u].voices, reason)) { ok = false; out.refused++; out.e[u] = Entry(); continue; }
+    out.e[u] = byUnit[u];
+  }
+  out.n = PER_SLOT;                 // by position: an empty entry (kind NONE) is a free unit
+  portENTER_CRITICAL(&mux);
+  s.posted = out;
+  s.postedSeq = s.postedSeq + 1;
+  portEXIT_CRITICAL(&mux);
+  unlockWriters();
+  return ok;
+}
+
+bool setSet(uint8_t slot, const String& params, String& reason) {
+  Slot* s = slotOf(slot);
+  if (!s) return false;
+  Set c;
+  parse(params, c);
+  const uint8_t said = c.refused;
+  const bool ok = post(*s, c, reason);
+  if (said) {
+    if (reason.length()) reason += "; ";
+    reason += String(said) + " instrument(s) refused: a cue holds " + PER_SLOT + ", of the kinds " + Modules::instIds();
+  }
+  return ok && !said;
+}
+
+inline float hzOf(uint8_t note) { return 440.0f * powf(2.0f, ((float)note - 69.0f) / 12.0f); }
+
+void silence(Unit& u) {
+  for (Voice& v : u.v) v = Voice();
+  u.kind = NONE;
+  u.bloc = 0;
+  u.gainNow = 0.0f;
+}
+
+}  // namespace
+
+bool configureFromCue(uint8_t slot, const String& params, String& reason) { return setSet(slot, params, reason); }
+
+void off(uint8_t slot) {
+  Slot* s = slotOf(slot);
+  if (!s) return;
+  portENTER_CRITICAL(&mux);
+  s->posted = Set();
+  s->postedSeq = s->postedSeq + 1;
+  portEXIT_CRITICAL(&mux);
+}
+
+bool setParam(const char* name, float value, uint8_t mask, uint8_t group, uint32_t bloc) {
+  uint8_t mi = 0, i = 0;
+  if (!Modules::findInstParam(name, mi, i)) return false;
+  const uint8_t kind = mi + 1;
+  const float v = clampTo(value, Modules::INST[mi]->params[i]);
+  portENTER_CRITICAL(&mux);
+  for (uint8_t s = 0; s < SLOTS; s++) {
+    if (!(mask & (1u << s))) continue;
+    Set& c = slots[s].posted;
+    bool any = false;
+    for (uint8_t j = 0; j < c.n; j++)
+      if (c.e[j].kind == kind && (group == 0 || c.e[j].group == group) && (bloc == 0 || c.e[j].bloc == bloc)) {
+        c.e[j].p[i] = v; any = true;
+      }
+    if (any) slots[s].postedSeq = slots[s].postedSeq + 1;
+  }
+  portEXIT_CRITICAL(&mux);
+  return true;
+}
+
+bool isParam(const char* name) {
+  uint8_t mi, i;
+  return Modules::findInstParam(name, mi, i);
+}
+
+bool inOctaves(const char* name) {
+  uint8_t mi, i;
+  return Modules::findInstParam(name, mi, i) && Modules::INST[mi]->params[i].octaves;
+}
+
+uint8_t setBlockGain(uint32_t bloc, float gain, int8_t slot) {
+  if (!bloc) return 0;
+  const float g = clampGain(gain);
+  uint8_t n = 0;
+  portENTER_CRITICAL(&mux);
+  for (uint8_t s = 0; s < SLOTS; s++) {
+    if (slot >= 0 && slot != (int8_t)s) continue;
+    Set& c = slots[s].posted;
+    bool any = false;
+    for (uint8_t j = 0; j < c.n; j++) if (c.e[j].kind != NONE && c.e[j].bloc == bloc) { c.e[j].gain = g; any = true; n++; }
+    if (any) slots[s].postedSeq = slots[s].postedSeq + 1;
+  }
+  portEXIT_CRITICAL(&mux);
+  return n;
+}
+
+bool armed(uint8_t slot) {
+  const Slot* s = slotOf(slot);
+  if (!s) return false;
+  for (uint8_t j = 0; j < s->posted.n; j++) if (s->posted.e[j].kind != NONE) return true;
+  return false;
+}
+
+uint32_t groups(uint8_t slot) {
+  const Slot* s = slotOf(slot);
+  if (!s) return 0;
+  uint32_t m = 0;
+  for (uint8_t j = 0; j < s->running.n; j++)
+    if (s->running.e[j].kind != NONE && s->running.e[j].group <= AudioEngine::GROUP_MAX) m |= 1u << s->running.e[j].group;
+  return m;
+}
+
+void beginBlock(uint8_t slot) {
+  Slot* s = slotOf(slot);
+  if (!s || s->postedSeq == s->runningSeq) return;
+  portENTER_CRITICAL(&mux);
+  s->running = s->posted;
+  s->runningSeq = s->postedSeq;
+  portEXIT_CRITICAL(&mux);
+  for (uint8_t u = 0; u < PER_SLOT; u++) {
+    Unit& un = s->unit[u];
+    const Entry& x = s->running.e[u];
+    const Modules::Module* m = moduleOf(x.kind);
+    if (!m) { if (un.kind != NONE) silence(un); continue; }
+    if (un.kind != x.kind || un.bloc != x.bloc) {          // another block here: from silence
+      for (uint8_t i = 0; i < VOICES_MAX; i++) if (un.dsp[x.kind - 1][i]) m->clear(un.dsp[x.kind - 1][i]);
+      silence(un);
+      un.kind = x.kind;
+      un.bloc = x.bloc;
+      un.gainNow = x.gain;
+    }
+    for (uint8_t i = 0; i < x.voices; i++) {
+      void* d = un.dsp[x.kind - 1][i];
+      if (d) for (uint8_t k = 0; k < m->paramCount; k++) m->set(d, k, x.p[k]);
+    }
+    for (uint8_t i = x.voices; i < VOICES_MAX; i++) {        // fewer voices than before: they go
+      if (un.v[i].sounding && un.dsp[x.kind - 1][i]) m->clear(un.dsp[x.kind - 1][i]);
+      un.v[i] = Voice();
+    }
+  }
+}
+
+void note(uint8_t slot, uint8_t group, uint8_t channel, uint8_t n, uint8_t velocity) {
+  Slot* s = slotOf(slot);
+  if (!s) return;
+  for (uint8_t u = 0; u < PER_SLOT; u++) {
+    const Entry& x = s->running.e[u];
+    Unit& un = s->unit[u];
+    const Modules::Module* m = moduleOf(x.kind);
+    if (!m || un.kind != x.kind) continue;
+    if (group != AudioEngine::GROUP_ALL && x.group != group) continue;       // another group's (§221)
+    if (x.channel && channel && x.channel != channel) continue;               // its track's channel (§210)
+    if (velocity == 0) {
+      for (uint8_t i = 0; i < x.voices; i++) {
+        Voice& v = un.v[i];
+        if (v.open && v.note == n) {
+          v.open = false; v.reopen = false;
+          if (void* d = un.dsp[x.kind - 1][i]) m->note(d, v.freq, 0.0f, v.vel);
+        }
+      }
+      continue;
+    }
+    /* Which voice: the one that plays this note, else a free one, else the oldest. */
+    int8_t pick = -1;
+    for (uint8_t i = 0; i < x.voices && pick < 0; i++) if (un.v[i].sounding && un.v[i].note == n) pick = i;
+    for (uint8_t i = 0; i < x.voices && pick < 0; i++) if (!un.v[i].sounding && un.dsp[x.kind - 1][i]) pick = i;
+    if (pick < 0) {
+      uint32_t oldest = UINT32_MAX;
+      for (uint8_t i = 0; i < x.voices; i++) if (un.dsp[x.kind - 1][i] && un.v[i].age < oldest) { oldest = un.v[i].age; pick = i; }
+    }
+    if (pick < 0) continue;
+    Voice& v = un.v[pick];
+    void* d = un.dsp[x.kind - 1][pick];
+    const bool wasOpen = v.open;
+    v.note = n;
+    v.freq = hzOf(n);
+    v.vel = (float)velocity / 127.0f;
+    v.age = ++un.clock;
+    v.quiet = 0;
+    v.sounding = true;
+    v.open = true;
+    if (wasOpen) { v.reopen = true; m->note(d, v.freq, 0.0f, v.vel); }   // closed one block: the envelope starts over
+    else         { v.reopen = false; m->note(d, v.freq, 1.0f, v.vel); }
+  }
+}
+
+uint32_t bloc(uint8_t slot, uint8_t i) {
+  const Slot* s = slotOf(slot);
+  return (s && i < PER_SLOT && s->running.e[i].kind != NONE) ? s->running.e[i].bloc : 0;
+}
+
+bool render(uint8_t slot, uint8_t i, float* l, float* r, size_t frames, float e0, float de, float& peak) {
+  peak = 0.0f;
+  Slot* s = slotOf(slot);
+  if (!s || i >= PER_SLOT || frames > MAX_FRAMES) return false;
+  const Entry& x = s->running.e[i];
+  Unit& un = s->unit[i];
+  const Modules::Module* m = moduleOf(x.kind);
+  if (!m || un.kind != x.kind) return false;
+  /* The fader, glided block by block; the envelope of the block, sample by sample. */
+  const float g0 = un.gainNow;
+  un.gainNow += (x.gain - un.gainNow) * GAIN_GLIDE;
+  if (fabsf(x.gain - un.gainNow) < 1e-4f) un.gainNow = x.gain;
+  const float dg = (un.gainNow - g0) / float(frames);
+  bool any = false;
+  for (uint8_t k = 0; k < x.voices; k++) {
+    Voice& v = un.v[k];
+    void* d = un.dsp[x.kind - 1][k];
+    if (!v.sounding || !d) continue;
+    const uint32_t t = ESP.getCycleCount();
+    float* in[2]  = {tmpL, tmpR};
+    float* out[2] = {tmpL, tmpR};
+    m->compute(d, (int)frames, in, out);
+    if (v.reopen) { v.reopen = false; m->note(d, v.freq, 1.0f, v.vel); }
+    const float* b = m->outputs > 1 ? tmpR : tmpL;
+    float e = e0, gg = g0, vp = 0.0f;
+    for (size_t n = 0; n < frames; n++, e += de, gg += dg) {
+      const float k2 = e * gg;
+      const float a = tmpL[n], c = b[n];
+      l[n] += a * k2;
+      r[n] += c * k2;
+      const float aa = fabsf(a) > fabsf(c) ? fabsf(a) : fabsf(c);
+      if (aa > vp) vp = aa;
+    }
+    if (!v.open) {
+      if (vp < QUIET) { if (++v.quiet >= QUIET_BLOCKS) v.sounding = false; }
+      else v.quiet = 0;
+    }
+    if (vp * un.gainNow > peak) peak = vp * un.gainNow;
+    any = true;
+    const uint32_t dt = ESP.getCycleCount() - t;
+    ProcessCosts::note(ProcessCosts::INST + (x.kind - 1), dt, (uint32_t)frames);
+    BlockLoads::add(1, x.bloc, dt);
+  }
+  return any;
+}
+
+void clear(uint8_t slot) {
+  Slot* s = slotOf(slot);
+  if (!s) return;
+  for (Unit& u : s->unit) {
+    for (uint8_t k = 0; k < KINDS; k++)
+      for (uint8_t i = 0; i < VOICES_MAX; i++) if (u.dsp[k][i]) Modules::INST[k]->clear(u.dsp[k][i]);
+    silence(u);
+  }
+}
+
+uint32_t bytesOf(const char* kind) {
+  const Modules::Module* m = Modules::findInst(kind);
+  return m ? m->bytes : 0;
+}
+
+uint32_t psramBytes() {
+  uint32_t n = 0;
+  for (const Slot& s : slots)
+    for (const Unit& u : s.unit)
+      for (uint8_t k = 0; k < KINDS; k++)
+        for (uint8_t i = 0; i < VOICES_MAX; i++) if (u.dsp[k][i]) n += Modules::INST[k]->bytes;
+  return n;
+}
+
+String status(uint8_t slot) {
+  const Slot* s = slotOf(slot);
+  if (!s) return "null";
+  Set c;
+  portENTER_CRITICAL(&mux);
+  c = s->posted;
+  portEXIT_CRITICAL(&mux);
+  String j = "{\"set\":[";
+  char b[128];
+  bool first = true;
+  for (uint8_t i = 0; i < c.n; i++) {
+    const Entry& x = c.e[i];
+    const Modules::Module* m = moduleOf(x.kind);
+    if (!m) continue;
+    uint8_t sounding = 0;
+    for (uint8_t k = 0; k < x.voices; k++) if (s->unit[i].v[k].sounding) sounding++;
+    snprintf(b, sizeof b, "%s{\"kind\":\"%s\",\"bloc\":%lu,\"group\":%u,\"channel\":%u,\"voices\":%u,\"sounding\":%u,\"gain\":%.3f",
+             first ? "" : ",", m->id, (unsigned long)x.bloc, (unsigned)x.group, (unsigned)x.channel,
+             (unsigned)x.voices, (unsigned)sounding, x.gain);
+    first = false;
+    j += b;
+    for (uint8_t k = 0; k < m->paramCount; k++) {
+      snprintf(b, sizeof b, ",\"%s\":%.3f", m->params[k].id, x.p[k]);
+      j += b;
+    }
+    j += "}";
+  }
+  snprintf(b, sizeof b, "],\"max\":%u,\"refused\":%u}", (unsigned)PER_SLOT, (unsigned)c.refused);
+  j += b;
+  return j;
+}
+
+}  // namespace Instruments

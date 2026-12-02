@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""A Faust .dsp becomes a module of the card (MESURES §284) — nothing else to write.
+"""A Faust .dsp becomes a module of the card (MESURES §284) — nothing else to write. An effect
+(2 inputs, 2 outputs) or an INSTRUMENT (§378): one voice, no input, 1 or 2 outputs, and the Faust
+convention's `freq`, `gate` (and `gain`, the velocity) sliders — the note, which the card sets.
 
     python3 scripts/modules/import-faust.py <file.dsp> <id> [--prefix lp] [--label "Low Pass"]
             [--family filter] [--license mit] [--author "…"] [--class FaustLowpass]
@@ -72,6 +74,7 @@ def main():
     a.add_argument("--author", default="NiDMI")
     a.add_argument("--origin", default="own")
     a.add_argument("--class", dest="cls")
+    a.add_argument("--voices", type=int, help="an instrument: the voices a block gets by default")
     o = a.parse_args()
 
     errors = []
@@ -122,11 +125,17 @@ def main():
     with open(path, "w", encoding="utf-8") as f:
         f.write(code)
 
+    # AN INSTRUMENT (§378): one voice — no input, and the Faust convention's freq and gate (gain,
+    # the velocity, optional). Those three are the NOTE, set by the card, never parameters.
+    labels = {it["label"] for it in sliders(fj.get("ui", []))}
+    role = "inst" if fj.get("inputs") == 0 and {"freq", "gate"} <= labels else "fx"
     kept = {p.get("zone") or p["id"]: p for p in old.get("params", [])}
     params = []
     for it in sliders(fj.get("ui", [])):
         meta = meta_of(it)
         zone = it["label"]
+        if role == "inst" and zone in ml.VOICE_ZONES:
+            continue
         was = kept.get(zone, {})
         p = {"id": was.get("id") or param_id(zone), "zone": zone, "label": was.get("label") or zone,
              "min": it.get("min", 0), "max": it.get("max", 1), "def": it.get("init", 0),
@@ -146,7 +155,7 @@ def main():
     m = {
         "id": mid,
         "label": o.label or old.get("label") or fj.get("name") or mid,
-        "role": "fx",
+        "role": role,
         "family": old.get("family") or o.family,
         "kind": "faust",
         "source": dsp_name,
@@ -157,6 +166,11 @@ def main():
         "outputs": fj.get("outputs"),
         "params": params,
     }
+    if role == "inst":
+        v = old.get("voices") or {"def": 4, "max": ml.VOICES_MAX}
+        if o.voices:
+            v = {"def": max(1, min(o.voices, ml.VOICES_MAX)), "max": max(v.get("max", ml.VOICES_MAX), min(o.voices, ml.VOICES_MAX))}
+        m["voices"] = v
     if old.get("ui"):
         m["ui"] = old["ui"]
     m["provenance"] = old.get("provenance") or {

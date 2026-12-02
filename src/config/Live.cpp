@@ -39,7 +39,7 @@ const char* const GESTES[] = {
   // les effets (§210)
   "/api/audio/test", "/api/audio/params", "/api/audio/stop", "/api/audio/resume",
   "/api/audio/sampler/jouer", "/api/audio/sampler/gain", "/api/audio/liste/jouer",
-  "/api/audio/sfz", "/api/audio/fx",
+  "/api/audio/sfz", "/api/audio/fx", "/api/audio/inst",
   // le volume de sortie de la carte : la tranche du Dispositif (§369)
   "/api/audio/output",
   // les reglages d'un script (son code est refuse dans la route), et un CC

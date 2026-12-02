@@ -13,7 +13,9 @@ PREFIX_RE = re.compile(r"^[a-z][a-z0-9]{0,5}$")
 PARAM_RE = re.compile(r"^[a-z][a-z0-9_]*$")
 CARD_NAME_MAX = 15            # CcMap: char cible[16]
 PARAMS_MAX = 8                # FaustModule ZONES_MAX
-ROLES = {"fx"}
+ROLES = {"fx", "inst"}
+VOICES_MAX = 8                # Instruments::VOICES_MAX
+VOICE_ZONES = ("freq", "gate", "gain")   # an instrument's voice: the Faust convention (§378)
 KINDS = {"faust", "cpp"}
 # The project's rule (25/10): permissive licences only — or our own.
 LICENSES = {"proprietary", "mit", "bsd-2-clause", "bsd-3-clause", "isc", "zlib", "apache-2.0",
@@ -57,7 +59,16 @@ def check(m, folder=None):
         e.append("kind « %s » : %s" % (m.get("kind"), sorted(KINDS)))
     if not PREFIX_RE.match(m.get("prefix", "")):
         e.append("prefix « %s » : une lettre puis 0 à 5 lettres ou chiffres" % m.get("prefix"))
-    if m.get("inputs", 2) != 2 or m.get("outputs", 2) != 2:
+    if m.get("role") == "inst":
+        if m.get("inputs", 0) != 0 or m.get("outputs") not in (1, 2):
+            e.append("un instrument est UNE voix : 0 entrée, 1 ou 2 sorties")
+        v = m.get("voices") or {}
+        try:
+            if not 1 <= int(v.get("def", 0)) <= int(v.get("max", 0)) <= VOICES_MAX:
+                e.append("voices : 1 <= def <= max <= %d" % VOICES_MAX)
+        except (TypeError, ValueError):
+            e.append("voices : {\"def\": …, \"max\": …}, des entiers")
+    elif m.get("inputs", 2) != 2 or m.get("outputs", 2) != 2:
         e.append("un effet est stéréo : 2 entrées, 2 sorties (Faust : process = fx, fx;)")
     if not m.get("class"):
         e.append("class manquante (la classe C++)")
@@ -81,6 +92,8 @@ def check(m, folder=None):
         seen.add(pid)
         if pid == "volume":
             e.append("« volume » est le gain du bloc, pas un paramètre de module")
+        if m.get("role") == "inst" and (p.get("zone") or pid) in VOICE_ZONES:
+            e.append("« %s » : freq, gate et gain sont la NOTE de la voix, pas des paramètres" % pid)
         if m.get("prefix") and len(card_name(m, p)) > CARD_NAME_MAX:
             e.append("« %s » : %d caractères au plus pour le nom de carte" % (card_name(m, p), CARD_NAME_MAX))
         try:

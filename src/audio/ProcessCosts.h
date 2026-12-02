@@ -31,7 +31,8 @@ enum Kind : uint8_t {
   PLAY_SFZ,                      // a kit voice (core 1)
   PLAITS,                        // a Plaits voice, engine 0 (core 0) — engine e is PLAITS + e
   FX = PLAITS + 24,              // an effect (core 1): module i of the registry is FX + i (§284)
-  KINDS = FX + Modules::FX_COUNT
+  INST = FX + Modules::FX_COUNT, // an instrument module's voice (core 1): INST + i (§378)
+  KINDS = INST + Modules::INST_COUNT
 };
 
 /* At start: the meters (PSRAM), and what this firmware measured before. Once. */

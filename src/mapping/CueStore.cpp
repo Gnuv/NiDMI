@@ -8,6 +8,7 @@
 #include "../audio/SfzStore.h"
 #include "../audio/SynthVoice.h"   // the synth voice beside the sampler (§210)
 #include "../audio/Effects.h"      // the low-pass and the reverb (§210)
+#include "../audio/Instruments.h"  // the instrument modules (§378)
 #include "../audio/AudioIn.h"      // the AMYboard's audio input (MESURES §348)
 #include "../server/ServerCore.h"     // nidmi_ws_pousser : la carte ANNONCE son etat
 #include "../config/EcrituresDifferees.h"
@@ -268,6 +269,7 @@ namespace {
          * block's, in that slot. */
         if (!strcmp(n, "gain")) AudioEngine::fixerGainBloc(bl, v, slot, instant);
         else if (Effects::isParam(n)) Effects::setParam(n, v, (uint8_t)(1u << slot), 0, bl);
+        else if (Instruments::isParam(n)) Instruments::setParam(n, v, (uint8_t)(1u << slot), 0, bl);   // §378
         continue;
       }
       if      (!strcmp(n, "harmonics"))  { p.harmonics = v; toucheParams = true; }
@@ -322,6 +324,7 @@ static void _nettoyerSlot(uint8_t s) {
     if (k >= 0) { String r; SfzStore::proposer((uint8_t)k, "", r); kits = true; }   // the engine lets go of its kit
   }
   Effects::off(s);
+  Instruments::off(s);
   AudioEngine::libererSlot(s);
   if (kits && SfzStore::enMemoire()) SfzStore::entretenir(_sfzEmployes());
 }
@@ -376,6 +379,9 @@ static void _routerSlot(uint8_t s, const String& params) {
   String raison;
   if (!Effects::configureFromCue(s, params, raison))
     Serial.printf("[cues] effects refused: %s\n", raison.c_str());
+  raison = "";
+  if (!Instruments::configureFromCue(s, params, raison))
+    Serial.printf("[cues] instruments refused: %s\n", raison.c_str());
 }
 
 /* WHAT GOES ON (§212, §238): what the leaving slot plays that the arriving cue plays too — a kit

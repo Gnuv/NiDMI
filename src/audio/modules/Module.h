@@ -8,13 +8,17 @@
  * recipe keeps — a module left out is not even compiled. The card declares what it carries
  * (GET /api/audio/modules) and the app draws its menus, faceplates and cue keys from it.
  *
- * What the audio path sees of a module — an effect, stereo in, stereo out:
+ * Two ROLES (§378). An EFFECT (fx), stereo in, stereo out. An INSTRUMENT (inst): ONE VOICE, no
+ * input, one or two outputs — the card plays `voices` of them (Instruments.h), each a note: the
+ * voice's freq (Hz), gate (0/1) and gain (velocity, 0..1) are set by note(), never by the cue.
+ * What the audio path sees of a module:
  *   create(mem, rate, self)  build it in `bytes` of PSRAM the card gives (a writer, never the
  *                            audio task); returns the handle, or null;
  *   compute(h, n, in, out)   n frames (at most 128), in[0..1] -> out[0..1], never in place;
  *                            no allocation, no lock, no I/O;
  *   clear(h)                 forget its state: the next block starts from silence;
- *   set(h, i, v)             parameter i (module.json order), already within its bounds.
+ *   set(h, i, v)             parameter i (module.json order), already within its bounds;
+ *   note(h, freq, gate, gain) an instrument's voice: the note it plays (null for an effect).
  * A Faust class gets all four from FaustModule<T> (FaustModule.h): a Faust module has no C++
  * written by hand. */
 #include <stdint.h>
@@ -34,6 +38,9 @@ typedef void* (*CreateFn)(void* mem, int sampleRate, const Module& self);
 typedef void  (*ComputeFn)(void* h, int frames, float** in, float** out);
 typedef void  (*ClearFn)(void* h);
 typedef void  (*SetFn)(void* h, uint8_t i, float v);
+typedef void  (*NoteFn)(void* h, float freq, float gate, float gain);
+
+enum Role : uint8_t { FX_ROLE = 0, INST_ROLE = 1 };
 
 struct Module {
   const char*  id;      // "low-pass", in dashes: the cue's key and the app's procFile
@@ -45,6 +52,11 @@ struct Module {
   ComputeFn    compute;
   ClearFn      clear;
   SetFn        set;
+  Role         role;
+  uint8_t      outputs;       // an instrument's voice: 1 (mono, both sides) or 2
+  uint8_t      voicesDef;     // an instrument: the voices a block gets by default, and at most
+  uint8_t      voicesMax;
+  NoteFn       note;          // an instrument's voice; null for an effect
 };
 
 }  // namespace Modules
@@ -55,14 +67,20 @@ namespace Modules {
 
 /* The effects this firmware carries, in the registry's order (generated). */
 extern const Module* const FX[FX_COUNT > 0 ? FX_COUNT : 1];
+/* The instruments (§378), likewise. */
+extern const Module* const INST[INST_COUNT > 0 ? INST_COUNT : 1];
 
 /* The module of that id, or null — and its index. */
 const Module* find(const char* id, uint8_t* index = nullptr);
 /* The module and parameter whose card name (prefix_id, "lp_cutoff") is `name`; false if none. */
 bool findParam(const char* name, uint8_t& module, uint8_t& param);
+/* The same, among the instruments (§378). */
+const Module* findInst(const char* id, uint8_t* index = nullptr);
+bool findInstParam(const char* name, uint8_t& module, uint8_t& param);
 /* What the card declares (GET /api/audio/modules): every module's module.json, as generated. */
 const char* json();
 /* The ids, comma-separated ("low-pass,ambience"): what a refusal says a cue may hold. */
 const char* ids();
+const char* instIds();
 
 }  // namespace Modules
