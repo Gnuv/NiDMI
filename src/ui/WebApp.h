@@ -1,5 +1,5 @@
 #pragma once
-// THE WEB APP, IN A PARTITION OF ITS OWN (MESURES §388, PROPOSITION_PARTITION_APP.md of the app repo).
+// THE WEB APP, IN A PARTITION OF ITS OWN (MESURES §389, PROPOSITION_PARTITION_APP.md of the app repo).
 //
 // It lived in the firmware (PROGMEM, app_archive.{h,cpp}): 1 MB copied into BOTH OTA slots, a third of
 // a XIAO's image. It now has its partition, `webapp` (data, subtype 0x40), written by

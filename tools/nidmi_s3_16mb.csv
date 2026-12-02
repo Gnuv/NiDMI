@@ -1,5 +1,5 @@
 # NiDMI — ESP32-S3 with 16 MB of flash (the AMYboard), updates over the network (OTA).
-# The same partitions as nidmi_s3_ota.csv (MESURES §185, §388), sized for 16 MB: the engines' room
+# The same partitions as nidmi_s3_ota.csv (MESURES §185, §389), sized for 16 MB: the engines' room
 # grows (6 MB slots), storage shrinks — the AMYboard always has its SD card, where the sounds live.
 #
 # nvs      the settings, key → value: the interface. The NVS ESP-IDF expects. It never moves.

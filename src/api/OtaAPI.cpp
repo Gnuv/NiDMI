@@ -147,7 +147,7 @@ void setupOtaAPI(AsyncWebServer& server) {
             n = p ? longueurImage(p) : 0;
             fichier = "bootloader.bin";
         } else if (partie == "webapp") {
-            /* The app's partition as it is (§388): its exact length, read through the MAPPING, never
+            /* The app's partition as it is (§389): its exact length, read through the MAPPING, never
              * esp_partition_read (a flash operation from core 1 — §242). */
             const uint8_t* m = WebApp::mapped();
             const size_t len = WebApp::imageLength();
@@ -193,7 +193,7 @@ void setupOtaAPI(AsyncWebServer& server) {
         request->send(r);
     });
 
-    /* THE APP, WRITTEN TO ITS PARTITION (§388): POST /api/webapp, raw body (a .webapp, as embarquer-app.py
+    /* THE APP, WRITTEN TO ITS PARTITION (§389): POST /api/webapp, raw body (a .webapp, as embarquer-app.py
      * writes it). Refused unless the card is silent (AudioEngine::silencePourLaFlash: 0.5 s of mute
      * output and no MIDI) — 1 MB is ~250 sectors, and each 4 KB written cost a late audio block (§177);
      * flasher.sh boots the card empty first. Refused while locked: not a gesture (Live, GESTES). No

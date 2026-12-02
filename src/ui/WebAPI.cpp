@@ -355,7 +355,7 @@ static const char* _politiqueCache(const String& chemin){
   return "no-store";
 }
 
-/* The app's files now come from its partition, mapped (WebApp.h, MESURES §388): read through the
+/* The app's files now come from its partition, mapped (WebApp.h, MESURES §389): read through the
    flash cache as the PROGMEM was. The ETag names the content's hash, not the place and size. */
 static void _sertArchiveApp(AsyncWebServerRequest *request, const String& chemin,
                             bool validerAuBout = false){
@@ -540,7 +540,7 @@ void setupWebAPI(AsyncWebServer& server, AsyncWebSocket& ws) {
 
     /* ── L'application NiDMI (nidmi.html + css/ + js/), embarquée ────────────
        GÉNÉRÉE par scripts/cartes/embarquer-app.py (dépôt nidmi) : fichiers
-       gzippés dans la partition `webapp` (§388), servis tels quels (Content-Encoding: gzip). C'est
+       gzippés dans la partition `webapp` (§389), servis tels quels (Content-Encoding: gzip). C'est
        l'étape 1c de CONVERGENCE_NIDMI.md §10 — une seule origine sert l'app
        ET l'API, donc plus de question CORS. Le streaming par chunks évite
        toute copie heap : le plus gros fichier ne coûte que son tampon. */
@@ -587,7 +587,7 @@ void setupWebAPI(AsyncWebServer& server, AsyncWebSocket& ws) {
             return;
         }
         /* No app to serve — no partition (the old table), never written, interrupted, damaged, or its
-           hash still being checked: the rescue page says which, and can receive one (§388). An app
+           hash still being checked: the rescue page says which, and can receive one (§389). An app
            built against ANOTHER firmware is served, with its banner (Gaël, 02/12). */
         if (WebApp::state() != WebApp::State::Ok) {
             _sertSecours(request);

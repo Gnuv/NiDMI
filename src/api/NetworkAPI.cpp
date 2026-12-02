@@ -26,7 +26,7 @@ String nidmi_lienMortJson();           // NiDMI.cpp : le lien du cable mort, pho
 #define NIDMI_FW_VARIANT "?"
 #endif
 /* The embedded app has its own version (its repository's commit, MESURES §192), read in its
- * partition's header (WebApp.h, §388), with the firmware it was built against. */
+ * partition's header (WebApp.h, §389), with the firmware it was built against. */
 #include "../ui/WebApp.h"
 
 void setupNetworkAPI(AsyncWebServer& server) {

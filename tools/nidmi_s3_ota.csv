@@ -1,5 +1,5 @@
 # NiDMI — ESP32-S3, 8 MB of flash (the XIAO S3), updates over the network (OTA).
-# CONVERGENCE_NIDMI.md §9.2 ; MESURES §185, §388.
+# CONVERGENCE_NIDMI.md §9.2 ; MESURES §185, §389.
 #
 # nvs      the settings, key → value: the interface (pins, network, options). The NVS ESP-IDF
 #          expects — the WiFi driver uses it too. It never moves: the interface survives a table change.
@@ -8,7 +8,7 @@
 # app1     the firmware, slot 1. An update is written to the slot that does not run, then the board
 #          switches to it.
 # webapp   the web app (1.5 MB), written by scripts/cartes/embarquer-app.py of the app repo, mapped and
-#          served by src/ui/WebApp. It lived in the firmware, copied into both slots (§388).
+#          served by src/ui/WebApp. It lived in the firmware, copied into both slots (§389).
 # storage  the files (LittleFS): compositions/, interface/, samples/, library/ — 1.44 MB.
 #
 # Changing this table takes a USB flash: it lives at 0x8000, outside the slots an update rewrites.

@@ -1,5 +1,5 @@
 # NiDMI — ESP32-S3, 8 MB of flash: ONE FIRMWARE SLOT, no update over the network.
-# The builder's "single-app" preset (MESURES §284, §388, CONSTRUCTEUR_FIRMWARE.md): a firmware up to
+# The builder's "single-app" preset (MESURES §284, §389, CONSTRUCTEUR_FIRMWARE.md): a firmware up to
 # 4.44 MB, the web app in its partition (1.5 MB), storage 2 MB. NO OTA: every firmware update goes
 # through the USB (POST /api/ota answers that there is no free slot); the app alone still goes by the
 # network (POST /api/webapp). For a big firmware. Never written on a card.
