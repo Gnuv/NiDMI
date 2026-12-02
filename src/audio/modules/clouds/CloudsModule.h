@@ -20,8 +20,9 @@
  * core 0 (Effects), once per Clouds block rendered. The spectral mode's FFTs took 20 to 40 ms in a
  * row in the audio task and made the card deaf. What may not overlap is guarded here, by atomics:
  * a change of mode or quality reallocates while Process() is held out (`exclusive`: its blocks are
- * silent, a block or two), and a clear() asked while the background works waits for the next block
- * (`clearPending`: silent until then). The rest overlaps as on the hardware: Process() feeds the
+ * silent, a block or two), and a clear() is the background's too: the audio task resets only its
+ * own little buffers and stays silent (`clearPending`) until core 0 has wiped and laid out the 180 KB
+ * of Clouds' state — 10 to 25 ms in the audio task, a late block at every cue (§387). The rest overlaps as on the hardware: Process() feeds the
  * vocoder's frames, Prepare() transforms them. No trigger and no gate inputs.
  */
 #include <atomic>
@@ -66,8 +67,7 @@ struct CloudsModule {
     int rd, count;
     Biquad aa[2][2];               // the anti-aliasing low-pass, per channel, two sections
     // The background work (§387), across the cores:
-    std::atomic<bool> clearPending{false};   // the audio task asked for a clear while the background worked
-    std::atomic<bool> busy{false};           // the background is in Prepare()
+    std::atomic<bool> clearPending{false};   // cleared by the audio task: the background wipes, silent until then
     std::atomic<bool> inProcess{false};      // the audio task is in Process()
     std::atomic<bool> exclusive{false};      // the background reallocates: Process() stays out
     std::atomic<uint32_t> blocks{0};         // Clouds blocks rendered (the audio task's count)
@@ -127,17 +127,13 @@ struct CloudsModule {
       lowpass(s->aa[c][1], 14000.0f, rate, 1.3066f);
     }
     for (uint8_t i = 0; i < self.paramCount && i < P_COUNT; i++) s->p[i] = self.params[i].def;
-    reset(s);
+    resetIo(s);
+    resetProc(s);
     return s;
   }
 
-  // From silence: the audio task (or the writer, before the audio sees it) — never with the background in.
-  static void reset(State* s) {
-    memset(static_cast<void*>(&s->proc), 0, sizeof s->proc);
-    memset(s->large, 0, sizeof s->large);
-    memset(s->small, 0, sizeof s->small);
-    s->proc.Init(s->large, sizeof s->large, s->small, sizeof s->small);
-    s->proc.set_silence(false);
+  // What compute() alone touches, from silence: the audio task's (or the writer's, at create).
+  static void resetIo(State* s) {
     s->nin = 0;
     s->fin = 1.0f;
     s->fout = 0.0f;
@@ -147,18 +143,26 @@ struct CloudsModule {
     s->rd = 0;
     s->count = PRIME;                  // silence ahead: the output never waits for a block
     for (int c = 0; c < 2; c++) for (int k = 0; k < 2; k++) s->aa[c][k].z1 = s->aa[c][k].z2 = 0.0f;
+  }
+
+  // Clouds' own state, from silence: the background's (or the writer's, at create) — Process() held out.
+  static void resetProc(State* s) {
+    memset(static_cast<void*>(&s->proc), 0, sizeof s->proc);
+    memset(s->large, 0, sizeof s->large);
+    memset(s->small, 0, sizeof s->small);
+    s->proc.Init(s->large, sizeof s->large, s->small, sizeof s->small);
+    s->proc.set_silence(false);
     applyLive(s);
     applyLayout(s);
     s->proc.Prepare();                 // its buffers laid out for that mode
     s->handled = s->blocks.load();
   }
 
+  // The audio task: its buffers now, Clouds' state by the background — silent until it is done.
   static void clear(void* h) {
     State* s = static_cast<State*>(h);
+    resetIo(s);
     s->clearPending.store(true);
-    if (s->busy.load()) return;        // the background is in Prepare(): the next block clears
-    reset(s);
-    s->clearPending.store(false);
   }
 
   static void set(void* h, uint8_t i, float v) {
@@ -183,11 +187,7 @@ struct CloudsModule {
 
   // A Clouds block (the audio task): Process() — its main loop's work is idle()'s; its output into the ring.
   static void block(State* s) {
-    bool silent = false;
-    if (s->clearPending.load()) {
-      if (s->busy.load()) silent = true;               // still in: silence until it is out
-      else { reset(s); s->clearPending.store(false); }
-    }
+    bool silent = s->clearPending.load();              // the background wipes Clouds' state
     if (!silent) {
       s->inProcess.store(true);
       if (s->exclusive.load()) silent = true;          // the background reallocates
@@ -211,8 +211,11 @@ struct CloudsModule {
    * would). A change of mode or quality first: Process() held out, then reallocated. */
   static void idle(void* h) {
     State* s = static_cast<State*>(h);
-    s->busy.store(true);
-    if (s->clearPending.load()) { s->busy.store(false); return; }   // the audio task clears first
+    if (s->clearPending.load()) {                     // Process() is out while it is set
+      resetProc(s);
+      s->clearPending.store(false);
+      return;
+    }
     const uint32_t now = s->blocks.load();
     uint32_t n = now - s->handled;
     s->handled = now;
@@ -226,7 +229,6 @@ struct CloudsModule {
       n--;
     }
     while (n--) s->proc.Prepare();
-    s->busy.store(false);
   }
 
   static void compute(void* h, int frames, float** in, float** out) {
