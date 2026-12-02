@@ -1,0 +1,97 @@
+{
+  "id": "juno-6",
+  "label": "Juno-6",
+  "role": "inst",
+  "family": "subtractive",
+  "kind": "faust",
+  "source": "juno-6.dsp",
+  "class": "FaustJuno6",
+  "header": "FaustJuno6.h",
+  "prefix": "juno",
+  "inputs": 0,
+  "outputs": 1,
+  "params": [
+    {
+      "id": "cutoff",
+      "zone": "cutoff",
+      "label": "Coupure",
+      "min": 50,
+      "max": 12000,
+      "def": 3000,
+      "step": 0.1,
+      "unit": "Hz",
+      "scale": "log"
+    },
+    {
+      "id": "resonance",
+      "zone": "resonance",
+      "label": "Résonance",
+      "min": 0.5,
+      "max": 10,
+      "def": 1,
+      "step": 0.01
+    },
+    {
+      "id": "attack",
+      "zone": "attack",
+      "label": "Attaque",
+      "min": 0.001,
+      "max": 2,
+      "def": 0.005,
+      "step": 0.001,
+      "unit": "s",
+      "scale": "log"
+    },
+    {
+      "id": "decay",
+      "zone": "decay",
+      "label": "Déclin",
+      "min": 0.001,
+      "max": 5,
+      "def": 0.3,
+      "step": 0.001,
+      "unit": "s",
+      "scale": "log"
+    },
+    {
+      "id": "sustain",
+      "zone": "sustain",
+      "label": "Maintien",
+      "min": 0,
+      "max": 1,
+      "def": 0.7,
+      "step": 0.01
+    },
+    {
+      "id": "release",
+      "zone": "release",
+      "label": "Relâchement",
+      "min": 0.005,
+      "max": 5,
+      "def": 0.3,
+      "step": 0.001,
+      "unit": "s",
+      "scale": "log"
+    },
+    {
+      "id": "level",
+      "zone": "level",
+      "label": "Niveau",
+      "min": 0,
+      "max": 1,
+      "def": 0.4,
+      "step": 0.01
+    }
+  ],
+  "voices": {
+    "def": 4,
+    "max": 8
+  },
+  "provenance": {
+    "tool": "faust",
+    "origin": "own",
+    "license": "mit",
+    "author": "NiDMI",
+    "compiler": "FAUST Version 2.88.0"
+  }
+}

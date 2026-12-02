@@ -1,0 +1,57 @@
+{
+  "id": "saw-polyblep",
+  "label": "Scie polyblep",
+  "role": "inst",
+  "family": "oscillators",
+  "kind": "faust",
+  "source": "saw-polyblep.dsp",
+  "class": "FaustSawPolyblep",
+  "header": "FaustSawPolyblep.h",
+  "prefix": "saw",
+  "inputs": 0,
+  "outputs": 1,
+  "params": [
+    {
+      "id": "attack",
+      "zone": "attack",
+      "label": "Attaque",
+      "min": 0.001,
+      "max": 2,
+      "def": 0.005,
+      "step": 0.001,
+      "unit": "s",
+      "scale": "log"
+    },
+    {
+      "id": "release",
+      "zone": "release",
+      "label": "Relâchement",
+      "min": 0.005,
+      "max": 5,
+      "def": 0.3,
+      "step": 0.001,
+      "unit": "s",
+      "scale": "log"
+    },
+    {
+      "id": "level",
+      "zone": "level",
+      "label": "Niveau",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    }
+  ],
+  "voices": {
+    "def": 4,
+    "max": 8
+  },
+  "provenance": {
+    "tool": "faust",
+    "origin": "own",
+    "license": "mit",
+    "author": "NiDMI",
+    "compiler": "FAUST Version 2.88.0"
+  }
+}
