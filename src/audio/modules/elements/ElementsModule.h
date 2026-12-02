@@ -17,8 +17,10 @@
  * Its output is band-limited to 16 kHz, as the hardware's.
  *
  * Even so, the modal resonator with Elements' 52 modes took 94 % of core 1: the guard cut it at the
- * first note. "resolution" sets its modes (8 to 52, 32 by default — Gaël, 02/12): fewer high partials
- * on low and middle notes (high notes already lose the modes above half the rate). The one change to
+ * first note. "resolution" sets its modes (8 to 52, 16 by default — Gaël, 02/12): fewer high partials
+ * on low and middle notes (high notes already lose the modes above half the rate). Measured on the
+ * AMYboard, a note held 3 s: 16 modes 70-72 % of core 1, nothing cut; at 32 and 24 the guard cuts low
+ * notes (their partials fill every mode). Even at 16, Elements is alone on core 1. The one change to
  * Elements' sources: Part::set_resolution and Voice::set_resolution, to reach the resonator.
  * The hardware seeds its random details (modulation, reverb colour, exciter signature) with its serial
  * number: here a fixed seed, every card sounds alike. The state (~180 KB) lives in the PSRAM create()
