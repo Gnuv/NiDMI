@@ -1,19 +1,20 @@
 # NiDMI — ESP32-S3 with 16 MB of flash (the AMYboard), updates over the network (OTA).
-# The same partitions as nidmi_s3_ota.csv (MESURES §185), sized for 16 MB:
+# The same partitions as nidmi_s3_ota.csv (MESURES §185, §388), sized for 16 MB: the engines' room
+# grows (6 MB slots), storage shrinks — the AMYboard always has its SD card, where the sounds live.
 #
-# nvs      the settings, key → value: the interface. The NVS ESP-IDF expects.
+# nvs      the settings, key → value: the interface. The NVS ESP-IDF expects. It never moves.
 # otadata  which of the two firmware slots boots.
-# app0     the firmware, slot 0 (4 MB).
-# app1     the firmware, slot 1 (4 MB). An update is written to the slot that does not
-#          run, then the board switches to it.
-# storage  the files (LittleFS): compositions/, interface/, samples/, library/ — 7.9 MB.
+# app0     the firmware, slot 0 (6 MB).
+# app1     the firmware, slot 1 (6 MB).
+# webapp   the web app (1.5 MB, as on the XIAO: one app fits both boards).
+# storage  the files (LittleFS): compositions/, interface/, library/ — 2.44 MB.
 #
-# Changing this table takes a USB flash: it lives at 0x8000, outside the slots an update
-# rewrites.
+# Changing this table takes a USB flash: it lives at 0x8000, outside the slots an update rewrites.
 #
 # Name,   Type, SubType,  Offset,    Size,
 nvs,      data, nvs,      0x9000,    0x5000,
 otadata,  data, ota,      0xe000,    0x2000,
-app0,     app,  ota_0,    0x10000,   0x400000,
-app1,     app,  ota_1,    0x410000,  0x400000,
-storage,  data, littlefs, 0x810000,  0x7F0000,
+app0,     app,  ota_0,    0x10000,   0x600000,
+app1,     app,  ota_1,    0x610000,  0x600000,
+webapp,   data, 0x40,     0xC10000,  0x180000,
+storage,  data, littlefs, 0xD90000,  0x270000,

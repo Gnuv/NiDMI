@@ -9,6 +9,8 @@
 #include <esp_flash.h>              // the chip's size, known since the start
 #include <nvs.h>                    // nvs_get_stats
 #include "../config/StorageIndex.h"
+#include "../ui/WebApp.h"
+#include "../audio/AudioEngine.h"
 
 /*
  * OTA embarqué : POST /api/ota reçoit l'image firmware (le .bin "app", PAS le
@@ -144,6 +146,27 @@ void setupOtaAPI(AsyncWebServer& server) {
                          ESP_BOOTLOADER_OFFSET, ESP_PARTITION_TABLE_OFFSET - ESP_BOOTLOADER_OFFSET, "amorce");
             n = p ? longueurImage(p) : 0;
             fichier = "bootloader.bin";
+        } else if (partie == "webapp") {
+            /* The app's partition as it is (§388): its exact length, read through the MAPPING, never
+             * esp_partition_read (a flash operation from core 1 — §242). */
+            const uint8_t* m = WebApp::mapped();
+            const size_t len = WebApp::imageLength();
+            if (!m || !len) {
+                request->send(404, "application/json",
+                              "{\"status\":\"error\",\"message\":\"pas d'app valide sur la carte\"}");
+                return;
+            }
+            AsyncWebServerResponse* r = request->beginResponse("application/octet-stream", len,
+                [m, len](uint8_t* out, size_t maxLen, size_t index) -> size_t {
+                    const size_t k = (len - index < maxLen) ? (len - index) : maxLen;
+                    memcpy(out, m + index, k);
+                    return k;
+                });
+            r->addHeader("Content-Disposition", "attachment; filename=\"webapp.bin\"");
+            r->addHeader("Cache-Control", "no-store");
+            r->addHeader("X-Nidmi-Adresse", "0x" + String((unsigned)WebApp::partition()->address, HEX));
+            request->send(r);
+            return;
         } else if (partie == "partitions") {
             p = zoneFixe(ESP_PARTITION_TYPE_PARTITION_TABLE, ESP_PARTITION_SUBTYPE_PARTITION_TABLE_PRIMARY,
                          ESP_PARTITION_TABLE_OFFSET, 0x1000, "table");
@@ -151,7 +174,7 @@ void setupOtaAPI(AsyncWebServer& server) {
             fichier = "partitions.bin";
         } else {
             request->send(400, "application/json",
-                          "{\"status\":\"error\",\"message\":\"partie=amorce, partitions ou firmware\"}");
+                          "{\"status\":\"error\",\"message\":\"partie=amorce, partitions, firmware ou webapp\"}");
             return;
         }
         if (!p || !n) {
@@ -169,6 +192,44 @@ void setupOtaAPI(AsyncWebServer& server) {
         if (partie == "firmware") r->addHeader("X-Nidmi-Emplacement", p->label);
         request->send(r);
     });
+
+    /* THE APP, WRITTEN TO ITS PARTITION (§388): POST /api/webapp, raw body (a .webapp, as embarquer-app.py
+     * writes it). Refused unless the card is silent (AudioEngine::silencePourLaFlash: 0.5 s of mute
+     * output and no MIDI) — 1 MB is ~250 sectors, and each 4 KB written cost a late audio block (§177);
+     * flasher.sh boots the card empty first. Refused while locked: not a gesture (Live, GESTES). No
+     * reboot: the next page load serves the new app. */
+    server.on("/api/webapp", HTTP_POST,
+        [](AsyncWebServerRequest *request) {
+            if (WebApp::writing()) {   // the body did not reach its end
+                WebApp::writeAbort();
+                WebApp::setError("envoi incomplet");
+            }
+            if (WebApp::lastErrorCode()) {
+                request->send(WebApp::lastErrorCode(), "application/json",
+                              String("{\"status\":\"error\",\"error\":\"") + WebApp::lastError() + "\"}");
+                return;
+            }
+            request->send(200, "application/json",
+                          String("{\"status\":\"ok\",\"app_version\":\"") + WebApp::appVersion()
+                          + "\",\"fw_version\":\"" + WebApp::builtFor()
+                          + "\",\"webapp\":\"" + WebApp::stateName() + "\"}");
+        },
+        NULL,
+        [](AsyncWebServerRequest *request, uint8_t *data, size_t len, size_t index, size_t total) {
+            String err;
+            if (index == 0) {
+                WebApp::setError(nullptr);
+                if (!AudioEngine::silencePourLaFlash()) {
+                    WebApp::setError("la carte joue : l'app ne s'ecrit qu'au silence (demarrer a vide)", 409);
+                    return;
+                }
+                request->onDisconnect([]() { if (WebApp::writing()) WebApp::writeAbort(); });
+                if (!WebApp::writeBegin(total, err)) { WebApp::setError(err.c_str()); return; }
+            }
+            if (!WebApp::writing()) return;
+            if (!WebApp::writeChunk(data, len, index, err)) { WebApp::setError(err.c_str()); return; }
+            if (index + len == total && !WebApp::writeEnd(err)) WebApp::setError(err.c_str());
+        });
 
     server.on("/api/ota", HTTP_POST,
         // onRequest : appelé une fois tout le corps reçu (uploads complets seulement)

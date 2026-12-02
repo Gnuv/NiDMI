@@ -25,17 +25,9 @@ String nidmi_lienMortJson();           // NiDMI.cpp : le lien du cable mort, pho
 #ifndef NIDMI_FW_VARIANT
 #define NIDMI_FW_VARIANT "?"
 #endif
-/* L'app embarquee a sa propre version (le commit de son depot, ecrit par
- * scripts/cartes/embarquer-app.py) : deux images d'un meme firmware ne se
- * distinguaient pas — leur version etait la meme (MESURES §192). */
-#if defined(__has_include)
-#  if __has_include("../ui/app_archive.h")
-#    include "../ui/app_archive.h"
-#  endif
-#endif
-#ifndef NIDMI_APP_VERSION
-#define NIDMI_APP_VERSION "?"
-#endif
+/* The embedded app has its own version (its repository's commit, MESURES §192), read in its
+ * partition's header (WebApp.h, §388), with the firmware it was built against. */
+#include "../ui/WebApp.h"
 
 void setupNetworkAPI(AsyncWebServer& server) {
     // API - Statut général
@@ -78,7 +70,9 @@ void setupNetworkAPI(AsyncWebServer& server) {
         json += ",\"fw_version\":\"" NIDMI_FW_VERSION "\"";
         json += ",\"fw_variant\":\"" NIDMI_FW_VARIANT "\"";
         json += ",\"fw_board\":\"" + String(Board::NAME) + "\"";   // hardware/Board.h
-        json += ",\"app_version\":\"" NIDMI_APP_VERSION "\"";
+        json += ",\"app_version\":\"" + String(WebApp::appVersion()) + "\"";
+        json += ",\"webapp\":\"" + String(WebApp::stateName()) + "\"";
+        json += ",\"webapp_fw\":\"" + String(WebApp::builtFor()) + "\"";
         json += ",\"sd\":\"" + String(SdCard::state()) + "\"";
         /* The card's identity for the park app (nidmi-salle): the base MAC burnt in
          * eFuse, the same through the cable and the WiFi, across reflashes and

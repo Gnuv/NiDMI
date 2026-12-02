@@ -1,10 +1,12 @@
-# NiDMI — ESP32-S3, flash de 8 Mo : UN SEUL EMPLACEMENT DE FIRMWARE, sans mise à jour par le réseau.
-# Le préréglage « single-app » du constructeur (MESURES §284, CONSTRUCTEUR_FIRMWARE.md) : un
-# firmware jusqu'à 6 Mo, storage 1,94 Mo. PLUS D'OTA : chaque mise à jour passe par l'USB
-# (POST /api/system/ota répond qu'il n'y a pas d'emplacement libre). Pour un gros firmware.
-# Changer de table demande un flash par USB, et reformate storage (MESURES §185).
+# NiDMI — ESP32-S3, 8 MB of flash: ONE FIRMWARE SLOT, no update over the network.
+# The builder's "single-app" preset (MESURES §284, §388, CONSTRUCTEUR_FIRMWARE.md): a firmware up to
+# 4.44 MB, the web app in its partition (1.5 MB), storage 2 MB. NO OTA: every firmware update goes
+# through the USB (POST /api/ota answers that there is no free slot); the app alone still goes by the
+# network (POST /api/webapp). For a big firmware. Never written on a card.
+# Changing the table takes a USB flash, and reformats storage (MESURES §185).
 #
 # Name,   Type, SubType,  Offset,    Size,
 nvs,      data, nvs,      0x9000,    0x5000,
-factory,  app,  factory,  0x10000,   0x600000,
-storage,  data, littlefs, 0x610000,  0x1F0000,
+factory,  app,  factory,  0x10000,   0x470000,
+webapp,   data, 0x40,     0x480000,  0x180000,
+storage,  data, littlefs, 0x600000,  0x200000,

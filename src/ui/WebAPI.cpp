@@ -2,7 +2,7 @@
 #include "../diag/HeapTrough.h"
 #include "ui_index.h"
 #include "ui_bundle.h"
-#include "app_archive.h"
+#include "WebApp.h"
 #include "../utils/PinMapper.h"
 #include "../api/APICommon.h"
 #include "../api/NetworkAPI.h"
@@ -331,10 +331,7 @@ void onWsEvent(AsyncWebSocket *server, AsyncWebSocketClient *client, AwsEventTyp
     }
 }
 
-/* Sert un fichier de l'application embarquée (app_archive.h), en streaming
-   par chunks depuis PROGMEM — le même patron que l'index historique. Un
-   ETag faible (index+taille) épargne le re-téléchargement complet à chaque
-   rechargement : ~400 ko de WiFi économisés tant que l'archive ne change pas. */
+/* Serves a file of the embedded app (its partition, WebApp.h), streamed in chunks. */
 /* validerAuBout : poser la preuve de vie du garde-fou de boot QUAND LE DERNIER
    OCTET DU CORPS a été remis à la pile TCP — pas à l'arrivée de la requête.
    La distinction n'est pas théorique : mesuré le 2026-09-03, une carte avec
@@ -358,18 +355,17 @@ static const char* _politiqueCache(const String& chemin){
   return "no-store";
 }
 
+/* The app's files now come from its partition, mapped (WebApp.h, MESURES §388): read through the
+   flash cache as the PROGMEM was. The ETag names the content's hash, not the place and size. */
 static void _sertArchiveApp(AsyncWebServerRequest *request, const String& chemin,
                             bool validerAuBout = false){
-    const AppFile* f = nullptr;
-    size_t idx = 0;
-    for (; idx < APP_FILES_COUNT; idx++) {
-        if (chemin.equals(APP_FILES[idx].chemin)) { f = &APP_FILES[idx]; break; }
-    }
-    if (!f) {
+    WebApp::File f;
+    uint32_t idx = 0;
+    if (!WebApp::find(chemin.c_str(), f, idx)) {
         request->send(404, "text/plain; charset=utf-8", "Not found: " + chemin);
         return;
     }
-    String etag = "\"" + String(idx) + "-" + String(f->taille) + "\"";
+    String etag = "\"" + String(WebApp::hashTag()) + "-" + String(idx) + "\"";
     // Le 304 n'est offert QUE pour ce qui est réellement cacheable (les
     // polices). Pour le code de l'app on répond toujours 200 avec le contenu :
     // un navigateur qui aurait gardé une copie malgré no-store ne doit pas
@@ -386,12 +382,12 @@ static void _sertArchiveApp(AsyncWebServerRequest *request, const String& chemin
         if (validerAuBout) AudioEngine::validerConfigBoot();
         return;
     }
-    const uint8_t* donnees = f->donnees;
-    const size_t taille = f->taille;
-    AsyncWebServerResponse *rep = request->beginResponse(f->type, taille,
+    const uint8_t* donnees = f.data;
+    const size_t taille = f.size;
+    AsyncWebServerResponse *rep = request->beginResponse(f.type, taille,
         [donnees, taille, validerAuBout](uint8_t *buffer, size_t maxLen, size_t index) -> size_t {
             size_t aEcrire = (taille - index < maxLen) ? (taille - index) : maxLen;
-            if (aEcrire > 0) memcpy_P(buffer, donnees + index, aEcrire);
+            if (aEcrire > 0) memcpy(buffer, donnees + index, aEcrire);
             // Dernier morceau du corps : la réponse est entièrement écoulée.
             // validerConfigBoot() n'écrit que la mémoire RTC (§157) :
             // appelable d'async_tcp.
@@ -401,7 +397,7 @@ static void _sertArchiveApp(AsyncWebServerRequest *request, const String& chemin
             }
             return aEcrire;
         });
-    if (f->gz) rep->addHeader("Content-Encoding", "gzip");
+    if (f.gz) rep->addHeader("Content-Encoding", "gzip");
     rep->addHeader("Cache-Control", _politiqueCache(chemin));
     rep->addHeader("ETag", etag);
     request->send(rep);
@@ -468,6 +464,7 @@ static const char SECOURS_HTML[] =
     "<p>Cette page tient en un kilo-octet. Elle se sert <b>meme quand l'interface\n"
     "complete ne se sert plus</b> &mdash; c'est tout son objet.</p>\n"
     "<div id=e>lecture de l'etat...</div>\n"
+    "<p id=w></p><p><input type=file id=f accept=.webapp> <button onclick=env()>Envoyer l'app</button></p>\n"
     "<p><button onclick=dech()>Redemarrer a vide</button>\n"
     "<button onclick=reb()>Redemarrer</button>\n"
     "<button onclick=lev()>Deverrouiller</button></p>\n"
@@ -500,7 +497,19 @@ static const char SECOURS_HTML[] =
     "async function reb(){const r=await red('par=secours');if(r&&r.status==423){etat();return;}attendre();}\n"
     "async function lev(){await fetch('/api/live',{method:'POST',\n"
     "headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'etat=off&par=secours'}).catch(function(){});etat();}\n"
-    "etat();\n"
+    "const W=document.getElementById('w');\n"
+    "const WS={absent:'Pas de partition pour l app : cette carte attend sa nouvelle table, par l USB.',\n"
+    "empty:'L app n est pas sur la carte (jamais ecrite, ou une ecriture interrompue) : envoyer un fichier .webapp.',\n"
+    "corrupt:'L app de la carte est abimee : envoyer un fichier .webapp.',checking:'Verification de l app...',\n"
+    "ok:'L app est en place : <a href=/>l ouvrir</a>.','other-firmware':'L app est en place : <a href=/>l ouvrir</a>.'};\n"
+    "async function app(){try{const d=await(await fetch('/api/status',{cache:'no-store'})).json();\n"
+    "W.innerHTML='App : '+(WS[d.webapp]||d.webapp)+(d.app_version&&d.app_version!='absent'?' ('+d.app_version+')':'');\n"
+    "if(d.webapp==='checking')setTimeout(app,500);}catch(e){}}\n"
+    "async function env(){const f=document.getElementById('f').files[0];if(!f)return;W.textContent='envoi...';\n"
+    "try{const r=await fetch('/api/webapp',{method:'POST',headers:{'Content-Type':'application/octet-stream'},body:f});\n"
+    "const j=await r.json();W.textContent=j.status==='ok'?'app '+j.app_version+' en place':'refuse : '+(j.error||r.status);\n"
+    "if(j.status==='ok')setTimeout(app,500);}catch(e){W.textContent='envoi echoue';}}\n"
+    "etat();app();\n"
     "</script>";
 
 static void _sertSecours(AsyncWebServerRequest *request){
@@ -526,9 +535,12 @@ void setupWebAPI(AsyncWebServer& server, AsyncWebSocket& ws) {
      * avant que le corps ou le televersement n'atteigne un gestionnaire. */
     Live::installerGarde(server);
 
+    /* The app's partition, mapped once; its hash checked by the storage task (core 0). */
+    WebApp::begin();
+
     /* ── L'application NiDMI (nidmi.html + css/ + js/), embarquée ────────────
        GÉNÉRÉE par scripts/cartes/embarquer-app.py (dépôt nidmi) : fichiers
-       gzippés en PROGMEM, servis tels quels (Content-Encoding: gzip). C'est
+       gzippés dans la partition `webapp` (§388), servis tels quels (Content-Encoding: gzip). C'est
        l'étape 1c de CONVERGENCE_NIDMI.md §10 — une seule origine sert l'app
        ET l'API, donc plus de question CORS. Le streaming par chunks évite
        toute copie heap : le plus gros fichier ne coûte que son tampon. */
@@ -571,6 +583,13 @@ void setupWebAPI(AsyncWebServer& server, AsyncWebSocket& ws) {
          * passe. Recharger « / » quand la carte est saturee amene donc la ou il
          * y a un bouton pour s'en sortir, sans avoir a connaitre son adresse. */
         if (heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) < 8192) {
+            _sertSecours(request);
+            return;
+        }
+        /* No app to serve — no partition (the old table), never written, interrupted, damaged, or its
+           hash still being checked: the rescue page says which, and can receive one (§388). An app
+           built against ANOTHER firmware is served, with its banner (Gaël, 02/12). */
+        if (WebApp::state() != WebApp::State::Ok) {
             _sertSecours(request);
             return;
         }
