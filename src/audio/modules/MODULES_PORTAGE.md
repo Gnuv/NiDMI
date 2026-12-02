@@ -138,6 +138,19 @@ par `attach`) devient `r("<id>.env")` dans un `.nms`, sur la carte comme dans le
 déclare (`"bus"`, quatre au plus) ; la tâche audio dépose leurs valeurs après chaque bloc, la boucle les publie
 toutes les 10 ms, seulement ce qui a bougé. Jamais un NaN (le banc le compte). Exemple : `follower`.
 
+## 4 quater. Le bloc de l'hôte n'est jamais supposé ; ce que coûte un module (MESURES §382)
+
+`compute` reçoit **n'importe quel nombre de trames** (120 aujourd'hui, 2,5 ms à 48 kHz ; la taille du bloc
+pourra devenir un réglage de la carte). Un moteur qui a son propre bloc fixe — Plaits 12, Rings 24, Elements 16,
+Clouds 32 (`kMaxBlockSize` de leur source) — **découpe en interne** : un petit tampon dans son état, qui rend
+exactement les `frames` demandées, quel que soit leur nombre. Jamais un `static_assert` sur 120, jamais un
+tableau dimensionné par le bloc de l'hôte.
+
+Ce que coûtent les gestes, mesuré sur l'AMYboard (cycles par échantillon, budget 5 442 à 44,1 kHz) : le cadre
+d'une voix ~80 ; **`sin()` ~300 par appel** — ring-mod et fm-2op, deux sinus chacun, coûtent six fois sine
+(`os.oscs`). Un sinus par sa phase reste à remplacer par une approximation bon marché. Mesurer un module joué :
+`python3 hardware/bench/dsp/modules-costs.py <id>` (dépôt de l'app, CARTE requise).
+
 ## 5. Ce qui n'est pas encore un module
 
 Les instruments d'avant (play-sf, play-list, play-sfz, Plaits), les effets à entrée latérale, les modules mono, les
