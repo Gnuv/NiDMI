@@ -81,6 +81,8 @@ class Part {
 
   inline ResonatorModel resonator_model() const { return resonator_model_; }
   inline void set_resonator_model(ResonatorModel r) { resonator_model_ = r; }
+  // NiDMI (MESURES §386): the modal resonator's modes, for every voice.
+  inline void set_resolution(size_t r) { for (size_t i = 0; i < kNumVoices; ++i) voice_[i].set_resolution(r); }
   
  private:
   Patch patch_;

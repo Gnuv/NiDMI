@@ -5,5 +5,5 @@
 namespace Modules {
 constexpr uint8_t FX_COUNT = 7;    // the effects this firmware carries
 constexpr uint8_t INST_COUNT = 11;  // its instruments (MESURES §378)
-constexpr uint8_t PARAMS_MAX = 15;  // the most parameters of one of them
+constexpr uint8_t PARAMS_MAX = 16;  // the most parameters of one of them
 }  // namespace Modules

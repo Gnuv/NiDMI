@@ -75,6 +75,9 @@ class Voice {
   void Panic() {
     ResetResonator();
   }
+  // NiDMI (MESURES §386): the modal resonator's modes, 52 by Init — the card's "resolution" setting.
+  inline void set_resolution(size_t resolution) { resonator_.set_resolution(resolution); }
+
   void set_resonator_model(ResonatorModel resonator_model) {
     resonator_model_ = resonator_model;
   }

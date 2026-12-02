@@ -7,7 +7,7 @@
  *
  * The sources in mi/ are Elements' own (eurorack 08460a6, elements/dsp, dsp/fx and resources), the includes
  * flattened, the headers prefixed, the .cc named .inc (ElementsSources.cpp, one unit at -O3), the
- * debug pin's include removed; nothing else changed. stmlib is PlaitsDSP's (-DTEST).
+ * debug pin's include removed, two set_resolution added (below). stmlib is PlaitsDSP's (-DTEST).
  *
  * Elements RUNS AT ITS OWN 32 kHz (§386, Gaël's choice): its tables, its decays, its reverb are computed
  * for that rate, and at the card's 44.1 kHz it cost 120 % of core 1 (its resonator: 52 modes, "runs with
@@ -15,6 +15,11 @@
  * compute() reads them at the host's rate, whatever its block (MODULES_PORTAGE §4 quater), through a
  * 4-point Hermite interpolation — 32 000/rate of an Elements sample per output sample: ×0.73 at 44.1 kHz.
  * Its output is band-limited to 16 kHz, as the hardware's.
+ *
+ * Even so, the modal resonator with Elements' 52 modes took 94 % of core 1: the guard cut it at the
+ * first note. "resolution" sets its modes (8 to 52, 32 by default — Gaël, 02/12): fewer high partials
+ * on low and middle notes (high notes already lose the modes above half the rate). The one change to
+ * Elements' sources: Part::set_resolution and Voice::set_resolution, to reach the resonator.
  * The hardware seeds its random details (modulation, reverb colour, exciter signature) with its serial
  * number: here a fixed seed, every card sounds alike. The state (~180 KB) lives in the PSRAM create()
  * is given. */
@@ -28,7 +33,7 @@
 struct ElementsModule {
   static constexpr int BLOCK = (int)elements::kMaxBlockSize;
   enum { P_SHAPE, P_BOW, P_BOW_TIMBRE, P_BLOW, P_BLOW_META, P_BLOW_TIMBRE, P_STRIKE, P_STRIKE_META,
-         P_STRIKE_TIMBRE, P_GEOMETRY, P_BRIGHTNESS, P_DAMPING, P_POSITION, P_SPACE, P_MODEL, P_COUNT };
+         P_STRIKE_TIMBRE, P_GEOMETRY, P_BRIGHTNESS, P_DAMPING, P_POSITION, P_SPACE, P_MODEL, P_RESOLUTION, P_COUNT };
 
   struct State {
     elements::Part part;
@@ -64,6 +69,8 @@ struct ElementsModule {
     if (model < 0) model = 0;
     if (model > 2) model = 2;
     s->part.set_resonator_model(static_cast<elements::ResonatorModel>(model));
+    int modes = (int)lrintf(s->p[P_RESOLUTION]);
+    s->part.set_resolution((size_t)(modes < 8 ? 8 : (modes > 52 ? 52 : modes)));
   }
 
   static void* create(void* mem, int sampleRate, const Modules::Module& self) {
