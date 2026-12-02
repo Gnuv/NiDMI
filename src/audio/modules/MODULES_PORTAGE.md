@@ -75,6 +75,9 @@ celui du système), ses `.cc` renommés `.inc` et inclus par UN `.cpp` qui comme
 `static void note(void* h, float freq, float gate, float gain)`. Le navigateur le compile avec emscripten
 (`build-web.py`, derrière un shim qui lui donne l'interface d'un module Faust). Un paramètre à valeurs
 nommées : `"options": ["Modal", …]`, un nom par entier de `min` à `max`, `step` 1 — l'app en fait un menu.
+**Deux modules, les mêmes sources** (§385, `rings-fx/`) : le second dit `"needs": ["rings"]` et
+`"sources": ["../rings/RingsSources.cpp"]`, et inclut `../rings/mi/…` ; `construire.sh` garde alors le
+dossier `rings/` (compilé une fois) même si la recette ne prend pas Rings, sans l'enregistrer.
 
 ## 3. Le `module.json`
 
