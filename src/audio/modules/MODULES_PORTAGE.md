@@ -78,8 +78,11 @@ nommées : `"options": ["Modal", …]`, un nom par entier de `min` à `max`, `st
 **Deux modules, les mêmes sources** (§385, `rings-fx/`) : le second dit `"needs": ["rings"]` et
 `"sources": ["../rings/RingsSources.cpp"]`, et inclut `../rings/mi/…` ; `construire.sh` garde alors le
 dossier `rings/` (compilé une fois) même si la recette ne prend pas Rings, sans l'enregistrer.
-Un module C++ a jusqu'à **16 paramètres** (Elements : 15) ; un module Faust reste à 8 (ses zones). La carte
-dimensionne ses tables sur le plus grand (`Modules::PARAMS_MAX`, généré). §386.
+**Un portage expose TOUS ses réglages** (Gaël, 03/12, §390) : la façade entière de l'original, jamais un
+extrait — un Juno-6 a ses 24 réglages (LFO, DCO, HPF, VCF, VCA, ENV, chorus). Un module, Faust ou C++, a
+jusqu'à **32 paramètres** ; la carte dimensionne ses tables sur le plus grand (`Modules::PARAMS_MAX`,
+généré). Les choix et les interrupteurs sont des `"options"` (un menu). Ce qui ne se porte pas (le
+chorus stéréo d'un Juno, joué ici par voix et en mono) se dit dans la source. §386, §390.
 **Un travail de fond** (§387, Clouds) : ce qu'un module Eurorack fait dans sa boucle principale pendant que
 l'interruption rend le son (les FFT du Spectral de Clouds, son corrélateur) se met dans
 `static void idle(void* h)`, avec `"background": true`. La carte l'appelle depuis une tâche du cœur 0
@@ -112,7 +115,7 @@ muet jusqu'à ce que `idle()` ait fait le reste.
 - `prefix` : 1 à 6 caractères ; `<prefix>_<param>` est le nom de carte d'un paramètre (un CC appris, une
   automation) et tient en **15 caractères** ; unique parmi les modules ;
 - **l'ordre des `params` est celui de la ligne de cue** (`fx=mon-effet:<bloc>:<groupe>:<v1>:<v2>…`) : ne pas
-  le changer après coup ; au plus 8 paramètres ; `volume` est le gain du bloc, jamais un paramètre de module ;
+  le changer après coup ; au plus 32 paramètres, et TOUS ceux de l'original ; `volume` est le gain du bloc, jamais un paramètre de module ;
 - `family` : une famille FX du catalogue de l'app (`app/shared/catalogue.json`, `fxFamilies`) ;
 - `ui` : la façade (la forme de `PROC_UI`, js/constants.js de l'app) ; facultatif ;
 - `picture` : l'image de la grille, `lowpass` (f, q) ou `decay` (decay, damp, wet) ; sans elle, les

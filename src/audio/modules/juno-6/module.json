@@ -12,6 +12,127 @@
   "outputs": 1,
   "params": [
     {
+      "id": "lfo_rate",
+      "zone": "lfo_rate",
+      "label": "Vitesse LFO",
+      "min": 0.1,
+      "max": 20,
+      "def": 3,
+      "step": 0.01,
+      "unit": "Hz",
+      "scale": "log"
+    },
+    {
+      "id": "lfo_delay",
+      "zone": "lfo_delay",
+      "label": "Retard LFO",
+      "min": 0,
+      "max": 3,
+      "def": 0,
+      "step": 0.01,
+      "unit": "s"
+    },
+    {
+      "id": "range",
+      "zone": "range",
+      "label": "Registre",
+      "min": 0,
+      "max": 2,
+      "def": 1,
+      "step": 1,
+      "options": [
+        "16'",
+        "8'",
+        "4'"
+      ]
+    },
+    {
+      "id": "dco_lfo",
+      "zone": "dco_lfo",
+      "label": "LFO → DCO",
+      "min": 0,
+      "max": 1,
+      "def": 0,
+      "step": 0.01
+    },
+    {
+      "id": "pwm",
+      "zone": "pwm",
+      "label": "PWM",
+      "min": 0,
+      "max": 1,
+      "def": 0,
+      "step": 0.01
+    },
+    {
+      "id": "pwm_mode",
+      "zone": "pwm_mode",
+      "label": "Source PWM",
+      "min": 0,
+      "max": 1,
+      "def": 0,
+      "step": 1,
+      "options": [
+        "LFO",
+        "Manuel"
+      ]
+    },
+    {
+      "id": "saw",
+      "zone": "saw",
+      "label": "Dent de scie",
+      "min": 0,
+      "max": 1,
+      "def": 1,
+      "step": 1,
+      "options": [
+        "Non",
+        "Oui"
+      ]
+    },
+    {
+      "id": "pulse",
+      "zone": "pulse",
+      "label": "Impulsion",
+      "min": 0,
+      "max": 1,
+      "def": 0,
+      "step": 1,
+      "options": [
+        "Non",
+        "Oui"
+      ]
+    },
+    {
+      "id": "sub",
+      "zone": "sub",
+      "label": "Sub",
+      "min": 0,
+      "max": 1,
+      "def": 0,
+      "step": 0.01
+    },
+    {
+      "id": "noise",
+      "zone": "noise",
+      "label": "Bruit",
+      "min": 0,
+      "max": 1,
+      "def": 0,
+      "step": 0.01
+    },
+    {
+      "id": "hpf",
+      "zone": "hpf",
+      "label": "Passe-haut",
+      "min": 20,
+      "max": 2000,
+      "def": 20,
+      "step": 0.1,
+      "unit": "Hz",
+      "scale": "log"
+    },
+    {
       "id": "cutoff",
       "zone": "cutoff",
       "label": "Coupure",
@@ -32,11 +153,73 @@
       "step": 0.01
     },
     {
+      "id": "vcf_env",
+      "zone": "vcf_env",
+      "label": "Env → VCF",
+      "min": 0,
+      "max": 1,
+      "def": 0,
+      "step": 0.01
+    },
+    {
+      "id": "vcf_pol",
+      "zone": "vcf_pol",
+      "label": "Polarité env.",
+      "min": 0,
+      "max": 1,
+      "def": 0,
+      "step": 1,
+      "options": [
+        "Positive",
+        "Inversée"
+      ]
+    },
+    {
+      "id": "vcf_lfo",
+      "zone": "vcf_lfo",
+      "label": "LFO → VCF",
+      "min": 0,
+      "max": 1,
+      "def": 0,
+      "step": 0.01
+    },
+    {
+      "id": "vcf_kybd",
+      "zone": "vcf_kybd",
+      "label": "Suivi clavier",
+      "min": 0,
+      "max": 1,
+      "def": 0,
+      "step": 0.01
+    },
+    {
+      "id": "vca_mode",
+      "zone": "vca_mode",
+      "label": "VCA",
+      "min": 0,
+      "max": 1,
+      "def": 0,
+      "step": 1,
+      "options": [
+        "Enveloppe",
+        "Gate"
+      ]
+    },
+    {
+      "id": "level",
+      "zone": "level",
+      "label": "Niveau",
+      "min": 0,
+      "max": 1,
+      "def": 0.4,
+      "step": 0.01
+    },
+    {
       "id": "attack",
       "zone": "attack",
       "label": "Attaque",
       "min": 0.001,
-      "max": 2,
+      "max": 3,
       "def": 0.005,
       "step": 0.001,
       "unit": "s",
@@ -47,7 +230,7 @@
       "zone": "decay",
       "label": "Déclin",
       "min": 0.001,
-      "max": 5,
+      "max": 10,
       "def": 0.3,
       "step": 0.001,
       "unit": "s",
@@ -67,25 +250,106 @@
       "zone": "release",
       "label": "Relâchement",
       "min": 0.005,
-      "max": 5,
+      "max": 10,
       "def": 0.3,
       "step": 0.001,
       "unit": "s",
       "scale": "log"
     },
     {
-      "id": "level",
-      "zone": "level",
-      "label": "Niveau",
+      "id": "chorus",
+      "zone": "chorus",
+      "label": "Chorus",
       "min": 0,
-      "max": 1,
-      "def": 0.4,
-      "step": 0.01
+      "max": 3,
+      "def": 0,
+      "step": 1,
+      "options": [
+        "Off",
+        "I",
+        "II",
+        "I+II"
+      ]
     }
   ],
   "voices": {
     "def": 4,
     "max": 8
+  },
+  "ui": {
+    "sections": [
+      {
+        "label": "LFO",
+        "params": [
+          "lfo_rate",
+          "lfo_delay"
+        ]
+      },
+      {
+        "label": "DCO",
+        "params": [
+          "range",
+          "dco_lfo",
+          "pwm",
+          "pwm_mode",
+          "saw",
+          "pulse",
+          "sub",
+          "noise"
+        ]
+      },
+      {
+        "label": "HPF",
+        "params": [
+          "hpf"
+        ]
+      },
+      {
+        "label": "VCF",
+        "view": {
+          "type": "filter",
+          "f": "cutoff",
+          "q": "resonance"
+        },
+        "params": [
+          "cutoff",
+          "resonance",
+          "vcf_env",
+          "vcf_pol",
+          "vcf_lfo",
+          "vcf_kybd"
+        ]
+      },
+      {
+        "label": "VCA",
+        "params": [
+          "vca_mode",
+          "level"
+        ]
+      },
+      {
+        "label": "ENV",
+        "view": {
+          "type": "adsr",
+          "a": "attack",
+          "d": "decay",
+          "s": "sustain",
+          "r": "release"
+        },
+        "params": [
+          "attack",
+          "decay",
+          "sustain",
+          "release"
+        ]
+      },
+      {
+        "label": "Chorus",
+        "params": [
+          "chorus"
+        ]
+      }
+    ]
   },
   "provenance": {
     "tool": "faust",

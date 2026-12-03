@@ -55,7 +55,7 @@ class FaustDsp {
 /* A parameter by its label ("cutoff", "Wet"…): what the route sets. At most twelve per
  * class: an instrument's eight parameters and its voice's freq, gate and gain (§378). */
 struct FaustParams : UI {
-  static constexpr int MAX = 12;
+  static constexpr int MAX = 40;   // a module's parameters (ZONES_MAX) and an instrument's freq, gate, gain
   const char* labels[MAX];
   FAUSTFLOAT* zones[MAX];
   int n = 0;

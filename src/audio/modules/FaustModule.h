@@ -11,7 +11,7 @@
 
 namespace Modules {
 
-constexpr uint8_t ZONES_MAX = 8;   // FaustParams::MAX
+constexpr uint8_t ZONES_MAX = 32;  // a whole front panel (a Juno-6: 24); FaustParams::MAX holds them and the voice
 
 template <class T>
 struct FaustModule {
