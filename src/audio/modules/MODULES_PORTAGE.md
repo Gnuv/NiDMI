@@ -139,7 +139,9 @@ un état de plus de 32 Ko, des dénormaux.
 
 **Sa version pour le navigateur** (MESURES §388) : le navigateur est le son d'une carte simulée et du relais
 sans carte ; il joue le module par `engines/card-modules/<id>.wasm` du dépôt de l'app, construit depuis LA
-MÊME source par `scripts/modules/build-web.py <id>` (dépôt app ; Faust, ou emscripten pour un C++). Ce
+MÊME source par `scripts/modules/build-web.py <id>` (dépôt app ; Faust, ou emscripten pour un C++). Il l'y joue en **plugin WAM 2.0**
+(`engines/card-modules/wam/index.js?id=<id>`, MESURES §393) : son nom, ses réglages et ses menus viennent du
+`module.json` — rien à écrire pour qu'un module neuf soit un WAM, utilisable aussi par tout autre hôte WAM. Ce
 script grave dans `<id>.json` l'empreinte de la source — tous les fichiers du dossier du module et de ceux
 qu'il `needs`, plus `Module.h` pour un C++ (stmlib, hors du firmware, n'y est pas). Le banc est ROUGE si le
 wasm manque, si l'empreinte ne correspond plus au module tel qu'il est, ou si `modules.json` ne le déclare
