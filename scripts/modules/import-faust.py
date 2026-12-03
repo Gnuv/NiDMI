@@ -155,6 +155,8 @@ def main():
             p["unit"] = meta["unit"]
         if meta.get("scale") == "log" or was.get("scale") == "log":
             p["scale"] = "log"
+        if was.get("options"):              # a menu written by hand: one name per integer, min to max
+            p["options"] = was["options"]
         params.append(p)
     # The order is the cue's (fx=<id>:<block>:<group>:<v1>:<v2>…): imported again, a module keeps
     # its own; Faust lists its sliders by label. New sliders go after.
