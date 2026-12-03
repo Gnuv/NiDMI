@@ -23,7 +23,8 @@ len = period - 1 - 0.5 * (1 - bright) : max(1) : min(4094);
 // A gain a pass that makes the string fall by 60 dB in Decay seconds: 0.001^(period / decay),
 // of sliders only - once a block. Let go, the string falls in Release instead.
 fbOf(t) = exp(-6.9077553 / (freq * t));
-fb = ba.if(gate > 0, fbOf(decay), fbOf(release)) : si.smoo;
+// Not glided: smoothed from 0, the loop lost the pluck in its first tens of milliseconds.
+fb = ba.if(gate > 0, fbOf(decay), fbOf(release));
 
 // The pluck: noise for one period after each new gate, its colour a one-pole low-pass.
 trig  = gate > gate';

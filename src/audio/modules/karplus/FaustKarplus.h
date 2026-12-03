@@ -64,20 +64,19 @@ class FaustKarplus : public FaustDsp {
 	float fVec0[2];
 	FAUSTFLOAT fHslider3;
 	FAUSTFLOAT fHslider4;
-	float fRec2[2];
 	FAUSTFLOAT fHslider5;
+	int iRec3[2];
 	int iRec4[2];
-	int iRec5[2];
-	float fRec3[2];
+	float fRec2[2];
 	int IOTA0;
 	float fVec1[4096];
 	float fVec2[2];
 	float fRec0[2];
 	float fConst3;
-	float fRec6[2];
-	int iRec7[2];
+	float fRec5[2];
+	int iRec6[2];
 	FAUSTFLOAT fHslider6;
-	float fRec8[2];
+	float fRec7[2];
 	
  public:
 	FaustKarplus() {
@@ -153,35 +152,32 @@ class FaustKarplus : public FaustDsp {
 			fVec0[l1] = 0.0f;
 		}
 		for (int l2 = 0; l2 < 2; l2 = faust_wrap_add(l2, 1)) {
-			fRec2[l2] = 0.0f;
+			iRec3[l2] = 0;
 		}
 		for (int l3 = 0; l3 < 2; l3 = faust_wrap_add(l3, 1)) {
 			iRec4[l3] = 0;
 		}
 		for (int l4 = 0; l4 < 2; l4 = faust_wrap_add(l4, 1)) {
-			iRec5[l4] = 0;
-		}
-		for (int l5 = 0; l5 < 2; l5 = faust_wrap_add(l5, 1)) {
-			fRec3[l5] = 0.0f;
+			fRec2[l4] = 0.0f;
 		}
 		IOTA0 = 0;
-		for (int l6 = 0; l6 < 4096; l6 = faust_wrap_add(l6, 1)) {
-			fVec1[l6] = 0.0f;
+		for (int l5 = 0; l5 < 4096; l5 = faust_wrap_add(l5, 1)) {
+			fVec1[l5] = 0.0f;
+		}
+		for (int l6 = 0; l6 < 2; l6 = faust_wrap_add(l6, 1)) {
+			fVec2[l6] = 0.0f;
 		}
 		for (int l7 = 0; l7 < 2; l7 = faust_wrap_add(l7, 1)) {
-			fVec2[l7] = 0.0f;
+			fRec0[l7] = 0.0f;
 		}
 		for (int l8 = 0; l8 < 2; l8 = faust_wrap_add(l8, 1)) {
-			fRec0[l8] = 0.0f;
+			fRec5[l8] = 0.0f;
 		}
 		for (int l9 = 0; l9 < 2; l9 = faust_wrap_add(l9, 1)) {
-			fRec6[l9] = 0.0f;
+			iRec6[l9] = 0;
 		}
 		for (int l10 = 0; l10 < 2; l10 = faust_wrap_add(l10, 1)) {
-			iRec7[l10] = 0;
-		}
-		for (int l11 = 0; l11 < 2; l11 = faust_wrap_add(l11, 1)) {
-			fRec8[l11] = 0.0f;
+			fRec7[l10] = 0.0f;
 		}
 	}
 	
@@ -230,7 +226,7 @@ class FaustKarplus : public FaustDsp {
 		float fSlow4 = fConst1 * static_cast<float>(fHslider2);
 		float fSlow5 = static_cast<float>(fButton0);
 		float fSlow6 = static_cast<float>(fHslider3);
-		float fSlow7 = fConst1 * ((fSlow5 > 0.0f) ? std::exp(-(6.9077554f / (fSlow1 * static_cast<float>(fHslider4)))) : std::exp(-(6.9077554f / (fSlow1 * fSlow6))));
+		float fSlow7 = ((fSlow5 > 0.0f) ? std::exp(-(6.9077554f / (fSlow1 * static_cast<float>(fHslider4)))) : std::exp(-(6.9077554f / (fSlow1 * fSlow6))));
 		float fSlow8 = static_cast<float>(fHslider5);
 		float fSlow9 = 0.95f * (1.0f - fSlow8);
 		float fSlow10 = 4.656613e-10f * (0.95f * fSlow8 + 0.05f);
@@ -245,36 +241,33 @@ class FaustKarplus : public FaustDsp {
 			int iTemp3 = static_cast<int>(fTemp2);
 			float fTemp4 = static_cast<float>(iTemp3);
 			fVec0[0] = fSlow5;
-			float fTemp5 = fSlow7 + fConst2 * fRec2[1];
+			iRec3[0] = faust_wrap_add(12345, faust_wrap_mul(1103515245, iRec3[1]));
+			iRec4[0] = (((fSlow5 > fVec0[1]) > 0) ? 0 : std::min<int>(1048576, faust_wrap_add(1, iRec4[1])));
+			float fTemp5 = fSlow9 * fRec2[1] + fSlow10 * static_cast<float>(iRec3[0]) * static_cast<float>(static_cast<float>(iRec4[0]) < fSlow2);
 			fRec2[0] = ((*reinterpret_cast<int*>(&fTemp5) & 2139095040) ? fTemp5 : 0.0f);
-			iRec4[0] = faust_wrap_add(12345, faust_wrap_mul(1103515245, iRec4[1]));
-			iRec5[0] = (((fSlow5 > fVec0[1]) > 0) ? 0 : std::min<int>(1048576, faust_wrap_add(1, iRec5[1])));
-			float fTemp6 = fSlow9 * fRec3[1] + fSlow10 * static_cast<float>(iRec4[0]) * static_cast<float>(static_cast<float>(iRec5[0]) < fSlow2);
-			fRec3[0] = ((*reinterpret_cast<int*>(&fTemp6) & 2139095040) ? fTemp6 : 0.0f);
-			float fTemp7 = fRec0[1] * fRec2[0] + fRec3[0];
-			fVec1[IOTA0 & 4095] = fTemp7;
-			float fTemp8 = (1.0f - fTemp2 + fTemp4) * fVec1[(faust_wrap_sub(IOTA0, std::min<int>(4096, std::max<int>(0, iTemp3)))) & 4095] + (fTemp2 - fTemp4) * fVec1[(faust_wrap_sub(IOTA0, std::min<int>(4096, std::max<int>(0, faust_wrap_add(1, iTemp3))))) & 4095];
-			fVec2[0] = fTemp8;
-			float fTemp9 = 0.5f * (fTemp8 * (1.0f + fRec1[0]) + fTemp1 * fVec2[1]);
-			fRec0[0] = ((*reinterpret_cast<int*>(&fTemp9) & 2139095040) ? fTemp9 : 0.0f);
-			float fTemp10 = fSlow5 + fRec6[1] * static_cast<float>(fVec0[1] >= fSlow5);
-			fRec6[0] = ((*reinterpret_cast<int*>(&fTemp10) & 2139095040) ? fTemp10 : 0.0f);
-			iRec7[0] = faust_wrap_mul(iSlow12, faust_wrap_add(1, iRec7[1]));
-			float fTemp11 = fSlow13 + fConst2 * fRec8[1];
-			fRec8[0] = ((*reinterpret_cast<int*>(&fTemp11) & 2139095040) ? fTemp11 : 0.0f);
-			output0[i0] = static_cast<FAUSTFLOAT>(fSlow0 * fRec0[0] * std::max<float>(0.0f, std::min<float>(fConst3 * fRec6[0], 1.0f) - fSlow11 * static_cast<float>(iRec7[0])) * fRec8[0]);
+			float fTemp6 = fSlow7 * fRec0[1] + fRec2[0];
+			fVec1[IOTA0 & 4095] = fTemp6;
+			float fTemp7 = (1.0f - fTemp2 + fTemp4) * fVec1[(faust_wrap_sub(IOTA0, std::min<int>(4096, std::max<int>(0, iTemp3)))) & 4095] + (fTemp2 - fTemp4) * fVec1[(faust_wrap_sub(IOTA0, std::min<int>(4096, std::max<int>(0, faust_wrap_add(1, iTemp3))))) & 4095];
+			fVec2[0] = fTemp7;
+			float fTemp8 = 0.5f * (fTemp7 * (1.0f + fRec1[0]) + fTemp1 * fVec2[1]);
+			fRec0[0] = ((*reinterpret_cast<int*>(&fTemp8) & 2139095040) ? fTemp8 : 0.0f);
+			float fTemp9 = fSlow5 + fRec5[1] * static_cast<float>(fVec0[1] >= fSlow5);
+			fRec5[0] = ((*reinterpret_cast<int*>(&fTemp9) & 2139095040) ? fTemp9 : 0.0f);
+			iRec6[0] = faust_wrap_mul(iSlow12, faust_wrap_add(1, iRec6[1]));
+			float fTemp10 = fSlow13 + fConst2 * fRec7[1];
+			fRec7[0] = ((*reinterpret_cast<int*>(&fTemp10) & 2139095040) ? fTemp10 : 0.0f);
+			output0[i0] = static_cast<FAUSTFLOAT>(fSlow0 * fRec0[0] * std::max<float>(0.0f, std::min<float>(fConst3 * fRec5[0], 1.0f) - fSlow11 * static_cast<float>(iRec6[0])) * fRec7[0]);
 			fRec1[1] = fRec1[0];
 			fVec0[1] = fVec0[0];
-			fRec2[1] = fRec2[0];
+			iRec3[1] = iRec3[0];
 			iRec4[1] = iRec4[0];
-			iRec5[1] = iRec5[0];
-			fRec3[1] = fRec3[0];
+			fRec2[1] = fRec2[0];
 			IOTA0 = faust_wrap_add(IOTA0, 1);
 			fVec2[1] = fVec2[0];
 			fRec0[1] = fRec0[0];
-			fRec6[1] = fRec6[0];
-			iRec7[1] = iRec7[0];
-			fRec8[1] = fRec8[0];
+			fRec5[1] = fRec5[0];
+			iRec6[1] = iRec6[0];
+			fRec7[1] = fRec7[0];
 		}
 	}
 
