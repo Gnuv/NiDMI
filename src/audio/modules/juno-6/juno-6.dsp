@@ -23,7 +23,7 @@ pulse_on  = nentry("pulse", 0, 0, 1, 1);
 sub       = hslider("sub", 0, 0, 1, 0.01) : si.smoo;
 noise     = hslider("noise", 0, 0, 1, 0.01) : si.smoo;
 // HPF
-hpf       = hslider("hpf[unit:Hz][scale:log]", 20, 20, 2000, 0.1) : si.smoo;
+hpf       = hslider("hpf[unit:Hz][scale:log]", 20, 20, 2000, 0.1);   // no smoothing: its coefficients once a block
 // VCF
 cutoff    = hslider("cutoff[unit:Hz][scale:log]", 3000, 50, 12000, 0.1) : si.smoo;
 q         = hslider("resonance", 1, 0.5, 10, 0.01) : si.smoo;
@@ -46,25 +46,42 @@ chorus    = nentry("chorus", 0, 0, 3, 1);                      // off, I, II, I+
 lfo = os.lf_triangle(lfo_rate) * en.asr(lfo_delay, 1, 0.05, gate);
 env = en.adsr(attack, decay, sustain, release, gate);
 
+// What costs on the card is a transcendental A SAMPLE (powf, tanf: hundreds of cycles each): none
+// here. 2^x by a cubic on x/16, squared four times (3 cents at worst over +-10 octaves); the
+// filter's tan by a Pade fraction; one division for the oscillators' step (MESURES §390).
+exp2(x) = y : sq : sq : sq : sq
+// max(0) between the squarings: Faust would fold them into a powf(y, 16).
+with { sq = _ <: * : max(0); u = x / 16 * 0.6931472; y = 1 + u * (1 + u * (0.5 + u * 0.1666667)); };
+tanP(x) = x * (945 - 105 * x2 + x2 * x2) / (945 - 420 * x2 + 15 * x2 * x2) with { x2 = x * x; };
+
 // The DCO: saws from a phasor, their steps smoothed by a polyBLEP; the pulse is the difference of
 // two saws, its width set by the LFO or by hand; the sub is a square an octave below.
-blep(t, dt) = ba.if(t < dt, 2 * (t / dt) - (t / dt) * (t / dt) - 1,
-              ba.if(t > 1 - dt, ((t - 1) / dt) * ((t - 1) / dt) + 2 * (t - 1) / dt + 1, 0));
-sawAt(t, dt) = 2 * t - 1 - blep(t, dt);
-pulseOf(t, dt, w) = 0.5 * (sawAt(t, dt) - sawAt(ma.frac(t + w), dt));
+blep(t, n) = ba.if(t * n < 1, 2 * t * n - (t * n) * (t * n) - 1,
+             ba.if((1 - t) * n < 1, ((t - 1) * n) * ((t - 1) * n) + 2 * (t - 1) * n + 1, 0));
+sawAt(t, n) = 2 * t - 1 - blep(t, n);
+pulseOf(t, n, w) = 0.5 * (sawAt(t, n) - sawAt(ma.frac(t + w), n));
 
-f      = freq * ba.selectn(3, range, 0.5, 1, 2) * pow(2, dco_lfo * lfo * 2 / 12);
-dt     = f / ma.SR;
+vib    = dco_lfo * lfo * 2 / 12 * 0.6931472;                    // a sixth of an octave at most: 2^x ~ 1 + x + x2/2
+f      = freq * ba.selectn(3, range, 0.5, 1, 2) * (1 + vib + vib * vib * 0.5);
+n      = ma.SR / f : max(1);                                   // samples a period, computed once (max: kept as such)
 ph     = os.phasor(1, f);
 width  = 0.5 - 0.45 * ba.if(pwm_mode > 0, pwm, pwm * (0.5 + 0.5 * lfo));
 phSub  = os.phasor(1, f / 2);
-dco    = saw_on * sawAt(ph, dt) + pulse_on * pulseOf(ph, dt, width)
-       + sub * pulseOf(phSub, dt / 2, 0.5) + noise * no.noise;
+dco    = saw_on * sawAt(ph, n) + pulse_on * pulseOf(ph, n, width)
+       + sub * pulseOf(phSub, n * 2, 0.5) + noise * no.noise;
 
-// The VCF: its frequency moved by the envelope (either way), the LFO and the keyboard.
-fc  = cutoff * pow(2, vcf_env * 7 * ba.if(vcf_pol > 0, 0 - env, env) + vcf_lfo * 3 * lfo
-                    + vcf_kybd * log(freq / 261.63) / log(2))
-      : max(20) : min(0.45 * ma.SR);
+// The VCF: its frequency moved by the envelope (either way), the LFO and the keyboard; a TPT
+// state-variable low-pass (one division a sample), resonance as its Q.
+kybd = vcf_kybd * log(freq / 261.63) / log(2);                 // freq is a slider: once a block
+fc   = cutoff * exp2(vcf_env * 7 * ba.if(vcf_pol > 0, 0 - env, env) + vcf_lfo * 3 * lfo + kybd)
+       : max(20) : min(0.45 * ma.SR);
+svflp(fc, q) = loop ~ (_, _) : (!, !, _)
+with {
+  g = tanP(ma.PI * fc / ma.SR) : max(0); k = 1 / q;   // max: g kept, not spread into each division
+  loop(ic1, ic2, x) = 2 * v1 - ic1, 2 * v2 - ic2, v2
+  with { a1 = 1 / (1 + g * (g + k)); a2 = g * a1; a3 = g * a2;
+         v3 = x - ic2; v1 = a1 * ic1 + a2 * v3; v2 = ic2 + a2 * ic1 + a3 * v3; };
+};
 amp = ba.if(vca_mode > 0, gate : si.smooth(ba.tau2pole(0.002)), env);
 
 // The chorus: one modulated delay (the Juno's triangles; I+II, the fast shallow one), dry + wet.
@@ -73,4 +90,4 @@ cdepth = ba.selectn(4, chorus, 0, 0.00185, 0.00185, 0.0002);
 ccentre = ba.selectn(4, chorus, 0.0035, 0.0035, 0.0035, 0.0035);
 cho(x) = ba.if(chorus > 0, 0.7 * (x + de.fdelay(512, (ccentre + cdepth * os.lf_triangle(crate)) * ma.SR, x)), x);
 
-process = dco * 0.5 : fi.highpass(1, hpf) : fi.resonlp(fc, q, 1) : *(amp * gain * level) : cho;
+process = dco * 0.5 : fi.highpass(1, hpf) : svflp(fc, q) : *(amp * gain * level) : cho;
