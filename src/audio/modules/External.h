@@ -23,7 +23,15 @@
  * no cue names and none holds. A stored image the firmware no longer takes (another ABI, a name it
  * no longer offers, an id it now carries) is refused and SAID (status → "stored"); its file stays.
  * After two crashes in a row nothing is loaded at boot: an external that crashes the card does
- * not crash it at every boot. */
+ * not crash it at every boot.
+ *
+ * ONE IMAGE PER ID, AND TWO IDS NEVER SHARE A NAME (§407). Storage keeps one image per id, for all the
+ * compositions. Each composition records the fingerprint (CRC32) of the image it was first followed
+ * with, `externals.txt` in its folder; followed later with another — another composition replaced it —
+ * the card says so (status → "stored" → "other", the console), plays the one it keeps, and records it.
+ * An external whose parameters' card names another module already has (a built-in, a loaded or stored
+ * external) is refused before anything is written: learnt CCs, automations and setParam name a
+ * parameter by that name alone. */
 #include <Arduino.h>
 #include "Module.h"
 

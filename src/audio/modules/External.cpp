@@ -7,6 +7,7 @@
 #include "../../config/EcrituresDifferees.h"
 #include "../../config/StorageIndex.h"
 #include "../../mapping/CueStore.h"
+#include "../../mapping/Repertoire.h"
 #include "../../server/WebDebugConsole.h"
 #include <LittleFS.h>
 #include <freertos/FreeRTOS.h>
@@ -16,6 +17,7 @@
 #include <esp_cache.h>
 #include <esp_timer.h>
 #include <esp_cpu.h>
+#include <esp_rom_crc.h>
 #include <string.h>
 #include <math.h>
 #include <algorithm>
@@ -115,6 +117,9 @@ struct Stored {
   std::shared_ptr<char> declared;   // its module.json as the card declares it, in PSRAM
   String refused;                   // why this firmware will never take it ("" if it does)
   String failed;                    // why its last loading failed (PSRAM, no place…)
+  std::shared_ptr<char> names;      // its parameters' card names, "wf_drive,wf_bias", in PSRAM (§407)
+  uint32_t crc = 0;                 // its image's fingerprint (§407)
+  String other;                     // the open composition was installed with another image of it (§407)
 };
 std::vector<Stored> shelf;          // under the Guard
 Stored* shelved(const char* id) {
@@ -333,7 +338,8 @@ namespace {
 
 /* What an image IS, read from its head without loading it (§404) — what loadImage checks before
  * relocating: its format, its ABI, its imports, its id and role, its module.json. */
-bool peek(const uint8_t* image, size_t len, String& id, Role& role, String& declaredText, String& reason) {
+bool peek(const uint8_t* image, size_t len, String& id, Role& role, String& declaredText, String& reason,
+          String* names = nullptr) {
   Head h;
   if (len < sizeof h) { reason = "image trop courte"; return false; }
   memcpy(&h, image, sizeof h);
@@ -382,7 +388,86 @@ bool peek(const uint8_t* image, size_t len, String& id, Role& role, String& decl
   if (!text((uint32_t)m.id, id) || !fileId(id.c_str()) || id.length() > 31) { reason = "identifiant du module illisible"; return false; }
   if (m.role > INST_ROLE) { reason = id + " : rôle inconnu"; return false; }
   role = m.role;
+  if (names) {
+    // Its parameters' card names (§407), read where the image keeps them.
+    *names = String();
+    size_t po = 0;
+    if (m.paramCount > PARAMS_MAX || (m.paramCount && !offsetOf((uint32_t)m.params, m.paramCount * sizeof(Param), po))) {
+      reason = id + " : réglages illisibles";
+      return false;
+    }
+    for (uint8_t i = 0; i < m.paramCount; i++) {
+      Param p;
+      memcpy(&p, d + po + i * sizeof(Param), sizeof p);
+      String name;
+      if (!text((uint32_t)p.name, name)) { reason = id + " : réglage illisible"; return false; }
+      if (names->length()) *names += ",";
+      *names += name;
+    }
+  }
   return true;
+}
+
+/* A card name of `names` ("a,b") another module already has — a built-in, a loaded external, a stored one of
+ * another id (§407): learnt CCs, automations and setParam name a parameter by it alone. "" if none. */
+String clash(const String& id, Role role, const String& names) {
+  for (int at = 0; at < (int)names.length();) {
+    int end = names.indexOf(',', at);
+    if (end < 0) end = names.length();
+    const String name = names.substring(at, end);
+    at = end + 1;
+    uint8_t mi = 0, pi = 0;
+    const bool taken = role == INST_ROLE ? findInstParam(name.c_str(), mi, pi) : findParam(name.c_str(), mi, pi);
+    const Module* owner = !taken ? nullptr : (role == INST_ROLE ? instAt(mi) : fxAt(mi));
+    if (owner && id != owner->id) return id + " : le réglage " + name + " est déjà celui de " + owner->id;
+    for (const Stored& y : shelf) {
+      if (y.id == id || y.role != role || !y.names || y.refused.length()) continue;
+      const String theirs = String(",") + y.names.get() + ",";
+      if (theirs.indexOf("," + name + ",") >= 0) return id + " : le réglage " + name + " est déjà celui de " + y.id;
+    }
+  }
+  return String();
+}
+
+uint32_t crcOf(const uint8_t* p, size_t n) { return esp_rom_crc32_le(0, p, (uint32_t)n); }
+String hex8(uint32_t v) {
+  char b[9];
+  snprintf(b, sizeof b, "%08x", (unsigned)v);
+  return b;
+}
+
+/* WHAT THE OPEN COMPOSITION WAS INSTALLED WITH (§407): `externals.txt` in its folder, a line "<id> <crc32>"
+ * per external it names. Recorded the first time the composition names it; an image of another fingerprint
+ * there later — another version, put by another composition — is said once, then recorded: the card plays
+ * the one it keeps, there is one per id. Under the Guard, in the storage task (it reads the flash). */
+const char* RECORD = "externals.txt";
+String recordFolder;
+std::vector<std::pair<String, uint32_t>> record;
+void readRecord() {
+  const String folder = Repertoire::dossierOuvert();
+  if (folder == recordFolder && folder.length()) return;
+  recordFolder = folder;
+  record.clear();
+  std::shared_ptr<char> t;
+  size_t n = 0;
+  if (!folder.length() || !Differe::lire((folder + "/" + RECORD).c_str(), t, n)) return;
+  const String text(t.get(), (unsigned)n);
+  for (int at = 0; at < (int)text.length();) {
+    int end = text.indexOf('\n', at);
+    if (end < 0) end = text.length();
+    String line = text.substring(at, end);
+    at = end + 1;
+    line.trim();
+    const int sp = line.indexOf(' ');
+    if (line.startsWith("#") || sp <= 0) continue;
+    record.push_back({line.substring(0, sp), (uint32_t)strtoul(line.substring(sp + 1).c_str(), nullptr, 16)});
+  }
+}
+void writeRecord() {
+  if (!recordFolder.length()) return;
+  String text = "# the externals this composition was installed with: id, crc32 of its image (MESURES 407)\n";
+  for (const auto& r : record) text += r.first + " " + hex8(r.second) + "\n";
+  Differe::poserFichierCopie((recordFolder + "/" + RECORD).c_str(), text.c_str(), text.length());
 }
 
 /* The externals the open composition's cues name: the first field of each fx= and inst= item. */
@@ -467,6 +552,22 @@ void followLocked() {
     }
     loadStored(*x);
   }
+  readRecord();
+  bool dirty = false;
+  for (const String& id : want) {
+    Stored* x = shelved(id.c_str());
+    if (!x || x->refused.length()) continue;
+    auto r = std::find_if(record.begin(), record.end(), [&](const std::pair<String, uint32_t>& e) { return e.first == id; });
+    if (r == record.end()) { record.push_back({id, x->crc}); dirty = true; }
+    else if (r->second != x->crc) {
+      x->other = "la composition a été installée avec une autre version de " + id + " (" + hex8(r->second) +
+                 ") ; la carte porte " + hex8(x->crc) + ", qu'elle joue";
+      NIDMI_WEB_LOG("[externals] %s", x->other.c_str());
+      r->second = x->crc;
+      dirty = true;
+    }
+  }
+  if (dirty) writeRecord();
 }
 
 /* The index of what storage keeps: every file read, its head checked. Under the Guard. */
@@ -485,11 +586,13 @@ void scan() {
     size_t n = 0;
     String decl;
     if (!Differe::lire((String(FOLDER) + "/" + file).c_str(), image, n)) x.refused = "illisible";
-    else if (peek((const uint8_t*)image.get(), n, x.id, x.role, decl, x.refused)) {
+    else if (String names; peek((const uint8_t*)image.get(), n, x.id, x.role, decl, x.refused, &names)) {
       uint8_t bi = 0;
+      x.crc = crcOf((const uint8_t*)image.get(), n);
       if (builtinOf(x.id.c_str(), bi)) x.refused = "le firmware porte désormais " + x.id;
       else if (shelved(x.id.c_str())) x.refused = x.id + " : déjà rangé sous " + shelved(x.id.c_str())->file;
-      else x.declared = psramCopy(decl);
+      else if ((x.refused = clash(x.id, x.role, names)).length()) {}
+      else { x.declared = psramCopy(decl); x.names = psramCopy(names); }
     }
     if (!x.id.length()) x.id = file.substring(0, file.length() - strlen(".external"));
     if (x.refused.length()) NIDMI_WEB_LOG("[externals] %s refusé : %s", file.c_str(), x.refused.c_str());
@@ -536,8 +639,8 @@ bool load(const uint8_t* image, size_t len, String& id, String& reason, bool* lo
   Guard g;
   if (loaded) *loaded = false;
   Role role = FX_ROLE;
-  String decl;
-  if (!peek(image, len, id, role, decl, reason)) return false;
+  String decl, names;
+  if (!peek(image, len, id, role, decl, reason, &names)) return false;
   uint8_t bi = 0;
   if (builtinOf(id.c_str(), bi)) {
     // A STAND-IN: the bench's, loaded, never stored.
@@ -545,8 +648,9 @@ bool load(const uint8_t* image, size_t len, String& id, String& reason, bool* lo
     if (loaded) *loaded = true;
     return true;
   }
-  /* AN EXTERNAL OF ITS OWN: loaded if it is (replaced), or if a place is free or can be freed;
-   * stored in any case. */
+  /* AN EXTERNAL OF ITS OWN: its card names its alone (§407), refused before anything is written; loaded if it
+   * is (replaced), or if a place is free or can be freed; stored in any case. */
+  if ((reason = clash(id, role, names)).length()) return false;
   const bool was = slotOf(id.c_str()) != nullptr;
   if (was || makeRoom(named())) {
     if (!loadImage(image, len, id, reason)) return false;
@@ -559,7 +663,9 @@ bool load(const uint8_t* image, size_t len, String& id, String& reason, bool* lo
   x->file = file;
   x->role = role;
   x->declared = psramCopy(decl);
-  x->refused = x->failed = String();
+  x->names = psramCopy(names);
+  x->crc = crcOf(image, len);
+  x->refused = x->failed = x->other = String();
   const bool kept = Differe::poserFichierCopie(storedPath(id.c_str()).c_str(), (const char*)image, len);
   if (Slot* s = slotOf(id.c_str())) s->stored = kept;
   if (!kept) NIDMI_WEB_LOG("[externals] %s pas rangé : file d'écriture pleine", id.c_str());
@@ -706,8 +812,10 @@ String status() {
     first = false;
     j += "\"file\":\"" + x.file + "\",\"id\":\"" + x.id + "\",\"role\":\"" + (x.role == INST_ROLE ? "inst" : "fx") +
          "\",\"loaded\":" + (slotOf(x.id.c_str()) ? "true" : "false");
+    if (x.crc)                  j += ",\"crc\":\"" + hex8(x.crc) + "\"";
     if (x.refused.length())     j += ",\"refused\":\"" + x.refused + "\"";
     else if (x.failed.length()) j += ",\"failed\":\"" + x.failed + "\"";
+    if (x.other.length())       j += ",\"other\":\"" + x.other + "\"";
     j += "}";
   }
   j += "],\"named\":[";
