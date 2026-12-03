@@ -2153,8 +2153,13 @@ void couperSon() {
   clearPendingNotes = true;               // a note that was waiting does not start afterwards
   /* The voices go silent with the gate, in its 10 ms fade; then the slots that were playing are
    * drained (§211-212). Without the audio task, nobody fades: they stop now. */
-  if (!demarre) arreterEchantillon();
-  else {
+  if (!demarre) {
+    /* Nobody renders: the slots are drained here, by the loop's hand, like _leaveSlot does — a
+     * slot left "current" held its effects and instruments after the STOP (§404). */
+    arreterEchantillon();
+    for (uint8_t s = 0; s < CUE_SLOTS; s++)
+      if (slots[s].state != SLOT_FREE && slots[s].state != SLOT_DRAINED) { slots[s].req = REQ_NONE; _drainSlot(s); }
+  } else {
     for (uint8_t s = 0; s < CUE_SLOTS; s++) stopGen[s] = slots[s].gen;
     __sync_synchronize();
     stopVoices = true;

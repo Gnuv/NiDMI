@@ -569,6 +569,8 @@ void _appliquer(const Cue& c) {
     String canalClavier, canalSfz, synth, synthBloc, synthCanal, synthGain;
     /* The audio input (AudioIn.h): its block, its gain, its side. */
     String ainBloc, ainGain, ainSrc;
+    /* Module instruments (`inst=`, §378): they play only once the audio runs (§404). */
+    bool instruments = false;
     /* §214: the synth voice's options — two voices taking turns, the velocity gain. */
     uint8_t synthPoly = 1;
     bool    synthVelo = false;
@@ -602,6 +604,7 @@ void _appliquer(const Cue& c) {
         else if (cle == "synthgain") { synthGain = kv.substring(eq + 1); synthGain.trim(); }
         else if (cle == "synthpoly") synthPoly = (uint8_t)kv.substring(eq + 1).toInt();     // §214
         else if (cle == "synthvelo") synthVelo = kv.substring(eq + 1).toInt() != 0;         // §214
+        else if (cle == "inst")    { String v = kv.substring(eq + 1); v.trim(); instruments = v.length() > 0; }
         else if (cle == "ain")     { ainBloc = kv.substring(eq + 1); ainBloc.trim(); }
         else if (cle == "aingain") { ainGain = kv.substring(eq + 1); ainGain.trim(); }
         else if (cle == "ainsrc")  { ainSrc  = kv.substring(eq + 1); ainSrc.trim(); }
@@ -682,7 +685,8 @@ void _appliquer(const Cue& c) {
       }
     }
 
-    if (!noms.length() && !listes && !cheminSfz.length() && !synth.length() && !ainBloc.length()) {
+    if (!noms.length() && !listes && !cheminSfz.length() && !synth.length() && !ainBloc.length()
+        && !instruments) {
       Serial.println("[cues] aucun echantillon nomme");
     } else {
       /* Armer le lecteur une fois — il ne charge rien, tout est deja en PSRAM.
@@ -1013,8 +1017,11 @@ int moteurEmploye(String& son) {
     const String premier = _premierSon(_valeurDe(params, "sample"));
     /* Un son de play-sf, une play list (§196) ou un instrument SFZ (§207) —
        sans clavier pour le sfz : son vide. */
+    /* Or an instrument of its own: a synth voice, module instruments (§404) — without them a
+       composition of instruments only started bare after a restart, and played mute. */
     if (!premier.length() && !_valeurDe(params, "liste").length()
-        && !_valeurDe(params, "sfz").length())
+        && !_valeurDe(params, "sfz").length() && !_valeurDe(params, "synth").length()
+        && !_valeurDe(params, "inst").length())
       return true;                               // un bloc sans son : la suivante
     son = premier;
     moteur = -2;
