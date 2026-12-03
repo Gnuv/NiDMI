@@ -3,7 +3,7 @@
 // by a bell over the octaves - the ear hears it rise (or fall) forever. The note is the centre of
 // the bell; Speed the glide in octaves a second (negative: it falls), Tilt moves the bell.
 // One voice: freq, gate, gain are the note. No library call a sample: the sines and the bell are
-// parabolas corrected once (0.1 %), 2^x a power of two times a cubic (MESURES §390).
+// parabolas corrected once (0.1 %), 2^x a power of two times a cubic, once a sample (MESURES §390, §394).
 import("stdfaust.lib");
 
 freq    = hslider("freq", 220, 20, 20000, 0.01);
@@ -24,14 +24,19 @@ exp2(e) = ba.selectn(8, i, 1, 2, 4, 8, 16, 32, 64, 128) * (1 + f * (0.6951 + f *
 with { i = int(e); f = e - i; };
 
 glide = (+(speed / (K * ma.SR)) : wrap) ~ _;              // the place of the lowest partial, 0..1
-fmin = freq / 16;
+// 2^x ONCE a sample: partial k is the lowest times 2^k, halved 8 times when its place wrapped
+// (2 524 cycles a voice on the card when each partial computed its own, MESURES §394).
+base = freq / 16 * exp2(K * glide);
 partial(k) = sin2pi(ph) * bell * (f < 0.45 * ma.SR)
 with {
-  p = wrap(glide + k / K);                                 // its place over the eight octaves
-  f = fmin * exp2(K * p);
+  over = (glide + k / K) >= 1;
+  p = glide + k / K - over;                                // its place over the eight octaves
+  f = base * (1 << k) * (1 - over * 255 / 256);
   ph = (+(min(f, 0.45 * ma.SR) / ma.SR) : wrap) ~ _;   // bounded: a step past 1 would leave the phase's range
-  q = wrap(p - 0.25 * tilt + 1);
-  bell = 0.5 - 0.5 * sin2pi(wrap(q + 0.25));               // 0 at both ends, 1 in the middle
+  // The bell, 0 at both ends and 1 in the middle: (4q(1 - q))^2, q the place moved by Tilt.
+  q = p - 0.25 * tilt : max(0) : min(1);
+  b = 4 * q * (1 - q);
+  bell = b * b;
 };
 env = en.asr(attack, 1, release, gate);
 process = par(k, K, partial(k)) :> *(0.3 * env * gain * level);
