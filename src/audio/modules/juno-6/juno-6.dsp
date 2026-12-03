@@ -42,8 +42,13 @@ release   = hslider("release[unit:s][scale:log]", 0.3, 0.005, 10, 0.001);
 // Chorus
 chorus    = nentry("chorus", 0, 0, 3, 1);                      // off, I, II, I+II
 
+// No floor() a sample either (a library call under -Os): phases wrap by a subtraction, the
+// chorus delay splits by a cast (MESURES §390).
+wrap(x) = x - (x >= 1);
+phase(f) = (+(f / ma.SR) : wrap) ~ _;
+tri(f) = 4 * abs(phase(f) - 0.5) - 1;
 // The LFO: a triangle, faded in after its delay at each note.
-lfo = os.lf_triangle(lfo_rate) * en.asr(lfo_delay, 1, 0.05, gate);
+lfo = tri(lfo_rate) * en.asr(lfo_delay, 1, 0.05, gate);
 env = en.adsr(attack, decay, sustain, release, gate);
 
 // What costs on the card is a transcendental A SAMPLE (powf, tanf: hundreds of cycles each): none
@@ -59,14 +64,14 @@ tanP(x) = x * (945 - 105 * x2 + x2 * x2) / (945 - 420 * x2 + 15 * x2 * x2) with 
 blep(t, n) = ba.if(t * n < 1, 2 * t * n - (t * n) * (t * n) - 1,
              ba.if((1 - t) * n < 1, ((t - 1) * n) * ((t - 1) * n) + 2 * (t - 1) * n + 1, 0));
 sawAt(t, n) = 2 * t - 1 - blep(t, n);
-pulseOf(t, n, w) = 0.5 * (sawAt(t, n) - sawAt(ma.frac(t + w), n));
+pulseOf(t, n, w) = 0.5 * (sawAt(t, n) - sawAt(wrap(t + w), n));
 
 vib    = dco_lfo * lfo * 2 / 12 * 0.6931472;                    // a sixth of an octave at most: 2^x ~ 1 + x + x2/2
 f      = freq * ba.selectn(3, range, 0.5, 1, 2) * (1 + vib + vib * vib * 0.5);
 n      = ma.SR / f : max(1);                                   // samples a period, computed once (max: kept as such)
-ph     = os.phasor(1, f);
+ph     = phase(f);
 width  = 0.5 - 0.45 * ba.if(pwm_mode > 0, pwm, pwm * (0.5 + 0.5 * lfo));
-phSub  = os.phasor(1, f / 2);
+phSub  = phase(f / 2);
 dco    = saw_on * sawAt(ph, n) + pulse_on * pulseOf(ph, n, width)
        + sub * pulseOf(phSub, n * 2, 0.5) + noise * no.noise;
 
@@ -88,6 +93,8 @@ amp = ba.if(vca_mode > 0, gate : si.smooth(ba.tau2pole(0.002)), env);
 crate  = ba.selectn(4, chorus, 0, 0.513, 0.863, 9.75);
 cdepth = ba.selectn(4, chorus, 0, 0.00185, 0.00185, 0.0002);
 ccentre = ba.selectn(4, chorus, 0.0035, 0.0035, 0.0035, 0.0035);
-cho(x) = ba.if(chorus > 0, 0.7 * (x + de.fdelay(512, (ccentre + cdepth * os.lf_triangle(crate)) * ma.SR, x)), x);
+cdel   = (ccentre + cdepth * tri(crate)) * ma.SR;              // 9 to 236 samples
+ci     = int(cdel); cf = cdel - ci;
+cho(x) = ba.if(chorus > 0, 0.7 * (x + (1 - cf) * (x : de.delay(512, ci)) + cf * (x : de.delay(512, ci + 1))), x);
 
 process = dco * 0.5 : fi.highpass(1, hpf) : svflp(fc, q) : *(amp * gain * level) : cho;
