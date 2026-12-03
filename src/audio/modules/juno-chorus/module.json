@@ -1,0 +1,74 @@
+{
+  "id": "juno-chorus",
+  "label": "Chorus Juno",
+  "role": "fx",
+  "family": "modulation",
+  "kind": "faust",
+  "source": "juno-chorus.dsp",
+  "class": "FaustJunoChorus",
+  "header": "FaustJunoChorus.h",
+  "prefix": "jch",
+  "inputs": 2,
+  "outputs": 2,
+  "params": [
+    {
+      "id": "mode",
+      "zone": "mode",
+      "label": "Chorus",
+      "min": 0,
+      "max": 3,
+      "def": 1,
+      "step": 1,
+      "options": [
+        "Off",
+        "I",
+        "II",
+        "I+II"
+      ]
+    },
+    {
+      "id": "mix",
+      "zone": "mix",
+      "label": "Mélange",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "width",
+      "zone": "width",
+      "label": "Largeur",
+      "min": 0,
+      "max": 1,
+      "def": 1,
+      "step": 0.01
+    }
+  ],
+  "ui": {
+    "sections": [
+      {
+        "label": "Chorus",
+        "params": [
+          "mode",
+          "width",
+          "mix"
+        ]
+      },
+      {
+        "label": "Sortie",
+        "params": [
+          "volume"
+        ]
+      }
+    ]
+  },
+  "provenance": {
+    "tool": "faust",
+    "origin": "own",
+    "license": "mit",
+    "author": "NiDMI",
+    "compiler": "FAUST Version 2.88.0",
+    "notes": "Light series: the Juno-60's stereo chorus (two BBD lines swept in opposite phase), rewritten from its published rates and depths."
+  }
+}
