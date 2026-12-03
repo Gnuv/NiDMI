@@ -1127,6 +1127,8 @@ void setupAudioAPI(AsyncWebServer& server) {
         }
         const String texte = request->getParam("cues", true)->value();
         const bool ok = Cues::ecrireTout(texte);
+        /* The externals the list names, loaded before it is answered: its first cue finds them (§404). */
+        if (ok) Modules::External::follow();
         request->send(ok ? 200 : 507, "application/json",
                       String("{\"status\":\"") + (ok ? "ok" : "error")
                       + "\",\"n\":" + Cues::nombre() + "}");

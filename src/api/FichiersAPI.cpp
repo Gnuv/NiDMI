@@ -596,8 +596,8 @@ void setupFichiersAPI(AsyncWebServer& server) {
           return;
         }
         case Genre::External: {
-          /* Loaded at once, then kept (External::load stores it under ITS id — the file's name
-           * is only how it came). */
+          /* Kept under ITS id (the file's name is only how it came), loaded at once when a place
+           * is free — otherwise when a composition that names it opens (§404): `loaded`. */
           const uint8_t* image = (const uint8_t*)request->_tempObject;
           const size_t n = request->contentLength();
           if (!n || n > EXTERNAL_MAX || !image) {
@@ -605,11 +605,12 @@ void setupFichiersAPI(AsyncWebServer& server) {
             return;
           }
           String id;
-          if (!Modules::External::load(image, n, id, raison)) { repondre(request, 422, raison); return; }
+          bool loaded = false;
+          if (!Modules::External::load(image, n, id, raison, &loaded)) { repondre(request, 422, raison); return; }
           nidmi_ws_pousser("NIDMI_MODULES");   // the tabs ask GET /api/audio/modules again
           request->send(200, "application/json",
             "{\"status\":\"ok\",\"id\":\"" + id + "\",\"chemin\":\"" + String(Modules::External::FOLDER) + "/" + id +
-            ".external\",\"en_attente\":true}");
+            ".external\",\"loaded\":" + (loaded ? "true" : "false") + ",\"en_attente\":true}");
           return;
         }
         default:

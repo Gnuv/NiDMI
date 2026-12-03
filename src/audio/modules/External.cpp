@@ -1,4 +1,4 @@
-/* Externals: externals from the firmware (MESURES §395-397): see External.h. */
+/* Externals: modules loaded apart from the firmware (MESURES §395-398, §404): see External.h. */
 #include "External.h"
 #include "Imports.h"
 #include "../Instruments.h"
@@ -6,6 +6,7 @@
 #include "../ProcessCosts.h"
 #include "../../config/EcrituresDifferees.h"
 #include "../../config/StorageIndex.h"
+#include "../../mapping/CueStore.h"
 #include "../../server/WebDebugConsole.h"
 #include <LittleFS.h>
 #include <freertos/FreeRTOS.h>
@@ -91,9 +92,28 @@ struct Guard {
   Guard()  { xSemaphoreTake(lock(), portMAX_DELAY); }
   ~Guard() { xSemaphoreGive(lock()); }
 };
-/* What the boot's restoring did, for status(): a JSON array's items. */
+/* What the boot did, for status(): a JSON array's items. */
 String restored;
 bool   restoreSkipped = false;
+
+/* THE INDEX OF WHAT STORAGE KEEPS (§404): each image's head read, never loaded. */
+std::shared_ptr<char> psramCopy(const String& t) {
+  char* p = (char*)heap_caps_malloc(t.length() + 1, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  if (p) memcpy(p, t.c_str(), t.length() + 1);
+  return std::shared_ptr<char>(p, [](char* q) { if (q) heap_caps_free(q); });
+}
+struct Stored {
+  String id, file;                  // its id; its file's name in FOLDER
+  Role   role = FX_ROLE;
+  std::shared_ptr<char> declared;   // its module.json as the card declares it, in PSRAM
+  String refused;                   // why this firmware will never take it ("" if it does)
+  String failed;                    // why its last loading failed (PSRAM, no place…)
+};
+std::vector<Stored> shelf;          // under the Guard
+Stored* shelved(const char* id) {
+  for (Stored& x : shelf) if (x.id == id) return &x;
+  return nullptr;
+}
 
 String storedPath(const char* id) { return String(FOLDER) + "/" + id + ".external"; }
 /* An id a file may be named by. */
@@ -137,11 +157,18 @@ const Module* externalAt(Role role, uint8_t place) {
 }
 
 String declared(Role role) {
+  Guard g;
   String j;
   for (const Slot& s : slots)
     if (s.ready && s.loaded.role == role && s.declared) {
       if (j.length()) j += ",";
       j += s.declared;
+    }
+  // Stored, not loaded (§404): a composition may name it — the card loads it then.
+  for (const Stored& x : shelf)
+    if (x.role == role && x.declared && !x.refused.length() && !slotOf(x.id.c_str())) {
+      if (j.length()) j += ",";
+      j += x.declared.get();
     }
   return j;
 }
@@ -294,15 +321,239 @@ bool loadImage(const uint8_t* image, size_t len, String& id, String& reason) {
 
 }  // namespace
 
-bool load(const uint8_t* image, size_t len, String& id, String& reason) {
-  Guard g;
-  if (!loadImage(image, len, id, reason)) return false;
-  Slot* s = slotOf(id.c_str());
-  if (s && !s->builtin) {
-    // Kept for the next boots, written at the silence (§157): an upload is prepared, not played.
-    s->stored = Differe::poserFichierCopie(storedPath(s->loaded.id).c_str(), (const char*)image, len);
-    if (!s->stored) NIDMI_WEB_LOG("[externals] %s chargé mais pas rangé : file d'écriture pleine", s->loaded.id);
+namespace {
+
+/* What an image IS, read from its head without loading it (§404) — what loadImage checks before
+ * relocating: its format, its ABI, its imports, its id and role, its module.json. */
+bool peek(const uint8_t* image, size_t len, String& id, Role& role, String& declaredText, String& reason) {
+  Head h;
+  if (len < sizeof h) { reason = "image trop courte"; return false; }
+  memcpy(&h, image, sizeof h);
+  if (memcmp(h.magic, "NMIM", 4) || h.version != 2) { reason = "pas un external (format 2)"; return false; }
+  if (h.abi != Imports::ABI) {
+    reason = String("image de l'ABI ") + h.abi + ", ce firmware offre l'ABI " + Imports::ABI;
+    return false;
   }
+  const size_t namesAt = sizeof h + (size_t)h.size + (size_t)h.relocs * 4;
+  if (h.text > h.size || h.header + sizeof(ImageHeader) > h.size || namesAt > len || h.imports > IMPORTS_MAX) {
+    reason = "image incohérente";
+    return false;
+  }
+  const char* name = (const char*)image + namesAt;
+  const char* end = (const char*)image + len;
+  for (uint32_t i = 0; i < h.imports; i++) {
+    const char* z = (const char*)memchr(name, 0, end - name);
+    if (!z) { reason = "noms d'imports tronqués"; return false; }
+    if (!Imports::find(name)) { reason = String("le firmware n'offre pas ") + name; return false; }
+    name = z + 1;
+  }
+  // A pointer of the image as it was linked: an offset in it.
+  const uint8_t* d = image + sizeof h;
+  auto offsetOf = [&](uint32_t p, size_t bytes, size_t& off) {
+    if (p < h.base || p - h.base + bytes > h.size) return false;
+    off = p - h.base;
+    return true;
+  };
+  auto text = [&](uint32_t p, String& out) {
+    size_t off = 0;
+    if (!offsetOf(p, 1, off) || !memchr(d + off, 0, h.size - off)) return false;
+    out = (const char*)(d + off);
+    return true;
+  };
+  ImageHeader ih;
+  memcpy(&ih, d + h.header, sizeof ih);
+  size_t mo = 0;
+  if (ih.magic != 0x444F4D4E || ih.version != 3 || !offsetOf((uint32_t)ih.module, sizeof(Module), mo) ||
+      !text((uint32_t)ih.declared, declaredText)) {
+    reason = "en-tête du module refusé (version 3 attendue)";
+    return false;
+  }
+  Module m;
+  memcpy(&m, d + mo, sizeof m);
+  if (!text((uint32_t)m.id, id) || !fileId(id.c_str()) || id.length() > 31) { reason = "identifiant du module illisible"; return false; }
+  if (m.role > INST_ROLE) { reason = id + " : rôle inconnu"; return false; }
+  role = m.role;
+  return true;
+}
+
+/* The externals the open composition's cues name: the first field of each fx= and inst= item. */
+String paramOf(const String& params, const char* key) {
+  const String k = String(key) + "=";
+  for (int at = 0; at < (int)params.length();) {
+    int end = params.indexOf(';', at);
+    if (end < 0) end = params.length();
+    String kv = params.substring(at, end);
+    kv.trim();
+    if (kv.startsWith(k)) return kv.substring(k.length());
+    at = end + 1;
+  }
+  return String();
+}
+std::vector<String> named() {
+  std::vector<String> ids;
+  const int n = Cues::nombre();
+  for (int i = 0; i < n; i++) {
+    Cues::Cue c;
+    if (!Cues::lire(i, c)) continue;
+    for (const char* key : {"fx", "inst"}) {
+      const String list = paramOf(c.params, key);
+      for (int at = 0; at < (int)list.length();) {
+        int end = list.indexOf(',', at);
+        if (end < 0) end = list.length();
+        String item = list.substring(at, end);
+        item.trim();
+        const int colon = item.indexOf(':');
+        const String id = colon < 0 ? item : item.substring(0, colon);
+        if (shelved(id.c_str()) && std::find(ids.begin(), ids.end(), id) == ids.end()) ids.push_back(id);
+        at = end + 1;
+      }
+    }
+  }
+  return ids;
+}
+
+/* A place for one more external: a free one, or one whose external none of `keep` is and no cue
+ * holds — unloaded. False if none. */
+bool makeRoom(const std::vector<String>& keep) {
+  for (Slot& z : slots) if (!z.data) return true;
+  for (Slot& z : slots) {
+    if (z.builtin || std::find(keep.begin(), keep.end(), String(z.loaded.id)) != keep.end()) continue;
+    if (!releaseVoices(z)) continue;
+    const String gone = z.loaded.id;
+    z.ready = false;
+    __sync_synchronize();
+    vTaskDelay(pdMS_TO_TICKS(20));   // a block the audio task may still be in has ended
+    release(z);
+    NIDMI_WEB_LOG("[externals] %s déchargé : la composition ouverte ne le nomme pas", gone.c_str());
+    return true;
+  }
+  return false;
+}
+
+/* A stored external, loaded from its file. Under the Guard. */
+bool loadStored(Stored& x) {
+  std::shared_ptr<char> image;
+  size_t n = 0;
+  String id, reason;
+  const bool ok = Differe::lire((String(FOLDER) + "/" + x.file).c_str(), image, n) &&
+                  loadImage((const uint8_t*)image.get(), n, id, reason);
+  if (!ok && !reason.length()) reason = "illisible";
+  x.failed = ok ? String() : reason;
+  if (Slot* s = ok ? slotOf(id.c_str()) : nullptr) s->stored = true;
+  if (ok) NIDMI_WEB_LOG("[externals] %s chargé (la composition ouverte le nomme)", x.id.c_str());
+  else    NIDMI_WEB_LOG("[externals] %s non chargé : %s", x.id.c_str(), reason.c_str());
+  return ok;
+}
+
+/* The externals the open composition names, loaded. Under the Guard. */
+void followLocked() {
+  const std::vector<String> want = named();
+  for (const String& id : want) {
+    Stored* x = shelved(id.c_str());
+    if (!x || x->refused.length() || slotOf(id.c_str())) continue;
+    if (!makeRoom(want)) {
+      x->failed = String("la composition en nomme plus de ") + EXTERNALS_MAX;
+      NIDMI_WEB_LOG("[externals] %s non chargé : %s", id.c_str(), x->failed.c_str());
+      continue;
+    }
+    loadStored(*x);
+  }
+}
+
+/* The index of what storage keeps: every file read, its head checked. Under the Guard. */
+void scan() {
+  shelf.clear();
+  File dir = LittleFS.open(FOLDER);
+  if (!dir || !dir.isDirectory()) return;
+  std::vector<String> files;
+  for (File f = dir.openNextFile(); f; f = dir.openNextFile())
+    if (!f.isDirectory() && String(f.name()).endsWith(".external")) files.push_back(f.name());
+  dir.close();
+  for (const String& file : files) {
+    Stored x;
+    x.file = file;
+    std::shared_ptr<char> image;
+    size_t n = 0;
+    String decl;
+    if (!Differe::lire((String(FOLDER) + "/" + file).c_str(), image, n)) x.refused = "illisible";
+    else if (peek((const uint8_t*)image.get(), n, x.id, x.role, decl, x.refused)) {
+      uint8_t bi = 0;
+      if (builtinOf(x.id.c_str(), bi)) x.refused = "le firmware porte désormais " + x.id;
+      else if (shelved(x.id.c_str())) x.refused = x.id + " : déjà rangé sous " + shelved(x.id.c_str())->file;
+      else x.declared = psramCopy(decl);
+    }
+    if (!x.id.length()) x.id = file.substring(0, file.length() - strlen(".external"));
+    if (x.refused.length()) NIDMI_WEB_LOG("[externals] %s refusé : %s", file.c_str(), x.refused.c_str());
+    shelf.push_back(x);
+  }
+}
+
+/* THE BOOT, in the storage task (core 0, §242): the index, then what the open composition names. */
+void boot() {
+  Guard g;
+  scan();
+  if (!restoreSkipped) followLocked();
+  restored = "";
+  for (const Stored& x : shelf) {
+    if (restored.length()) restored += ",";
+    restored += "{\"file\":\"" + x.file + "\"";
+    if (x.refused.length())          restored += ",\"error\":\"" + x.refused + "\"";
+    else if (slotOf(x.id.c_str()))   restored += ",\"loaded\":\"" + x.id + "\"";
+    else if (x.failed.length())      restored += ",\"error\":\"" + x.failed + "\"";
+    else                             restored += ",\"stored\":\"" + x.id + "\"";
+    restored += "}";
+  }
+}
+void followJob() {
+  Guard g;
+  followLocked();
+}
+
+/* Delete `id`'s file and its index entry. Under the Guard. */
+void forgetLocked(const char* id) {
+  Stored* x = shelved(id);
+  const String path = String(FOLDER) + "/" + (x ? x->file : String(id) + ".external");
+  if (x) shelf.erase(shelf.begin() + (x - shelf.data()));
+  std::shared_ptr<char> t;
+  size_t n = 0, size = 0;
+  bool deleted = false;
+  const bool held = Differe::attente(path.c_str(), t, n, deleted) ? !deleted : StorageIndex::fileSize(path.c_str(), size);
+  if (held) Differe::supprimerFichier(path.c_str());
+}
+
+}  // namespace
+
+bool load(const uint8_t* image, size_t len, String& id, String& reason, bool* loaded) {
+  Guard g;
+  if (loaded) *loaded = false;
+  Role role = FX_ROLE;
+  String decl;
+  if (!peek(image, len, id, role, decl, reason)) return false;
+  uint8_t bi = 0;
+  if (builtinOf(id.c_str(), bi)) {
+    // A STAND-IN: the bench's, loaded, never stored.
+    if (!loadImage(image, len, id, reason)) return false;
+    if (loaded) *loaded = true;
+    return true;
+  }
+  /* AN EXTERNAL OF ITS OWN: loaded if it is (replaced), or if a place is free or can be freed;
+   * stored in any case. */
+  const bool was = slotOf(id.c_str()) != nullptr;
+  if (was || makeRoom(named())) {
+    if (!loadImage(image, len, id, reason)) return false;
+    if (loaded) *loaded = true;
+  }
+  Stored* x = shelved(id.c_str());
+  if (!x) { shelf.push_back(Stored()); x = &shelf.back(); x->id = id; }
+  const String file = id + ".external";
+  if (x->file.length() && x->file != file) Differe::supprimerFichier((String(FOLDER) + "/" + x->file).c_str());
+  x->file = file;
+  x->role = role;
+  x->declared = psramCopy(decl);
+  x->refused = x->failed = String();
+  const bool kept = Differe::poserFichierCopie(storedPath(id.c_str()).c_str(), (const char*)image, len);
+  if (Slot* s = slotOf(id.c_str())) s->stored = kept;
+  if (!kept) NIDMI_WEB_LOG("[externals] %s pas rangé : file d'écriture pleine", id.c_str());
   return true;
 }
 
@@ -310,9 +561,9 @@ bool remove(const char* id, String& reason) {
   Guard g;
   Slot* s = slotOf(id);
   if (!s) {
-    // Not loaded: a stored image the boot refused, deleted all the same.
+    // Not loaded: a stored image, deleted all the same.
     size_t size = 0;
-    if (fileId(id) && StorageIndex::fileSize(storedPath(id).c_str(), size)) { forget(id); return true; }
+    if (shelved(id) || (fileId(id) && StorageIndex::fileSize(storedPath(id).c_str(), size))) { forgetLocked(id); return true; }
     reason = String("aucun external chargé ni rangé pour ") + id;
     return false;
   }
@@ -327,69 +578,27 @@ bool remove(const char* id, String& reason) {
   __sync_synchronize();
   vTaskDelay(pdMS_TO_TICKS(20));
   release(*s);
-  if (own) forget(id);
+  if (own) forgetLocked(id);
   return true;
 }
 
 void forget(const char* id) {
   if (!fileId(id)) return;
-  const String path = storedPath(id);
-  std::shared_ptr<char> t;
-  size_t n = 0, size = 0;
-  bool deleted = false;
-  const bool held = Differe::attente(path.c_str(), t, n, deleted) ? !deleted : StorageIndex::fileSize(path.c_str(), size);
-  if (held) Differe::supprimerFichier(path.c_str());
+  Guard g;
+  forgetLocked(id);
 }
-
-namespace {
-/* THE BOOT: the images storage keeps, loaded again — in the storage task, on core 0 (§242). */
-void restore() {
-  File d = LittleFS.open(FOLDER);
-  if (!d || !d.isDirectory()) return;
-  std::vector<String> files;
-  for (File f = d.openNextFile(); f; f = d.openNextFile())
-    if (!f.isDirectory() && String(f.name()).endsWith(".external")) files.push_back(String(FOLDER) + "/" + f.name());
-  d.close();
-  for (const String& path : files) {
-    std::shared_ptr<char> image;
-    size_t n = 0;
-    String id, reason;
-    const String file = path.substring(path.lastIndexOf('/') + 1);
-    bool ok = Differe::lire(path.c_str(), image, n);
-    if (!ok) reason = "illisible";
-    {
-      Guard g;
-      ok = ok && loadImage((const uint8_t*)image.get(), n, id, reason);
-      Slot* s = ok ? slotOf(id.c_str()) : nullptr;
-      if (s && s->builtin) {
-        // The firmware carries it now: a stand-in nobody switched on is no use. The file stays.
-        s->ready = false;
-        vTaskDelay(pdMS_TO_TICKS(20));
-        release(*s);
-        ok = false;
-        reason = "le firmware porte désormais " + id;
-      } else if (s) {
-        s->stored = true;
-        if (file != id + ".external") NIDMI_WEB_LOG("[externals] %s porte l'external %s", file.c_str(), id.c_str());
-      }
-    }
-    if (restored.length()) restored += ",";
-    restored += "{\"file\":\"" + file + "\"" +
-                (ok ? ",\"loaded\":\"" + id + "\"" : ",\"error\":\"" + reason + "\"") + "}";
-    if (ok) NIDMI_WEB_LOG("[externals] %s chargé depuis storage", id.c_str());
-    else    NIDMI_WEB_LOG("[externals] %s refusé au démarrage : %s", file.c_str(), reason.c_str());
-  }
-}
-}  // namespace
 
 void begin(bool restoreStored) {
   lock();
   if (!restoreStored) {
     restoreSkipped = true;
-    NIDMI_WEB_LOG("[externals] externals rangés NON rechargés : plantages de suite au démarrage");
-    return;
+    NIDMI_WEB_LOG("[externals] externals rangés NON chargés au démarrage : plantages de suite");
   }
-  StorageIndex::run(restore, false);
+  StorageIndex::run(boot, false);
+}
+
+void follow() {
+  StorageIndex::run(followJob, true);
 }
 
 bool use(const char* id, bool on, String& reason) {
@@ -457,6 +666,7 @@ String compare(const char* id, uint16_t rounds) {
 }
 
 String status() {
+  Guard g;
   String j = "{\"abi\":" + String(Imports::ABI) + ",\"places\":" + String(EXTERNALS_MAX) + ",\"imports\":[";
   for (uint16_t i = 0; i < Imports::count(); i++) j += String(i ? ",\"" : "\"") + Imports::at(i).name + "\"";
   j += "],\"externals\":[";
@@ -474,6 +684,20 @@ String status() {
          ",\"psram_taken\":" + String((unsigned)s.psramTaken) + ",\"state_bytes\":" + String(s.loaded.bytes) +
          ",\"stored\":" + (s.stored ? "true" : "false") + "}";
   }
+  j += "],\"stored\":[";
+  first = true;
+  for (const Stored& x : shelf) {
+    j += first ? "{" : ",{";
+    first = false;
+    j += "\"file\":\"" + x.file + "\",\"id\":\"" + x.id + "\",\"role\":\"" + (x.role == INST_ROLE ? "inst" : "fx") +
+         "\",\"loaded\":" + (slotOf(x.id.c_str()) ? "true" : "false");
+    if (x.refused.length())     j += ",\"refused\":\"" + x.refused + "\"";
+    else if (x.failed.length()) j += ",\"failed\":\"" + x.failed + "\"";
+    j += "}";
+  }
+  j += "],\"named\":[";
+  first = true;
+  for (const String& id : named()) { j += (first ? "\"" : ",\"") + id + "\""; first = false; }
   j += "],\"boot\":" + (restoreSkipped ? String("\"skipped\"") : "[" + restored + "]");
   j += ",\"psram_free\":" + String((unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM)) + "}";
   return j;

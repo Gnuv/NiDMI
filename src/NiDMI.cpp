@@ -1100,6 +1100,7 @@ static void rechargerComposition(){
     g_midiRouter.rechargerChaine();
     CcMap::recharger();             // ses CC appris (§187)
     Cues::recharger();
+    Modules::External::follow();    // the externals its cues name, loaded (§404)
     /* Le moteur qu'elle emploie, deduit de ses cues, se prepare comme au
        demarrage — ses sons en memoire avant sa premiere cue (§187). */
     String son;
@@ -1765,7 +1766,7 @@ void nidmi_begin() {
        the sounds of storage, by restaurerAuBoot; it was started by that very loading. */
     StorageIndex::begin();
     StorageIndex::run(ScriptStore::preload, false);   // its scripts, on core 0, before the first cue asks the loop (§242)
-    Modules::External::begin(crashesInARow() < 2);  // the externals it keeps, then (§398)
+    Modules::External::begin(crashesInARow() < 2);  // the externals it keeps, those its composition names loaded (§398, §404)
     Instrument::demarrer();         // son nom (§188), hors de l'interface
     Live::demarrer();            // le verrou du jeu, relu AVANT le serveur (§197)
     // La composition que la carte garde pour l'app (MESURES §156) : lue en PSRAM

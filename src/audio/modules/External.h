@@ -12,12 +12,18 @@
  * the bench compares (§395-396). At most EXTERNALS_MAX images of either kind.
  *
  * KEPT (§398): a module of its own is stored in storage, FOLDER/<id>.external, written at the silence
- * (Differe, §157), and loaded again at every boot by the storage task (core 0, §242), before the
- * first cue — a composition that names it finds it. Removing it deletes its file. A stand-in is
- * the bench's: never stored. A stored image the firmware no longer takes (another ABI, a name it
- * no longer offers, an id it now carries) is refused and SAID (status → "boot"); its file stays.
- * After two crashes in a row nothing stored is loaded: a module that crashes the card does not
- * crash it at every boot. */
+ * (Differe, §157). Removing it deletes its file. A stand-in is the bench's: never stored.
+ *
+ * AS MANY STORED AS STORAGE HOLDS, LOADED AS THE OPEN COMPOSITION NAMES THEM (§404). The card
+ * keeps an index of what it stores — each image's head read, never loaded: id, role, its
+ * module.json — and DECLARES them all (a composition may name one that is not loaded yet). It
+ * loads those the open composition's cues name (fx=, inst=): at boot, when a composition opens,
+ * when a cue list arrives — in the storage task (core 0, §242), before the cues are answered,
+ * so the first cue finds them. A place is freed only when one is needed, by unloading an external
+ * no cue names and none holds. A stored image the firmware no longer takes (another ABI, a name it
+ * no longer offers, an id it now carries) is refused and SAID (status → "stored"); its file stays.
+ * After two crashes in a row nothing is loaded at boot: an external that crashes the card does
+ * not crash it at every boot. */
 #include <Arduino.h>
 #include "Module.h"
 
@@ -26,21 +32,26 @@ namespace External {
 
 constexpr const char* FOLDER = "/externals";   // in storage
 
-/* At boot, once storage is mounted and its task started: the stored modules, loaded again by
- * that task — or not (`restoreStored` false: crashes in a row). */
+/* At boot, once storage is mounted and its task started: the index of what is stored, then the
+ * externals the open composition names, loaded by that task — or not (`restoreStored` false:
+ * crashes in a row). */
 void begin(bool restoreStored);
+/* The open composition's cues changed (a list arrived, a composition opened): load the
+ * externals they name, in the storage task; returns once done. */
+void follow();
 
-/* Load an image (`len` bytes); `id` says which module it was; a module of its own is stored. Replaces the image loaded for the
- * same id: a stand-in switched off first; a module of its own once no cue holds it (its voices
- * and DSPs are freed). A writer: the web server. False, with the reason, if the image is not one,
- * is of another ABI, calls what this firmware does not offer, is not a valid module (or names
- * parameters another module has), no place is free, a cue holds the one it replaces, or the
- * PSRAM is short. */
-bool load(const uint8_t* image, size_t len, String& id, String& reason);
+/* Take an image (`len` bytes); `id` says which module it was. A stand-in is loaded, never stored.
+ * An external of its own is STORED, and loaded at once when a place is free (or freed: one no cue
+ * names) — `loaded` says whether; otherwise when a composition that names it opens. Replaces the
+ * image of the same id: a stand-in switched off first; a loaded external once no cue holds it.
+ * A writer: the web server. False, with the reason, if the image is not one, is of another ABI,
+ * calls what this firmware does not offer, is not a valid module (or names parameters another
+ * module has), a cue holds the one it replaces, or the PSRAM is short. */
+bool load(const uint8_t* image, size_t len, String& id, String& reason, bool* loaded = nullptr);
 /* Remove the external as `id` (a stand-in switched off, a module of its own no cue
  * holds), its PSRAM given back, its stored file deleted. */
 bool remove(const char* id, String& reason);
-/* Delete the stored image of `id`, if storage holds one (loaded or not). */
+/* Delete the stored image of `id`, if storage holds one (loaded or not), and its index entry. */
 void forget(const char* id);
 /* Play the stand-in for `id` in place of the built-in one (true), or the built-in again. */
 bool use(const char* id, bool on, String& reason);
@@ -50,13 +61,14 @@ const Module* insteadInst(uint8_t index);
 const Module* insteadFx(uint8_t index);
 /* The module of its own at loaded place `place` (0..EXTERNALS_MAX-1) of that role, or null. */
 const Module* externalAt(Role role, uint8_t place);
-/* The module.json of the modules of their own of that role, comma-separated, "external": true. */
+/* The module.json of the externals of their own of that role — every one stored, loaded or not,
+ * and those loaded without a file — comma-separated, "external": true. */
 String declared(Role role);
 /* Run the built-in and the stand-in for `id` side by side, `rounds` blocks of 128 frames each,
  * outside the audio task: the cycles of each, and how far their outputs differ (JSON). */
 String compare(const char* id, uint16_t rounds);
-/* What is loaded (and stored), what the boot loaded or refused, and what the firmware offers to
- * import: JSON. */
+/* What is loaded, what is stored (each: loaded or not, refused and why), what the boot did, and
+ * what the firmware offers to import: JSON. */
 String status();
 
 }  // namespace External
