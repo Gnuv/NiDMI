@@ -9,15 +9,28 @@
  * registry's (Module.h: fxAt / instAt): cues, parameters, learnt CCs, costs and
  * GET /api/audio/modules see it as any other ("loaded": true). A module of the same id as a
  * built-in one STANDS IN for it while switched on (`use`), the built-in's descriptor kept — what
- * the bench compares (§395-396). At most LOADED_MAX images of either kind. Gone at a restart:
- * nothing is stored yet. */
+ * the bench compares (§395-396). At most LOADED_MAX images of either kind.
+ *
+ * KEPT (§398): a module of its own is stored in storage, FOLDER/<id>.nmod, written at the silence
+ * (Differe, §157), and loaded again at every boot by the storage task (core 0, §242), before the
+ * first cue — a composition that names it finds it. Removing it deletes its file. A stand-in is
+ * the bench's: never stored. A stored image the firmware no longer takes (another ABI, a name it
+ * no longer offers, an id it now carries) is refused and SAID (status → "boot"); its file stays.
+ * After two crashes in a row nothing stored is loaded: a module that crashes the card does not
+ * crash it at every boot. */
 #include <Arduino.h>
 #include "Module.h"
 
 namespace Modules {
 namespace External {
 
-/* Load an image (`len` bytes); `id` says which module it was. Replaces the image loaded for the
+constexpr const char* FOLDER = "/modules";   // in storage
+
+/* At boot, once storage is mounted and its task started: the stored modules, loaded again by
+ * that task — or not (`restoreStored` false: crashes in a row). */
+void begin(bool restoreStored);
+
+/* Load an image (`len` bytes); `id` says which module it was; a module of its own is stored. Replaces the image loaded for the
  * same id: a stand-in switched off first; a module of its own once no cue holds it (its voices
  * and DSPs are freed). A writer: the web server. False, with the reason, if the image is not one,
  * is of another ABI, calls what this firmware does not offer, is not a valid module (or names
@@ -25,8 +38,10 @@ namespace External {
  * PSRAM is short. */
 bool load(const uint8_t* image, size_t len, String& id, String& reason);
 /* Remove the module loaded apart as `id` (a stand-in switched off, a module of its own no cue
- * holds), its PSRAM given back. */
+ * holds), its PSRAM given back, its stored file deleted. */
 bool remove(const char* id, String& reason);
+/* Delete the stored image of `id`, if storage holds one (loaded or not). */
+void forget(const char* id);
 /* Play the stand-in for `id` in place of the built-in one (true), or the built-in again. */
 bool use(const char* id, bool on, String& reason);
 /* A stand-in, for a built-in's kind (Modules::INST / Modules::FX index); null if none. Read by the
@@ -40,7 +55,8 @@ String declared(Role role);
 /* Run the built-in and the stand-in for `id` side by side, `rounds` blocks of 128 frames each,
  * outside the audio task: the cycles of each, and how far their outputs differ (JSON). */
 String compare(const char* id, uint16_t rounds);
-/* What is loaded, and what the firmware offers to import: JSON. */
+/* What is loaded (and stored), what the boot loaded or refused, and what the firmware offers to
+ * import: JSON. */
 String status();
 
 }  // namespace External

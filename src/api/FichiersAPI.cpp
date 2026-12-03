@@ -53,6 +53,7 @@
 #include "../mapping/Repertoire.h"
 #include "../config/Instrument.h"
 #include "../config/Interface.h"
+#include "../audio/modules/External.h"
 
 namespace {
 
@@ -63,7 +64,7 @@ constexpr size_t      INTERFACE_MAX  = 128 * 1024;
 constexpr size_t      LISTE_MAX      = 32 * 1024;   // la reponse de /api/fichiers, en PSRAM
 constexpr int         USAGES_MAX     = 64;
 
-enum class Genre { Son, Script, Cues, Composition, Chaine, Options, Cc, Texte, Interface, Preset, Autre };
+enum class Genre { Son, Script, Cues, Composition, Chaine, Options, Cc, Texte, Interface, Preset, Module, Autre };
 
 const char* nomDuGenre(Genre g) {
   switch (g) {
@@ -77,6 +78,7 @@ const char* nomDuGenre(Genre g) {
     case Genre::Texte:         return "texte";
     case Genre::Interface:     return "interface";
     case Genre::Preset:        return "preset";
+    case Genre::Module:        return "module";
     default:                   return "autre";
   }
 }
@@ -103,6 +105,8 @@ Genre genreDe(const String& chemin) {
     const int slash = chemin.indexOf('/', strlen(Library::PRESETS) + 1);
     if (slash > 0 && chemin.indexOf('/', slash + 1) < 0) return Genre::Preset;
   }
+  // The modules loaded apart, kept for the next boots (§398).
+  if (dans(chemin, Modules::External::FOLDER) && chemin.endsWith(".nmod")) return Genre::Module;
   uint8_t numero; String nom, fichier;
   if (Repertoire::decouper(chemin, numero, nom, fichier) && fichier.indexOf('/') < 0) {
     if (fichier == Repertoire::SOURCE)   return Genre::Composition;
@@ -646,6 +650,15 @@ void setupFichiersAPI(AsyncWebServer& server) {
       case Genre::Script:
         ok = ScriptStore::supprimerChemin(chemin);
         break;
+      case Genre::Module: {
+        // Through its store: unloaded with its file, refused while a cue holds it (§398).
+        String why;
+        const String id = nom.substring(0, nom.length() - 5);
+        if (!Modules::External::remove(id.c_str(), why)) { repondre(request, 409, why.c_str()); return; }
+        nidmi_ws_pousser("NIDMI_MODULES");
+        ok = true;
+        break;
+      }
       default: {
         std::shared_ptr<char> t; size_t n = 0; bool sup = false;
         const bool attend = Differe::attente(chemin.c_str(), t, n, sup);

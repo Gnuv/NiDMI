@@ -4,6 +4,12 @@
 #include "../Instruments.h"
 #include "../Effects.h"
 #include "../ProcessCosts.h"
+#include "../../config/EcrituresDifferees.h"
+#include "../../config/StorageIndex.h"
+#include "../../server/WebDebugConsole.h"
+#include <LittleFS.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/semphr.h>
 #include <esp_heap_caps.h>
 #include <esp_mmu_map.h>
 #include <esp_cache.h>
@@ -12,6 +18,7 @@
 #include <string.h>
 #include <math.h>
 #include <algorithm>
+#include <vector>
 
 namespace Modules {
 namespace External {
@@ -60,6 +67,7 @@ struct Slot {
   volatile bool ready = false;      // a module of its own, seen by the registry
   int64_t       loadUs = 0;
   size_t        psramTaken = 0;
+  bool          stored = false;     // a module of its own: its image is kept in storage
 };
 Slot slots[LOADED_MAX];
 const Module* volatile standingInst[INST_COUNT > 0 ? INST_COUNT : 1] = {};
@@ -73,6 +81,26 @@ const Module* builtinOf(const char* id, uint8_t& index) {
   for (uint8_t i = 0; i < INST_COUNT; i++) if (!strcmp(INST[i]->id, id)) { index = i; return INST[i]; }
   for (uint8_t i = 0; i < FX_COUNT; i++) if (!strcmp(FX[i]->id, id)) { index = i; return FX[i]; }
   return nullptr;
+}
+/* Loads, removals and the boot's restoring never cross: the web server and the storage task. */
+SemaphoreHandle_t lock() {
+  static SemaphoreHandle_t v = xSemaphoreCreateMutex();
+  return v;
+}
+struct Guard {
+  Guard()  { xSemaphoreTake(lock(), portMAX_DELAY); }
+  ~Guard() { xSemaphoreGive(lock()); }
+};
+/* What the boot's restoring did, for status(): a JSON array's items. */
+String restored;
+bool   restoreSkipped = false;
+
+String storedPath(const char* id) { return String(FOLDER) + "/" + id + ".nmod"; }
+/* An id a file may be named by. */
+bool fileId(const char* id) {
+  for (const char* c = id; *c; c++)
+    if (!isalnum((unsigned char)*c) && *c != '-' && *c != '_') return false;
+  return *id;
 }
 Slot* slotOf(const char* id) {
   for (Slot& s : slots) if (s.data && !strcmp(s.loaded.id, id)) return &s;
@@ -118,7 +146,9 @@ String declared(Role role) {
   return j;
 }
 
-bool load(const uint8_t* image, size_t len, String& id, String& reason) {
+namespace {
+
+bool loadImage(const uint8_t* image, size_t len, String& id, String& reason) {
   Head h;
   if (len < sizeof h) { reason = "image trop courte"; return false; }
   memcpy(&h, image, sizeof h);
@@ -193,7 +223,7 @@ bool load(const uint8_t* image, size_t len, String& id, String& reason) {
   if (ih.magic != 0x444F4D4E || ih.version != 3 || !inside(ih.module, sizeof(Module)) || !cstrIn(ih.declared, lo, n))
     return refuse("en-tête du module refusé (version 3 attendue)");
   Module m = *ih.module;
-  if (!cstrIn(m.id, lo, n) || !cstrIn(m.prefix, lo, n) || !*m.id || strlen(m.id) > 31)
+  if (!cstrIn(m.id, lo, n) || !cstrIn(m.prefix, lo, n) || !fileId(m.id) || strlen(m.id) > 31)
     return refuse("identifiant du module illisible");
   id = m.id;
   if (m.role > INST_ROLE || m.paramCount > PARAMS_MAX || m.paramCount > ZONES_MAX ||
@@ -262,23 +292,108 @@ bool load(const uint8_t* image, size_t len, String& id, String& reason) {
   return true;
 }
 
+}  // namespace
+
+bool load(const uint8_t* image, size_t len, String& id, String& reason) {
+  Guard g;
+  if (!loadImage(image, len, id, reason)) return false;
+  Slot* s = slotOf(id.c_str());
+  if (s && !s->builtin) {
+    // Kept for the next boots, written at the silence (§157): an upload is prepared, not played.
+    s->stored = Differe::poserFichierCopie(storedPath(s->loaded.id).c_str(), (const char*)image, len);
+    if (!s->stored) NIDMI_WEB_LOG("[modules] %s chargé mais pas rangé : file d'écriture pleine", s->loaded.id);
+  }
+  return true;
+}
+
 bool remove(const char* id, String& reason) {
+  Guard g;
   Slot* s = slotOf(id);
-  if (!s) { reason = String("aucun module chargé pour ") + id; return false; }
+  if (!s) {
+    // Not loaded: a stored image the boot refused, deleted all the same.
+    size_t size = 0;
+    if (fileId(id) && StorageIndex::fileSize(storedPath(id).c_str(), size)) { forget(id); return true; }
+    reason = String("aucun module chargé ni rangé pour ") + id;
+    return false;
+  }
   if (s->builtin) {
     if (standingOf(*s)) { reason = String(id) + " chargé joue : l'éteindre d'abord"; return false; }
   } else if (!releaseVoices(*s)) {
     reason = String(id) + " : une cue le tient — l'arrêter d'abord";
     return false;
   }
+  const bool own = !s->builtin;
   s->ready = false;
   __sync_synchronize();
   vTaskDelay(pdMS_TO_TICKS(20));
   release(*s);
+  if (own) forget(id);
   return true;
 }
 
+void forget(const char* id) {
+  if (!fileId(id)) return;
+  const String path = storedPath(id);
+  std::shared_ptr<char> t;
+  size_t n = 0, size = 0;
+  bool deleted = false;
+  const bool held = Differe::attente(path.c_str(), t, n, deleted) ? !deleted : StorageIndex::fileSize(path.c_str(), size);
+  if (held) Differe::supprimerFichier(path.c_str());
+}
+
+namespace {
+/* THE BOOT: the images storage keeps, loaded again — in the storage task, on core 0 (§242). */
+void restore() {
+  File d = LittleFS.open(FOLDER);
+  if (!d || !d.isDirectory()) return;
+  std::vector<String> files;
+  for (File f = d.openNextFile(); f; f = d.openNextFile())
+    if (!f.isDirectory() && String(f.name()).endsWith(".nmod")) files.push_back(String(FOLDER) + "/" + f.name());
+  d.close();
+  for (const String& path : files) {
+    std::shared_ptr<char> image;
+    size_t n = 0;
+    String id, reason;
+    const String file = path.substring(path.lastIndexOf('/') + 1);
+    bool ok = Differe::lire(path.c_str(), image, n);
+    if (!ok) reason = "illisible";
+    {
+      Guard g;
+      ok = ok && loadImage((const uint8_t*)image.get(), n, id, reason);
+      Slot* s = ok ? slotOf(id.c_str()) : nullptr;
+      if (s && s->builtin) {
+        // The firmware carries it now: a stand-in nobody switched on is no use. The file stays.
+        s->ready = false;
+        vTaskDelay(pdMS_TO_TICKS(20));
+        release(*s);
+        ok = false;
+        reason = "le firmware porte désormais " + id;
+      } else if (s) {
+        s->stored = true;
+        if (file != id + ".nmod") NIDMI_WEB_LOG("[modules] %s porte le module %s", file.c_str(), id.c_str());
+      }
+    }
+    if (restored.length()) restored += ",";
+    restored += "{\"file\":\"" + file + "\"" +
+                (ok ? ",\"loaded\":\"" + id + "\"" : ",\"error\":\"" + reason + "\"") + "}";
+    if (ok) NIDMI_WEB_LOG("[modules] %s chargé depuis storage", id.c_str());
+    else    NIDMI_WEB_LOG("[modules] %s refusé au démarrage : %s", file.c_str(), reason.c_str());
+  }
+}
+}  // namespace
+
+void begin(bool restoreStored) {
+  lock();
+  if (!restoreStored) {
+    restoreSkipped = true;
+    NIDMI_WEB_LOG("[modules] modules rangés NON rechargés : plantages de suite au démarrage");
+    return;
+  }
+  StorageIndex::run(restore, false);
+}
+
 bool use(const char* id, bool on, String& reason) {
+  Guard g;
   Slot* s = slotOf(id);
   if (!s || !s->builtin) { reason = String("aucun remplaçant chargé pour ") + id; return false; }
   __sync_synchronize();
@@ -356,9 +471,11 @@ String status() {
     j += ",\"data\":\"0x" + String((uint32_t)s.data, HEX) + "\",\"exec\":\"0x" + String((uint32_t)s.exec, HEX) + "\"";
     j += ",\"size\":" + String(s.size) + ",\"code\":" + String(s.text) + ",\"relocs\":" + String(s.relocs) +
          ",\"imports\":" + String(s.imports) + ",\"load_us\":" + String((long)s.loadUs) +
-         ",\"psram_taken\":" + String((unsigned)s.psramTaken) + ",\"state_bytes\":" + String(s.loaded.bytes) + "}";
+         ",\"psram_taken\":" + String((unsigned)s.psramTaken) + ",\"state_bytes\":" + String(s.loaded.bytes) +
+         ",\"stored\":" + (s.stored ? "true" : "false") + "}";
   }
-  j += "],\"psram_free\":" + String((unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM)) + "}";
+  j += "],\"boot\":" + (restoreSkipped ? String("\"skipped\"") : "[" + restored + "]");
+  j += ",\"psram_free\":" + String((unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM)) + "}";
   return j;
 }
 
