@@ -1,0 +1,81 @@
+{
+  "id": "svf",
+  "label": "SVF",
+  "role": "fx",
+  "family": "filter",
+  "kind": "faust",
+  "source": "svf.dsp",
+  "class": "FaustSvf",
+  "header": "FaustSvf.h",
+  "prefix": "svf",
+  "inputs": 2,
+  "outputs": 2,
+  "params": [
+    {
+      "id": "mode",
+      "zone": "mode",
+      "label": "Mode",
+      "min": 0,
+      "max": 3,
+      "def": 0,
+      "step": 1,
+      "options": [
+        "Passe-bas",
+        "Passe-haut",
+        "Passe-bande",
+        "Coupe-bande"
+      ]
+    },
+    {
+      "id": "cutoff",
+      "zone": "cutoff",
+      "label": "Coupure",
+      "min": 20,
+      "max": 20000,
+      "def": 1200,
+      "step": 1,
+      "unit": "Hz",
+      "scale": "log"
+    },
+    {
+      "id": "q",
+      "zone": "q",
+      "label": "Résonance",
+      "min": 0.5,
+      "max": 20,
+      "def": 0.707,
+      "step": 0.01
+    }
+  ],
+  "ui": {
+    "sections": [
+      {
+        "label": "Filtre",
+        "view": {
+          "type": "filter",
+          "f": "cutoff",
+          "q": "q"
+        },
+        "params": [
+          "mode",
+          "cutoff",
+          "q"
+        ]
+      },
+      {
+        "label": "Sortie",
+        "params": [
+          "volume"
+        ]
+      }
+    ]
+  },
+  "provenance": {
+    "tool": "faust",
+    "origin": "own",
+    "license": "mit",
+    "author": "NiDMI",
+    "compiler": "FAUST Version 2.88.0",
+    "notes": "Light series: the TPT state-variable filter, four outputs."
+  }
+}
