@@ -193,6 +193,20 @@ uint8_t parseBlockEnvs(const String& benv, BlockEnvSpec* out, uint8_t max, uint8
 /* Block `bloc`'s envelope over the block being rendered in `slot`: its level at the first sample
  * and its step per sample (1, 0 for a block without one). Audio task only. */
 void blockRamp(uint8_t slot, uint32_t bloc, float& start, float& step);
+/* THE PAN OF A BLOCK (MESURES §391) — the app's « Pan » of a block, plus its track's: cue key
+ * `pan=<bloc>:<p>,…`, p from -1 (left) to 1 (right), one per block that is not centred; live by
+ * setBlockPan (POST /api/audio/pan). A BALANCE: centred changes nothing, toward a side the other
+ * channel falls (to 0 at ±1), never a gain above 1 — a stereo source keeps its image, a mono one
+ * moves. An instrument's whole output, an effect's wet signal. One table per slot, in PSRAM, glided
+ * block by block (~12 ms). */
+constexpr uint8_t BLOCK_PANS = 24;           // per slot; beyond, a block plays centred (said)
+/* The cue's `pan=` into `slot` (the loop, before switchSlots; or the slot that plays, when the list
+ * arrives again): a block already panned in either slot glides from where it is. */
+void armBlockPans(uint8_t slot, const String& pan);
+/* Live: block `bloc`'s pan in both slots (added to the one that plays). How many slots took it. */
+uint8_t setBlockPan(uint32_t bloc, float pan);
+/* Block `bloc`'s gains over the block being rendered in `slot` (1, 1: centred). Audio task only. */
+void blockPan(uint8_t slot, uint32_t bloc, float& left, float& right);
 /* An edit while the cue plays (the cue list arrives again, §239): the Sustain and the Release of
  * the blocks the CURRENT slot already holds, glided in 20 ms. A block it does not hold waits for
  * its next arrival. */

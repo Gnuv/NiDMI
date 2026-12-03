@@ -529,6 +529,33 @@ static void _beginBlockEnvs(uint8_t s) {
   t.othersStep = (t.others.now - t.othersStart) * INV;
 }
 
+/* THE BLOCKS' PANS (MESURES §391): one table per slot, in PSRAM, like the envelopes. The loop arms
+ * a slot's at the switch (armBlockPans), the web server moves a target (setBlockPan) — both in the
+ * slots' section; the audio task glides `now` at the start of each block and reads it. */
+struct BlockPan { uint32_t bloc; float target, now; };
+struct BlockPanTable { BlockPan e[BLOCK_PANS]; uint8_t n; };
+static BlockPanTable* volatile blockPans = nullptr;   // [CUE_SLOTS]
+static bool _ensureBlockPans() {
+  if (blockPans) return true;
+  auto* t = (BlockPanTable*)heap_caps_calloc(CUE_SLOTS, sizeof(BlockPanTable), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  if (!t) return false;
+  __sync_synchronize();
+  blockPans = t;
+  return true;
+}
+static inline float _clampPan(float p) { return p != p ? 0.0f : (p < -1.0f ? -1.0f : (p > 1.0f ? 1.0f : p)); }
+static void _beginBlockPans(uint8_t s) {
+  BlockPanTable* tb = blockPans;
+  if (!tb) return;
+  BlockPanTable& t = tb[s];
+  constexpr float GLIDE = 0.2f;              // a block of 2.7 ms: ~12 ms to get there
+  for (uint8_t i = 0; i < t.n; i++) {
+    BlockPan& e = t.e[i];
+    const float d = e.target - e.now;
+    e.now = fabsf(d) < 1e-4f ? e.target : e.now + d * GLIDE;
+  }
+}
+
 /* The slot the keyboard setters, the inspector and the boot speak to: the cue that plays, or
  * slot 0 before any (§212). */
 static inline uint8_t _slotIci() {
@@ -549,6 +576,7 @@ static void _drainSlot(uint8_t s) {
   slots[s].env = EnvCue{};
   slots[s].cut = 1.0f;
   if (blockEnvs) _resetBlockEnvs(blockEnvs[s]);
+  if (blockPans) blockPans[s].n = 0;
   __sync_synchronize();
   slots[s].state = SLOT_DRAINED;
 }
@@ -997,8 +1025,9 @@ void _notePeak(PeakBlock& p, uint32_t bloc, const float* l, const float* r, floa
  * voice renders once, into its group's sum or straight into the slot's mix). What it read past
  * its data marks `underruns`. `env`, `envStep`: its block's envelope over this block (§272). */
 static void _mixVoice(uint8_t v, float* l, float* r, uint8_t& underruns, bool mesurer,
-                      float env = 1.0f, float envStep = 0.0f) {
+                      float env = 1.0f, float envStep = 0.0f, float panL = 1.0f, float panR = 1.0f) {
   constexpr float IN = 1.0f / 32768.0f;
+  const float inL = IN * panL, inR = IN * panR;   // its block's pan (§391)
   constexpr float FRACTION = 1.0f / 4294967296.0f;
   VoixEch& vo = voixEch[v];
   /* WHAT IT READS, asked once a block — and again when a list chains to another clip. A
@@ -1066,7 +1095,7 @@ static void _mixVoice(uint8_t v, float* l, float* r, uint8_t& underruns, bool me
     const float   gv = vo.gain * env;
     env += envStep;
     const int32_t sg = (int32_t)(eg * gv), sd = (int32_t)(ed * gv);
-    l[i] += sg * IN; r[i] += sd * IN;
+    l[i] += sg * inL; r[i] += sd * inR;
     if (mesurer) {
       /* La crete de la voix, APRES son gain : ce qu'elle apporte au melange.
        * Au-dela de 32 767 (gain de fader > 1), elle sature : le vu-metre
@@ -1093,7 +1122,8 @@ void rendreSlot(uint8_t s, uint8_t& underruns) {
   if (c.state == SLOT_FREE && !voix) return;
   Effects::beginBlock(s);
   Instruments::beginBlock(s);                 // the instrument modules posted (§378)
-  _beginBlockEnvs(s);                         // its blocks' envelopes, this block's ramps (§272)                     // the chain a writer posted, adopted whole
+  _beginBlockEnvs(s);                         // its blocks' envelopes, this block's ramps (§272)
+  _beginBlockPans(s);                         // and their pans (§391)
   /* WHICH SUM EACH INSTRUMENT GOES INTO (§230): its group's, when that group has FX of its own;
    * else straight into the slot's mix. Asked once per block. */
   constexpr uint8_t DIRECT = 0xFF;
@@ -1155,10 +1185,11 @@ void rendreSlot(uint8_t s, uint8_t& underruns) {
     for (uint8_t v = 0; v < VOIX_MAX; v++) {
       if (!(lane[v] == want && voixEch[v].actif && voixEch[v].slot == s)) continue;
       const uint32_t bloc = voixEch[v].bloc;
-      float e0, de;
+      float e0, de, pl, pr;
       blockRamp(s, bloc, e0, de);
+      blockPan(s, bloc, pl, pr);
       const uint32_t t = ESP.getCycleCount();
-      _mixVoice(v, l, r, underruns, mesurer, e0, de);
+      _mixVoice(v, l, r, underruns, mesurer, e0, de, pl, pr);
       const uint32_t dt = ESP.getCycleCount() - t;
       BlockLoads::add(1, bloc, dt);                  // its block's load, live (§235)
       /* What a voice costs (§231), a whole block only: one that ended during it rendered less. */
@@ -1173,16 +1204,18 @@ void rendreSlot(uint8_t s, uint8_t& underruns) {
       if (m < 0 || kitLane[k] != want || !SfzStore::rendreBloc((uint8_t)m, sfzG, sfzD, FRAMES)) continue;
       const float g = kitK[k];
       if (mesurer) _notePeak(kitPeak[m], SfzStore::blocId((uint8_t)m), sfzG, sfzD, g);   // §220
-      float e, de;
+      float e, de, pl, pr;
       blockRamp(s, SfzStore::blocId((uint8_t)m), e, de);
+      blockPan(s, SfzStore::blocId((uint8_t)m), pl, pr);
       e *= g; de *= g;
-      for (size_t i = 0; i < FRAMES; i++, e += de) { l[i] += sfzG[i] * e; r[i] += sfzD[i] * e; }
+      for (size_t i = 0; i < FRAMES; i++, e += de) { l[i] += sfzG[i] * e * pl; r[i] += sfzD[i] * e * pr; }
     }
     for (uint8_t k = 0; k < Instruments::PER_SLOT; k++) {
       if (!instBloc[k] || instLane[k] != want) continue;
-      float e, de, pk;
+      float e, de, pk, pl, pr;
       blockRamp(s, instBloc[k], e, de);
-      if (Instruments::render(s, k, l, r, FRAMES, e, de, pk) && mesurer) {
+      blockPan(s, instBloc[k], pl, pr);
+      if (Instruments::render(s, k, l, r, FRAMES, e, de, pk, pl, pr) && mesurer) {
         PeakBlock& p = instPeak[s * Instruments::PER_SLOT + k];
         const uint16_t v = (uint16_t)fminf(65535.0f, pk * 32767.0f);
         p.bloc = instBloc[k];
@@ -1191,21 +1224,23 @@ void rendreSlot(uint8_t s, uint8_t& underruns) {
       }
     }
     if (synthSonne && synthLane == want) {
-      float e, de;
+      float e, de, pl, pr;
       blockRamp(s, synthBloc, e, de);
-      for (size_t i = 0; i < FRAMES; i++, e += de) { l[i] += synthMono[i] * e; r[i] += synthMono[i] * e; }
+      blockPan(s, synthBloc, pl, pr);
+      for (size_t i = 0; i < FRAMES; i++, e += de) { const float m = synthMono[i] * e; l[i] += m * pl; r[i] += m * pr; }
     }
     if (ainBloc && ainLane == want) {
       const uint32_t t = ESP.getCycleCount();
-      float e, de;
+      float e, de, pl, pr;
       blockRamp(s, ainBloc, e, de);
+      blockPan(s, ainBloc, pl, pr);
       e *= ainK; de *= ainK;
       const float* a = ainSrc == INPUT_RIGHT ? inputR : inputL;
       const float* b = ainSrc == INPUT_LEFT ? inputL : inputR;
       if (ainSrc == INPUT_MONO) {
-        for (size_t i = 0; i < FRAMES; i++, e += de) { const float m = (a[i] + b[i]) * 0.5f * e; l[i] += m; r[i] += m; }
+        for (size_t i = 0; i < FRAMES; i++, e += de) { const float m = (a[i] + b[i]) * 0.5f * e; l[i] += m * pl; r[i] += m * pr; }
       } else {
-        for (size_t i = 0; i < FRAMES; i++, e += de) { l[i] += a[i] * e; r[i] += b[i] * e; }
+        for (size_t i = 0; i < FRAMES; i++, e += de) { l[i] += a[i] * e * pl; r[i] += b[i] * e * pr; }
       }
       BlockLoads::add(1, ainBloc, ESP.getCycleCount() - t);
     }
@@ -2470,6 +2505,82 @@ uint8_t parseBlockEnvs(const String& benv, BlockEnvSpec* out, uint8_t max, uint8
   return n;
 }
 
+void armBlockPans(uint8_t slot, const String& text) {
+  if (slot >= CUE_SLOTS) return;
+  if (!text.length() && !blockPans) return;  // nothing panned yet: no table to take
+  if (!_ensureBlockPans()) { Serial.println("[audio] pan: no PSRAM, the blocks play centred"); return; }
+  BlockPanTable* tb = blockPans;
+  BlockPan fresh[BLOCK_PANS];
+  uint8_t n = 0, dropped = 0;
+  for (int at = 0, len = text.length(); at < len;) {
+    int end = text.indexOf(',', at);
+    if (end < 0) end = len;
+    const String item = text.substring(at, end);
+    at = end + 1;
+    const int colon = item.indexOf(':');
+    const uint32_t bloc = (uint32_t)item.toInt();
+    if (!bloc || colon < 0) continue;
+    if (n >= BLOCK_PANS) { dropped++; continue; }
+    fresh[n++] = BlockPan{bloc, _clampPan(item.substring(colon + 1).toFloat()), 0.0f};
+  }
+  portENTER_CRITICAL(&slotsMux);
+  /* Where it is now — in this slot (the list arrived again) or the other (it goes on): it glides
+   * from there; a block that enters starts at its place. */
+  for (uint8_t i = 0; i < n; i++) {
+    fresh[i].now = fresh[i].target;
+    bool found = false;
+    for (uint8_t s = 0; s < CUE_SLOTS && !found; s++) {
+      const uint8_t k = (uint8_t)((slot + s) % CUE_SLOTS);
+      for (uint8_t j = 0; j < tb[k].n; j++)
+        if (tb[k].e[j].bloc == fresh[i].bloc) { fresh[i].now = tb[k].e[j].now; found = true; break; }
+    }
+  }
+  BlockPanTable& t = tb[slot];
+  memcpy(t.e, fresh, n * sizeof(BlockPan));
+  t.n = n;
+  portEXIT_CRITICAL(&slotsMux);
+  if (dropped) Serial.printf("[audio] %u pan(s) left out: a cue holds %u\n", (unsigned)dropped, (unsigned)BLOCK_PANS);
+}
+
+uint8_t setBlockPan(uint32_t bloc, float pan) {
+  if (!bloc) return 0;
+  pan = _clampPan(pan);
+  if (pan != 0.0f && !_ensureBlockPans()) return 0;
+  BlockPanTable* tb = blockPans;
+  if (!tb) return 0;                         // centred, and nothing ever panned: nothing to do
+  const int8_t cur = slotCurrent;
+  uint8_t took = 0;
+  portENTER_CRITICAL(&slotsMux);
+  for (uint8_t s = 0; s < CUE_SLOTS; s++) {
+    BlockPanTable& t = tb[s];
+    bool found = false;
+    for (uint8_t j = 0; j < t.n; j++)
+      if (t.e[j].bloc == bloc) { t.e[j].target = pan; found = true; took++; break; }
+    /* Absent: centred until now. The slot that plays takes it — it glides from the centre. */
+    if (!found && s == (uint8_t)cur && pan != 0.0f && t.n < BLOCK_PANS) {
+      t.e[t.n] = BlockPan{bloc, pan, 0.0f};
+      __sync_synchronize();
+      t.n++;
+      took++;
+    }
+  }
+  portEXIT_CRITICAL(&slotsMux);
+  return took;
+}
+
+void blockPan(uint8_t slot, uint32_t bloc, float& left, float& right) {
+  left = right = 1.0f;
+  BlockPanTable* tb = blockPans;
+  if (!tb || slot >= CUE_SLOTS) return;
+  const BlockPanTable& t = tb[slot];
+  for (uint8_t i = 0; i < t.n; i++)
+    if (t.e[i].bloc == bloc) {
+      const float p = t.e[i].now;
+      if (p > 0.0f) left = 1.0f - p; else right = 1.0f + p;
+      return;
+    }
+}
+
 void blockRamp(uint8_t slot, uint32_t bloc, float& start, float& step) {
   start = 1.0f; step = 0.0f;
   BlockEnvTable* tb = blockEnvs;
@@ -2606,7 +2717,17 @@ String etatSlots() {
       }
       others = t.others.now;
     }
-    j += "\",\"blocks_others\":" + String(others, 3) + "}";
+    j += "\",\"blocks_others\":" + String(others, 3);
+    /* Its blocks' pans (§391): "bloc:now:target,…". */
+    j += ",\"pans\":\"";
+    BlockPanTable* pt = blockPans;
+    if (pt)
+      for (uint8_t i = 0; i < pt[s].n && i < BLOCK_PANS; i++) {
+        char e[40];
+        snprintf(e, sizeof e, "%s%lu:%.3f:%.3f", i ? "," : "", (unsigned long)pt[s].e[i].bloc, pt[s].e[i].now, pt[s].e[i].target);
+        j += e;
+      }
+    j += "\"}";
   }
   return j + String("],\"current\":") + (int)slotCurrent + ",\"leaving\":" + (int)slotLeaving;
 }

@@ -892,6 +892,31 @@ void setupAudioAPI(AsyncWebServer& server) {
             "{\"status\":\"ok\",\"voix\":" + String(voix) + "}");
     });
 
+    /* THE PAN OF BLOCKS (MESURES §391): bloc=<id>,<id>…&pan=<p>,<p>… (-1 left, 1 right) — the
+     * living path of a block's Pan and its track's, as `pan=` carries them on the cue line. A play
+     * gesture, allowed in concert. */
+    server.on("/api/audio/pan", HTTP_POST, [](AsyncWebServerRequest *request){
+        if (!request->hasParam("bloc", true) || !request->hasParam("pan", true)) {
+            request->send(400, "application/json", "{\"status\":\"error\",\"message\":\"bloc et pan requis\"}");
+            return;
+        }
+        const String blocs = request->getParam("bloc", true)->value();
+        const String pans = request->getParam("pan", true)->value();
+        int db = 0, dp = 0, took = 0;
+        float p = 0.0f;
+        while (db < (int)blocs.length()) {
+            int fb = blocs.indexOf(',', db); if (fb < 0) fb = blocs.length();
+            if (dp < (int)pans.length()) {
+                int fp = pans.indexOf(',', dp); if (fp < 0) fp = pans.length();
+                p = pans.substring(dp, fp).toFloat();
+                dp = fp + 1;
+            }
+            took += AudioEngine::setBlockPan((uint32_t)blocs.substring(db, fb).toInt(), p);
+            db = fb + 1;
+        }
+        request->send(200, "application/json", "{\"status\":\"ok\",\"slots\":" + String(took) + "}");
+    });
+
     /* Choix de l'échantillon à jouer. name vide = on arrête le lecteur.
      * Tout de suite, et rien n'est mémorisé : au démarrage, la carte arme ce
      * que les cues de la composition ouverte emploient (MESURES §187). Un choix

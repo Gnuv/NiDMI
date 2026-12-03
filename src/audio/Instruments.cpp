@@ -405,7 +405,8 @@ uint32_t bloc(uint8_t slot, uint8_t i) {
   return (s && i < PER_SLOT && s->running.e[i].kind != NONE) ? s->running.e[i].bloc : 0;
 }
 
-bool render(uint8_t slot, uint8_t i, float* l, float* r, size_t frames, float e0, float de, float& peak) {
+bool render(uint8_t slot, uint8_t i, float* l, float* r, size_t frames, float e0, float de, float& peak,
+            float panL, float panR) {
   peak = 0.0f;
   Slot* s = slotOf(slot);
   if (!s || i >= PER_SLOT || frames > MAX_FRAMES) return false;
@@ -435,8 +436,8 @@ bool render(uint8_t slot, uint8_t i, float* l, float* r, size_t frames, float e0
     for (size_t n = 0; n < frames; n++, e += de, gg += dg, f -= fade) {
       const float k2 = e * gg * f;
       const float a = tmpL[n], c = b[n];
-      l[n] += a * k2;
-      r[n] += c * k2;
+      l[n] += a * k2 * panL;
+      r[n] += c * k2 * panR;
       const float aa = fabsf(a) > fabsf(c) ? fabsf(a) : fabsf(c);
       if (aa > vp) vp = aa;
     }

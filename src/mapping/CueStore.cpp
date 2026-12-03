@@ -443,6 +443,7 @@ static uint8_t _changerDeSlot(const Cue& c, float releaseSortant, AudioEngine::H
   suite = joue ? _continued((uint8_t)avant, c) : AudioEngine::HandOver{};
   AudioEngine::BlockEnvSpec envs[AudioEngine::BLOCK_ENVS];
   const uint8_t nEnvs = _blockEnvs(c, envs);
+  AudioEngine::armBlockPans(nouveau, _valeurDe(c.params, "pan"));   // its blocks' pans (§391)
   AudioEngine::switchSlots(joue ? avant : -1, nouveau, suite, releaseSortant,
                            _valeurDe(c.params, "cdelay").toFloat() / 1000.0f,
                            _valeurDe(c.params, "cattack").toFloat() / 1000.0f,
@@ -1057,6 +1058,9 @@ bool ecrireTout(const String& contenuTexte) {
       AudioEngine::BlockEnvSpec envs[AudioEngine::BLOCK_ENVS];
       const uint8_t n = _blockEnvs(c, envs);
       if (n) AudioEngine::retargetBlockEnvs(envs, n);
+      /* And their pans (§391), gliding from where they are. */
+      const int8_t sc = AudioEngine::slotCourant();
+      if (sc >= 0) AudioEngine::armBlockPans((uint8_t)sc, _valeurDe(c.params, "pan"));
     }
   }
   Serial.printf("[cues] liste recue : %u o, %d cues (flash au premier silence)\n", (unsigned)n, total);

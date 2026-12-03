@@ -62,7 +62,8 @@ void note(uint8_t slot, uint8_t group, uint8_t channel, uint8_t note, uint8_t ve
 uint32_t bloc(uint8_t slot, uint8_t i);
 /* Its voices rendered and ADDED into l/r, glided from gain × e0 by de a sample (its block's
  * envelope, AudioEngine::blockRamp). False: nothing sounds. `peak` gets its peak (a meter). */
-bool render(uint8_t slot, uint8_t i, float* l, float* r, size_t frames, float e0, float de, float& peak);
+bool render(uint8_t slot, uint8_t i, float* l, float* r, size_t frames, float e0, float de, float& peak,
+            float panL = 1.0f, float panR = 1.0f);   // its block's pan (§391)
 /* The slot is emptied: its voices go silent, the next cue starts from silence. */
 void clear(uint8_t slot);
 /* The background work of its modules (§387): every DSP built of a module with an idle(), run by

@@ -259,8 +259,12 @@ void run(uint8_t slot, Unit& u, uint8_t kind, float* l, float* r, size_t frames)
     for (uint8_t i = 0; i < m->busCount && i < Modules::BUS_MAX; i++) busVal[kind - 1][i] = m->read(d, i);
     busTick[kind - 1] = busTick[kind - 1] + 1;
   }
-  float e0, de;
+  float e0, de, pl, pr;
   AudioEngine::blockRamp(slot, u.bloc, e0, de);
+  /* Its pan (§391): a balance of what it gives — the wet signal. */
+  AudioEngine::blockPan(slot, u.bloc, pl, pr);
+  if (pl != 1.0f || pr != 1.0f)
+    for (size_t i = 0; i < frames; i++) { tmpL[i] *= pl; tmpR[i] *= pr; }
   if (e0 >= 1.0f && de == 0.0f) {
     memcpy(l, tmpL, frames * sizeof(float));
     memcpy(r, tmpR, frames * sizeof(float));
