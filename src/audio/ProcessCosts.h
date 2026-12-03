@@ -32,10 +32,10 @@ enum Kind : uint8_t {
   PLAITS,                        // a Plaits voice, engine 0 (core 0) — engine e is PLAITS + e
   FX = PLAITS + 24,              // an effect (core 1): the module at place i is FX + i (§284, §397)
   INST = FX + Modules::FX_KINDS, // an instrument module's voice (core 1): INST + i (§378)
-  KINDS = INST + Modules::INST_KINDS   // the places of the modules loaded apart included (§397)
+  KINDS = INST + Modules::INST_KINDS   // the places of the externals included (§397)
 };
 
-/* Forget what was measured of `kind`: a module loaded apart was replaced at its place (§397). */
+/* Forget what was measured of `kind`: an external was replaced at its place (§397). */
 void forget(uint8_t kind);
 
 /* At start: the meters (PSRAM), and what this firmware measured before. Once. */

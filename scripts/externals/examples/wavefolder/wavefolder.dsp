@@ -1,4 +1,4 @@
-// Wavefolder (Faust) - Distortion family. A module the firmware does not carry, loaded apart
+// Wavefolder (Faust) - Distortion family. An external: a module the firmware does not carry, loaded apart
 // (MESURES §397): each side driven into a triangle folder - past full scale the wave folds back
 // instead of clipping, richer the harder it is driven -, a bias for its symmetry, dry/wet.
 // No library call a sample (MESURES §390): the fold wraps by an int cast, not floor().

@@ -25,7 +25,7 @@ constexpr uint16_t QUIET_BLOCKS = 40;           // … for 40 blocks (100 ms): f
 constexpr float    GAIN_GLIDE = 0.25f;          // a fader's move, over a few blocks
 
 inline const Modules::Module* moduleOf(uint8_t kind) {
-  return (kind > NONE && kind <= KINDS) ? Modules::instAt(kind - 1) : nullptr;   // loaded apart too (§397)
+  return (kind > NONE && kind <= KINDS) ? Modules::instAt(kind - 1) : nullptr;   // the externals too (§397)
 }
 
 struct Entry {

@@ -1,4 +1,4 @@
-/* Modules loaded apart from the firmware (MESURES §395-397): see External.h. */
+/* Externals: externals from the firmware (MESURES §395-397): see External.h. */
 #include "External.h"
 #include "Imports.h"
 #include "../Instruments.h"
@@ -24,7 +24,7 @@ namespace Modules {
 namespace External {
 namespace {
 
-/* The image's head, written by scripts/modules/extmod/pack.py. */
+/* The image's head, written by scripts/externals/pack.py. */
 struct Head {
   char     magic[4];       // "NMIM"
   uint16_t version;        // of this format: 2
@@ -69,7 +69,7 @@ struct Slot {
   size_t        psramTaken = 0;
   bool          stored = false;     // a module of its own: its image is kept in storage
 };
-Slot slots[LOADED_MAX];
+Slot slots[EXTERNALS_MAX];
 const Module* volatile standingInst[INST_COUNT > 0 ? INST_COUNT : 1] = {};
 const Module* volatile standingFx[FX_COUNT > 0 ? FX_COUNT : 1] = {};
 
@@ -95,7 +95,7 @@ struct Guard {
 String restored;
 bool   restoreSkipped = false;
 
-String storedPath(const char* id) { return String(FOLDER) + "/" + id + ".nmod"; }
+String storedPath(const char* id) { return String(FOLDER) + "/" + id + ".external"; }
 /* An id a file may be named by. */
 bool fileId(const char* id) {
   for (const char* c = id; *c; c++)
@@ -130,8 +130,8 @@ bool cstrIn(const char* p, const uint8_t* lo, size_t n) {
 const Module* insteadInst(uint8_t index) { return index < INST_COUNT ? standingInst[index] : nullptr; }
 const Module* insteadFx(uint8_t index) { return index < FX_COUNT ? standingFx[index] : nullptr; }
 
-const Module* loadedAt(Role role, uint8_t place) {
-  if (place >= LOADED_MAX) return nullptr;
+const Module* externalAt(Role role, uint8_t place) {
+  if (place >= EXTERNALS_MAX) return nullptr;
   const Slot& s = slots[place];
   return (s.ready && s.loaded.role == role) ? &s.loaded : nullptr;
 }
@@ -152,7 +152,7 @@ bool loadImage(const uint8_t* image, size_t len, String& id, String& reason) {
   Head h;
   if (len < sizeof h) { reason = "image trop courte"; return false; }
   memcpy(&h, image, sizeof h);
-  if (memcmp(h.magic, "NMIM", 4) || h.version != 2) { reason = "pas une image de module (format 2)"; return false; }
+  if (memcmp(h.magic, "NMIM", 4) || h.version != 2) { reason = "pas un external (format 2)"; return false; }
   if (h.abi != Imports::ABI) {
     reason = String("image de l'ABI ") + h.abi + ", ce firmware offre l'ABI " + Imports::ABI;
     return false;
@@ -264,7 +264,7 @@ bool loadImage(const uint8_t* image, size_t len, String& id, String& reason) {
     if (s && !releaseVoices(*s)) return refuse(id + " : une cue le tient — l'arrêter d'abord");
   }
   if (!s) for (Slot& z : slots) if (!z.data) { s = &z; break; }
-  if (!s) return refuse(String(LOADED_MAX) + " modules chargés au plus");
+  if (!s) return refuse(String(EXTERNALS_MAX) + " externals au plus");
   vTaskDelay(pdMS_TO_TICKS(20));   // a block the audio task may still be in has ended
   release(*s);
 
@@ -301,7 +301,7 @@ bool load(const uint8_t* image, size_t len, String& id, String& reason) {
   if (s && !s->builtin) {
     // Kept for the next boots, written at the silence (§157): an upload is prepared, not played.
     s->stored = Differe::poserFichierCopie(storedPath(s->loaded.id).c_str(), (const char*)image, len);
-    if (!s->stored) NIDMI_WEB_LOG("[modules] %s chargé mais pas rangé : file d'écriture pleine", s->loaded.id);
+    if (!s->stored) NIDMI_WEB_LOG("[externals] %s chargé mais pas rangé : file d'écriture pleine", s->loaded.id);
   }
   return true;
 }
@@ -313,7 +313,7 @@ bool remove(const char* id, String& reason) {
     // Not loaded: a stored image the boot refused, deleted all the same.
     size_t size = 0;
     if (fileId(id) && StorageIndex::fileSize(storedPath(id).c_str(), size)) { forget(id); return true; }
-    reason = String("aucun module chargé ni rangé pour ") + id;
+    reason = String("aucun external chargé ni rangé pour ") + id;
     return false;
   }
   if (s->builtin) {
@@ -348,7 +348,7 @@ void restore() {
   if (!d || !d.isDirectory()) return;
   std::vector<String> files;
   for (File f = d.openNextFile(); f; f = d.openNextFile())
-    if (!f.isDirectory() && String(f.name()).endsWith(".nmod")) files.push_back(String(FOLDER) + "/" + f.name());
+    if (!f.isDirectory() && String(f.name()).endsWith(".external")) files.push_back(String(FOLDER) + "/" + f.name());
   d.close();
   for (const String& path : files) {
     std::shared_ptr<char> image;
@@ -370,14 +370,14 @@ void restore() {
         reason = "le firmware porte désormais " + id;
       } else if (s) {
         s->stored = true;
-        if (file != id + ".nmod") NIDMI_WEB_LOG("[modules] %s porte le module %s", file.c_str(), id.c_str());
+        if (file != id + ".external") NIDMI_WEB_LOG("[externals] %s porte l'external %s", file.c_str(), id.c_str());
       }
     }
     if (restored.length()) restored += ",";
     restored += "{\"file\":\"" + file + "\"" +
                 (ok ? ",\"loaded\":\"" + id + "\"" : ",\"error\":\"" + reason + "\"") + "}";
-    if (ok) NIDMI_WEB_LOG("[modules] %s chargé depuis storage", id.c_str());
-    else    NIDMI_WEB_LOG("[modules] %s refusé au démarrage : %s", file.c_str(), reason.c_str());
+    if (ok) NIDMI_WEB_LOG("[externals] %s chargé depuis storage", id.c_str());
+    else    NIDMI_WEB_LOG("[externals] %s refusé au démarrage : %s", file.c_str(), reason.c_str());
   }
 }
 }  // namespace
@@ -386,7 +386,7 @@ void begin(bool restoreStored) {
   lock();
   if (!restoreStored) {
     restoreSkipped = true;
-    NIDMI_WEB_LOG("[modules] modules rangés NON rechargés : plantages de suite au démarrage");
+    NIDMI_WEB_LOG("[externals] externals rangés NON rechargés : plantages de suite au démarrage");
     return;
   }
   StorageIndex::run(restore, false);
@@ -446,7 +446,7 @@ String compare(const char* id, uint16_t rounds) {
     }
     j = String("{\"id\":\"") + id + "\",\"rounds\":" + rounds + ",\"frames\":" + N +
         ",\"builtin\":{\"min\":" + String((float)mn[0] / N, 1) + ",\"mean\":" + String((double)sum[0] / rounds / N, 1) + "}" +
-        ",\"loaded\":{\"min\":" + String((float)mn[1] / N, 1) + ",\"mean\":" + String((double)sum[1] / rounds / N, 1) + "}" +
+        ",\"external\":{\"min\":" + String((float)mn[1] / N, 1) + ",\"mean\":" + String((double)sum[1] / rounds / N, 1) + "}" +
         ",\"max_difference\":" + String(diff, 9) + "}";
   } else {
     j = "{\"error\":\"PSRAM pour les essais\"}";
@@ -457,9 +457,9 @@ String compare(const char* id, uint16_t rounds) {
 }
 
 String status() {
-  String j = "{\"abi\":" + String(Imports::ABI) + ",\"places\":" + String(LOADED_MAX) + ",\"imports\":[";
+  String j = "{\"abi\":" + String(Imports::ABI) + ",\"places\":" + String(EXTERNALS_MAX) + ",\"imports\":[";
   for (uint16_t i = 0; i < Imports::count(); i++) j += String(i ? ",\"" : "\"") + Imports::at(i).name + "\"";
-  j += "],\"loaded\":[";
+  j += "],\"externals\":[";
   bool first = true;
   for (const Slot& s : slots) {
     if (!s.data) continue;

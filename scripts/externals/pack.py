@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Pack a module linked by build.sh into the image the card loads (MESURES §395-396).
 
-  pack.py <module.elf> <imports> <abi> <out.nmod>
+  pack.py <module.elf> <imports> <abi> <out.external>
 
 The image: a head — "NMIM", format 2, the ABI, the link base, the size of its code (where data
 starts), its whole size (zeros past the file's bytes: its .bss), the count of words to relocate,

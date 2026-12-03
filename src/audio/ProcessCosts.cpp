@@ -155,7 +155,7 @@ String json() {
   j += "{\"budget\":" + String(budget) + ",\"firmware\":\"" NIDMI_FW_VERSION "\",\"processes\":{";
   if (meters) {
     struct Simple { const char* id; uint8_t kind; uint8_t core; const char* per; };
-    for (uint8_t i = 0; i < Modules::FX_KINDS; i++) {   // the effects it carries (§284) and loaded apart (§397)
+    for (uint8_t i = 0; i < Modules::FX_KINDS; i++) {   // the effects it carries (§284) and the externals (§397)
       const Modules::Module* m = Modules::fxAt(i);
       if (!m) continue;
       j += "\""; j += m->id; j += "\":{\"core\":1,\"per\":\"effect\",";

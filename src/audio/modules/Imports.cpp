@@ -1,4 +1,4 @@
-/* The imports a module loaded apart may call (MESURES §396): see Imports.h. One name a line,
+/* The imports an external may call (MESURES §396): see Imports.h. One name a line,
  * `{"<name>", …}` — build.sh reads them so. Append; never remove or change a line. */
 #include "Imports.h"
 #include <math.h>

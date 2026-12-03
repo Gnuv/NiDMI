@@ -1,5 +1,5 @@
 /* The registry's lookups (MESURES §284) — the data is generated (Modules.gen.cpp); the places
- * after it hold the modules loaded apart (§397, External.h). */
+ * after it hold the externals (§397, External.h). */
 #include "Module.h"
 #include "External.h"
 #include <string.h>
@@ -15,7 +15,7 @@ const Module* fxAt(uint8_t kind) {
     const Module* standing = External::insteadFx(kind);
     return standing ? standing : FX[kind];
   }
-  return kind < FX_KINDS ? External::loadedAt(FX_ROLE, kind - FX_COUNT) : nullptr;
+  return kind < FX_KINDS ? External::externalAt(FX_ROLE, kind - FX_COUNT) : nullptr;
 }
 
 const Module* instAt(uint8_t kind) {
@@ -23,7 +23,7 @@ const Module* instAt(uint8_t kind) {
     const Module* standing = External::insteadInst(kind);
     return standing ? standing : INST[kind];
   }
-  return kind < INST_KINDS ? External::loadedAt(INST_ROLE, kind - INST_COUNT) : nullptr;
+  return kind < INST_KINDS ? External::externalAt(INST_ROLE, kind - INST_COUNT) : nullptr;
 }
 
 const Module* find(const char* id, uint8_t* index) {

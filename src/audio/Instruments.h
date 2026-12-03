@@ -76,7 +76,7 @@ void background();
  * False: nothing to cut (the effects are next). */
 bool shed();
 
-/* Free the DSPs of `kind` (a place of the registry, + 1) — before a module loaded apart (§397) is
+/* Free the DSPs of `kind` (a place of the registry, + 1) — before an external (§397) is
  * replaced or removed. False, nothing freed, while a cue of either slot still holds that kind. */
 bool releaseKind(uint8_t kind);
 

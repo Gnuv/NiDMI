@@ -19,7 +19,7 @@ String nidmi_sections_json();            // NiDMI.cpp: where the loop spends its
 #include "../audio/Effects.h"       // the effects of the card (§210)
 #include "../audio/Instruments.h"   // its instrument modules (§378)
 #include "../audio/modules/Module.h" // the modules this firmware carries (§284)
-#include "../audio/modules/External.h" // modules loaded apart (§395-397)
+#include "../audio/modules/External.h" // externals (§395-397)
 #include "../audio/ProcessCosts.h"  // what each process costs on this card (§231)
 #include "../midi/MidiRouter.h"
 #include "../midi/DinMidi.h"
@@ -1867,13 +1867,13 @@ server.on("/api/midi/scripts", HTTP_GET, [lieuDe](AsyncWebServerRequest *request
         else AudioEngine::freezeForBench();
     });
 
-    /* MODULES LOADED APART (MESURES §395-397). POST with a raw body: load the image
-     * (scripts/modules/extmod/build.sh) — a module of its own takes a free place, a module of a
+    /* EXTERNALS (MESURES §395-397). POST with a raw body: load the image
+     * (scripts/externals/build.sh) — a module of its own takes a free place, a module of a
      * built-in's id stands in for it; POST ?id=…&use=1|0: play a stand-in in place of the built-in,
      * or not; POST ?id=…&remove=1: remove it; GET: what is loaded and what the firmware lets an image
      * import; GET ?id=…&compare=N: a stand-in and its built-in, N blocks each, side by side.
      * Refused when the board is locked (live), like every write. */
-    server.on("/api/diag/extmod", HTTP_ANY, [](AsyncWebServerRequest *request){
+    server.on("/api/diag/externals", HTTP_ANY, [](AsyncWebServerRequest *request){
         if (request->method() == HTTP_POST) {
             if (Live::refuse(request, "en jeu")) return;
             const uint8_t* image = (const uint8_t*)request->_tempObject;   // freed by the server

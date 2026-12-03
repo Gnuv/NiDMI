@@ -24,7 +24,7 @@ constexpr uint8_t NO_GROUP = 0xFF;          // fxmix absent: no effect of the MI
 constexpr uint8_t KINDS = Modules::FX_KINDS;   // the registry's and the loaded ones (§397)
 
 inline const Modules::Module* moduleOf(uint8_t kind) {
-  return (kind > NONE && kind <= KINDS) ? Modules::fxAt(kind - 1) : nullptr;   // loaded apart too (§397)
+  return (kind > NONE && kind <= KINDS) ? Modules::fxAt(kind - 1) : nullptr;   // the externals too (§397)
 }
 
 /* ONE EFFECT OF A CHAIN: its kind, its block, its group, its settings (module.json order),

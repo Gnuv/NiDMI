@@ -1,6 +1,6 @@
 #!/bin/bash
-# Build a module APART from the firmware (MESURES §395-397):
-#   bash scripts/modules/extmod/build.sh <module folder | id of src/audio/modules> <out.nmod>
+# Build an EXTERNAL: a module built apart from the firmware (MESURES §395-397, §403):
+#   bash scripts/externals/build.sh <module folder | id of src/audio/modules> <out.external>
 # The folder holds its module.json and the Faust class import-faust.py drew from its .dsp
 # (import-faust.py --dir <where> for a module that is not the firmware's). What the module IS
 # travels in the image (describe.py). What it calls in the firmware (libm, memcpy, new/delete) is
@@ -10,7 +10,7 @@
 set -euo pipefail
 SRC=$1; OUT=$2
 HERE="$(cd "$(dirname "$0")" && pwd)"
-ROOT="$(cd "$HERE/../../.." && pwd)"
+ROOT="$(cd "$HERE/../.." && pwd)"
 case "$SRC" in */*) ;; *) SRC="$ROOT/src/audio/modules/$SRC" ;; esac
 T=$(ls -d ~/Library/Arduino15/packages/esp32/tools/esp-x32/*/bin | tail -1)
 P=$T/xtensa-esp32s3-elf-

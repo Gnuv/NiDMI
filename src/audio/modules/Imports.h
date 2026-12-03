@@ -1,6 +1,6 @@
 #pragma once
 /* WHAT A MODULE LOADED APART MAY CALL IN THE FIRMWARE (MESURES §396): its imports, BY NAME. An
- * image (scripts/modules/extmod/build.sh) names what it calls — expf, memcpy, operator new — and
+ * image (scripts/externals/build.sh) names what it calls — expf, memcpy, operator new — and
  * the card binds each name to its own address when it loads it: an image is no longer tied to
  * the firmware it was built against, only to this list and its ABI.
  *
@@ -23,7 +23,7 @@ struct Import {
 
 /* The address of `name`, or null if the firmware does not offer it. */
 const void* find(const char* name);
-/* How many it offers (GET /api/diag/extmod says them). */
+/* How many it offers (GET /api/diag/externals says them). */
 uint16_t count();
 const Import& at(uint16_t i);
 

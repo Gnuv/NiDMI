@@ -85,7 +85,7 @@ def main():
     a.add_argument("--class", dest="cls")
     a.add_argument("--voices", type=int, help="an instrument: the voices a block gets by default")
     a.add_argument("--dir", help="the folder of modules to write into (default: the firmware's, src/audio/modules) — "
-                                 "a module loaded apart lives outside it (MESURES §397)")
+                                 "an external lives outside it (MESURES §397)")
     o = a.parse_args()
 
     errors = []

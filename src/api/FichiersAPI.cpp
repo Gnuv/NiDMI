@@ -63,13 +63,13 @@ constexpr const char* VOLUME_INTERNE = Stockage::PARTITION;   // LittleFS, la me
 /* Les interfaces enregistrees sur la carte (§190) : des .interface — des ZIP
  * que l'app construit —, gardes tels quels. Quelques dizaines de ko. */
 constexpr size_t      INTERFACE_MAX  = 128 * 1024;
-/* A module loaded apart (§399): its image, built by scripts/modules/extmod/build.sh — 5 to 20 KB for
+/* An external (§399): its image, built by scripts/externals/build.sh — 5 to 20 KB for
  * the Faust ones measured; a C++ module will be larger. */
-constexpr size_t      MODULE_MAX     = 512 * 1024;
+constexpr size_t      EXTERNAL_MAX   = 512 * 1024;
 constexpr size_t      LISTE_MAX      = 32 * 1024;   // la reponse de /api/fichiers, en PSRAM
 constexpr int         USAGES_MAX     = 64;
 
-enum class Genre { Son, Script, Cues, Composition, Chaine, Options, Cc, Texte, Interface, Preset, Module, Autre };
+enum class Genre { Son, Script, Cues, Composition, Chaine, Options, Cc, Texte, Interface, Preset, External, Autre };
 
 const char* nomDuGenre(Genre g) {
   switch (g) {
@@ -83,7 +83,7 @@ const char* nomDuGenre(Genre g) {
     case Genre::Texte:         return "texte";
     case Genre::Interface:     return "interface";
     case Genre::Preset:        return "preset";
-    case Genre::Module:        return "module";
+    case Genre::External:      return "external";
     default:                   return "autre";
   }
 }
@@ -110,8 +110,8 @@ Genre genreDe(const String& chemin) {
     const int slash = chemin.indexOf('/', strlen(Library::PRESETS) + 1);
     if (slash > 0 && chemin.indexOf('/', slash + 1) < 0) return Genre::Preset;
   }
-  // The modules loaded apart, kept for the next boots (§398).
-  if (dans(chemin, Modules::External::FOLDER) && chemin.endsWith(".nmod")) return Genre::Module;
+  // The externals, kept for the next boots (§398).
+  if (dans(chemin, Modules::External::FOLDER) && chemin.endsWith(".external")) return Genre::External;
   uint8_t numero; String nom, fichier;
   if (Repertoire::decouper(chemin, numero, nom, fichier) && fichier.indexOf('/') < 0) {
     if (fichier == Repertoire::SOURCE)   return Genre::Composition;
@@ -130,7 +130,7 @@ Genre genreTeleverse(const String& nom) {
   String n = nom; n.toLowerCase();
   if (n.endsWith(".wav"))  return Genre::Son;
   if (n.endsWith(".interface")) return Genre::Interface;
-  if (n.endsWith(".nmod")) return Genre::Module;
+  if (n.endsWith(".external")) return Genre::External;
   return Genre::Autre;
 }
 
@@ -452,7 +452,7 @@ void setupFichiersAPI(AsyncWebServer& server) {
                (unsigned long long)SdCard::capacityBytes(), (unsigned long long)sdUsed);
     e.formater("\"televersables\":[{\"extension\":\".wav\",\"genre\":\"son\",\"volume\":\"%s\",\"dossier\":\"%s\"},"
                "{\"extension\":\".interface\",\"genre\":\"interface\",\"volume\":\"%s\",\"dossier\":\"%s\"},"
-               "{\"extension\":\".nmod\",\"genre\":\"module\",\"volume\":\"%s\",\"dossier\":\"%s\"}],",
+               "{\"extension\":\".external\",\"genre\":\"external\",\"volume\":\"%s\",\"dossier\":\"%s\"}],",
                VOLUME_INTERNE, SampleStore::DOSSIER, VOLUME_INTERNE, Interface::DOSSIER_ENREGISTREES,
                VOLUME_INTERNE, Modules::External::FOLDER);
     e.ajouter("\"liste\":[");
@@ -595,13 +595,13 @@ void setupFichiersAPI(AsyncWebServer& server) {
             "{\"status\":\"ok\",\"chemin\":\"" + chemin + "\",\"en_attente\":true}");
           return;
         }
-        case Genre::Module: {
+        case Genre::External: {
           /* Loaded at once, then kept (External::load stores it under ITS id — the file's name
            * is only how it came). */
           const uint8_t* image = (const uint8_t*)request->_tempObject;
           const size_t n = request->contentLength();
-          if (!n || n > MODULE_MAX || !image) {
-            repondre(request, 413, "module vide ou trop gros (" + String((unsigned)(MODULE_MAX / 1024)) + " Ko au plus)");
+          if (!n || n > EXTERNAL_MAX || !image) {
+            repondre(request, 413, "external vide ou trop gros (" + String((unsigned)(EXTERNAL_MAX / 1024)) + " Ko au plus)");
             return;
           }
           String id;
@@ -609,11 +609,11 @@ void setupFichiersAPI(AsyncWebServer& server) {
           nidmi_ws_pousser("NIDMI_MODULES");   // the tabs ask GET /api/audio/modules again
           request->send(200, "application/json",
             "{\"status\":\"ok\",\"id\":\"" + id + "\",\"chemin\":\"" + String(Modules::External::FOLDER) + "/" + id +
-            ".nmod\",\"en_attente\":true}");
+            ".external\",\"en_attente\":true}");
           return;
         }
         default:
-          repondre(request, 415, "la carte range les sons (.wav), les interfaces (.interface) et les modules (.nmod)");
+          repondre(request, 415, "la carte range les sons (.wav), les interfaces (.interface) et les externals (.external)");
       }
     },
     nullptr,
@@ -641,8 +641,8 @@ void setupFichiersAPI(AsyncWebServer& server) {
           }
           SampleStore::ecrireMorceau(request, data, len);
           return;
-        case Genre::Module:
-          if (index == 0 && total && total <= MODULE_MAX)
+        case Genre::External:
+          if (index == 0 && total && total <= EXTERNAL_MAX)
             request->_tempObject = heap_caps_malloc(total, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
           if (request->_tempObject && index + len <= total)
             memcpy((uint8_t*)request->_tempObject + index, data, len);
@@ -681,10 +681,10 @@ void setupFichiersAPI(AsyncWebServer& server) {
       case Genre::Script:
         ok = ScriptStore::supprimerChemin(chemin);
         break;
-      case Genre::Module: {
+      case Genre::External: {
         // Through its store: unloaded with its file, refused while a cue holds it (§398).
         String why;
-        const String id = nom.substring(0, nom.length() - 5);
+        const String id = nom.substring(0, nom.length() - strlen(".external"));
         if (!Modules::External::remove(id.c_str(), why)) { repondre(request, 409, why.c_str()); return; }
         nidmi_ws_pousser("NIDMI_MODULES");
         ok = true;
