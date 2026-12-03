@@ -1,0 +1,96 @@
+{
+  "id": "echo",
+  "label": "Écho",
+  "role": "fx",
+  "family": "delay",
+  "kind": "faust",
+  "source": "echo.dsp",
+  "class": "FaustEcho",
+  "header": "FaustEcho.h",
+  "prefix": "ech",
+  "inputs": 2,
+  "outputs": 2,
+  "params": [
+    {
+      "id": "time",
+      "zone": "time",
+      "label": "Temps",
+      "min": 0.01,
+      "max": 0.75,
+      "def": 0.35,
+      "step": 0.001,
+      "unit": "s",
+      "scale": "log"
+    },
+    {
+      "id": "feedback",
+      "zone": "feedback",
+      "label": "Réinjection",
+      "min": 0,
+      "max": 0.95,
+      "def": 0.4,
+      "step": 0.01
+    },
+    {
+      "id": "tone",
+      "zone": "tone",
+      "label": "Tonalité",
+      "min": 200,
+      "max": 16000,
+      "def": 4000,
+      "step": 1,
+      "unit": "Hz",
+      "scale": "log"
+    },
+    {
+      "id": "mix",
+      "zone": "mix",
+      "label": "Mélange",
+      "min": 0,
+      "max": 1,
+      "def": 0.35,
+      "step": 0.01
+    },
+    {
+      "id": "pingpong",
+      "zone": "pingpong",
+      "label": "Ping-pong",
+      "min": 0,
+      "max": 1,
+      "def": 0,
+      "step": 1,
+      "options": [
+        "Non",
+        "Oui"
+      ]
+    }
+  ],
+  "ui": {
+    "sections": [
+      {
+        "label": "Écho",
+        "params": [
+          "time",
+          "feedback",
+          "tone",
+          "pingpong"
+        ]
+      },
+      {
+        "label": "Sortie",
+        "params": [
+          "mix",
+          "volume"
+        ]
+      }
+    ]
+  },
+  "provenance": {
+    "tool": "faust",
+    "origin": "own",
+    "license": "mit",
+    "author": "NiDMI",
+    "compiler": "FAUST Version 2.88.0",
+    "notes": "Light series: a delay line with feedback, a low-pass in the loop, ping-pong."
+  }
+}
