@@ -1,23 +1,41 @@
 #!/usr/bin/env python3
 """Pack a module linked by build.sh into the image the card loads (MESURES §395-396).
 
-  pack.py <module.elf> <imports> <abi> <out.external>
+  pack.py <module.elf> <imports> <abi> <module folder> <out.external>
 
-The image: a head — "NMIM", format 2, the ABI, the link base, the size of its code (where data
+The image: a head — "NMIM", format 3, the ABI, the link base, the size of its code (where data
 starts), its whole size (zeros past the file's bytes: its .bss), the count of words to relocate,
-the offset of the module's header, the count of imports —, then the image's bytes, the offsets of
-the words to relocate (u32 each), and the names of its imports (NUL-terminated, in their rank).
+the offset of the module's header, the count of imports, the size of its source —, then the image's
+bytes, the offsets of the words to relocate (u32 each), the names of its imports (NUL-terminated, in
+their rank), and its SOURCE (§405): the module's folder, a ZIP — module.json, the .dsp, the class.
+The card never reads it; it travels with the image (storage, .composition, .instrument) so that an
+external a later firmware refuses can be rebuilt (rebuild.sh). `unzip -l x.external` lists it.
 Every word to relocate is an absolute R_XTENSA_32: into the image (the loader moves it by the
 PSRAM's code or data alias), or to an import's placeholder (IMPORT_BASE + 0x1000 * rank: the
 loader writes the firmware's address of that name). Nothing else is allowed: an image holds no
 address of a firmware. PC-relative relocations need nothing: the code moves as one."""
-import struct, sys
+import io, os, struct, sys, zipfile
 
 R_XTENSA_32 = 1
 IMPORT_BASE, IMPORT_STEP = 0x43000000, 0x1000
 
 
-def main(src, imports_file, abi, out):
+def source_zip(folder):
+    """The module's folder, its files only (no hidden, no build output), stored, at a fixed date:
+    the same folder gives the same bytes — an image rebuilt from its own source is the same image."""
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_STORED) as z:
+        for name in sorted(os.listdir(folder)):
+            path = os.path.join(folder, name)
+            if name.startswith(".") or not os.path.isfile(path) or name.endswith((".o", ".elf", ".external")):
+                continue
+            info = zipfile.ZipInfo(name, date_time=(2026, 1, 1, 0, 0, 0))
+            info.external_attr = 0o644 << 16
+            z.writestr(info, open(path, "rb").read())
+    return buf.getvalue()
+
+
+def main(src, imports_file, abi, folder, out):
     b = open(src, "rb").read()
     imports = [l.strip() for l in open(imports_file) if l.strip()]
     assert b[:4] == b"\x7fELF" and b[4] == 1 and b[5] == 1, "ELF32 little-endian attendu"
@@ -51,13 +69,14 @@ def main(src, imports_file, abi, out):
         if base <= v <= image_end: inside += 1      # <=: a pointer one past the end of an array
         elif IMPORT_BASE <= v < IMPORT_BASE + IMPORT_STEP * len(imports): calls += 1
         else: sys.exit("mot absolu 0x%x à +0x%x : ni dans l'image ni un import" % (v, r))
-    head = struct.pack("<4sHHIIIIII", b"NMIM", 2, int(abi), base, text_end - base, image_end - base,
-                       len(relocs), sym["nidmi_module_header"] - base, len(imports))
+    source = source_zip(folder)
+    head = struct.pack("<4sHHIIIIIII", b"NMIM", 3, int(abi), base, text_end - base, image_end - base,
+                       len(relocs), sym["nidmi_module_header"] - base, len(imports), len(source))
     names = b"".join(n.encode() + b"\0" for n in imports)
-    open(out, "wb").write(head + bytes(image) + b"".join(struct.pack("<I", r) for r in relocs) + names)
+    open(out, "wb").write(head + bytes(image) + b"".join(struct.pack("<I", r) for r in relocs) + names + source)
     print(f"{out}: code {text_end - base} o, données {image_end - text_end} o, {len(relocs)} mots à reloger "
-          f"({inside} dans l'image, {calls} vers {len(imports)} imports : {' '.join(imports)})")
+          f"({inside} dans l'image, {calls} vers {len(imports)} imports : {' '.join(imports)}), source {len(source)} o")
 
 
 if __name__ == "__main__":
-    main(*sys.argv[1:5])
+    main(*sys.argv[1:6])

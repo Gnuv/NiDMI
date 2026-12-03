@@ -28,7 +28,7 @@ namespace {
 /* The image's head, written by scripts/externals/pack.py. */
 struct Head {
   char     magic[4];       // "NMIM"
-  uint16_t version;        // of this format: 2
+  uint16_t version;        // of this format: 3
   uint16_t abi;            // Imports::ABI it was built for
   uint32_t base;           // the address it was linked at
   uint32_t text;           // its code's size: where its data starts
@@ -36,7 +36,14 @@ struct Head {
   uint32_t relocs;         // words to relocate (their offsets follow the image)
   uint32_t header;         // the offset of the module's header
   uint32_t imports;        // names it calls (NUL-terminated, after the offsets)
+  uint32_t source;         // bytes of its SOURCE at the end, a ZIP (format 3, §405): never read by the card
 };
+/* An image of another format said as what it is: one of before the source travelled with it (§405) is
+ * rebuilt from its module's folder; anything else is not an external. */
+String formatRefused(const Head& h) {
+  if (memcmp(h.magic, "NMIM", 4)) return "pas un external";
+  return String("external du format ") + h.version + ", ce firmware lit le format 3 — le reconstruire";
+}
 /* A word pointing at IMPORT_BASE + IMPORT_STEP * i (+ an addend) calls import i (build.sh). */
 constexpr uint32_t IMPORT_BASE = 0x43000000, IMPORT_STEP = 0x1000;
 constexpr uint16_t IMPORTS_MAX = 64;
@@ -179,20 +186,21 @@ bool loadImage(const uint8_t* image, size_t len, String& id, String& reason) {
   Head h;
   if (len < sizeof h) { reason = "image trop courte"; return false; }
   memcpy(&h, image, sizeof h);
-  if (memcmp(h.magic, "NMIM", 4) || h.version != 2) { reason = "pas un external (format 2)"; return false; }
+  if (memcmp(h.magic, "NMIM", 4) || h.version != 3) { reason = formatRefused(h); return false; }
   if (h.abi != Imports::ABI) {
     reason = String("image de l'ABI ") + h.abi + ", ce firmware offre l'ABI " + Imports::ABI;
     return false;
   }
   const size_t namesAt = sizeof h + (size_t)h.size + (size_t)h.relocs * 4;
-  if (h.text > h.size || h.header + sizeof(ImageHeader) > h.size || namesAt > len || h.imports > IMPORTS_MAX) {
+  if (h.text > h.size || h.header + sizeof(ImageHeader) > h.size || h.source > len || namesAt > len - h.source
+      || h.imports > IMPORTS_MAX) {
     reason = "image incohérente";
     return false;
   }
   // Its imports, bound by name before anything is allocated: a missing one refuses the image.
   const void* bound[IMPORTS_MAX];
   const char* name = (const char*)image + namesAt;
-  const char* end = (const char*)image + len;
+  const char* end = (const char*)image + len - h.source;   // its source after the names
   for (uint32_t i = 0; i < h.imports; i++) {
     const char* z = (const char*)memchr(name, 0, end - name);
     if (!z) { reason = "noms d'imports tronqués"; return false; }
@@ -329,18 +337,19 @@ bool peek(const uint8_t* image, size_t len, String& id, Role& role, String& decl
   Head h;
   if (len < sizeof h) { reason = "image trop courte"; return false; }
   memcpy(&h, image, sizeof h);
-  if (memcmp(h.magic, "NMIM", 4) || h.version != 2) { reason = "pas un external (format 2)"; return false; }
+  if (memcmp(h.magic, "NMIM", 4) || h.version != 3) { reason = formatRefused(h); return false; }
   if (h.abi != Imports::ABI) {
     reason = String("image de l'ABI ") + h.abi + ", ce firmware offre l'ABI " + Imports::ABI;
     return false;
   }
   const size_t namesAt = sizeof h + (size_t)h.size + (size_t)h.relocs * 4;
-  if (h.text > h.size || h.header + sizeof(ImageHeader) > h.size || namesAt > len || h.imports > IMPORTS_MAX) {
+  if (h.text > h.size || h.header + sizeof(ImageHeader) > h.size || h.source > len || namesAt > len - h.source
+      || h.imports > IMPORTS_MAX) {
     reason = "image incohérente";
     return false;
   }
   const char* name = (const char*)image + namesAt;
-  const char* end = (const char*)image + len;
+  const char* end = (const char*)image + len - h.source;   // its source after the names
   for (uint32_t i = 0; i < h.imports; i++) {
     const char* z = (const char*)memchr(name, 0, end - name);
     if (!z) { reason = "noms d'imports tronqués"; return false; }
@@ -665,11 +674,17 @@ String compare(const char* id, uint16_t rounds) {
   return j;
 }
 
+String offer() {
+  String j = "{\"format\":3,\"abi\":" + String(Imports::ABI) + ",\"places\":" + String(EXTERNALS_MAX) + ",\"imports\":[";
+  for (uint16_t i = 0; i < Imports::count(); i++) j += String(i ? ",\"" : "\"") + Imports::at(i).name + "\"";
+  return j + "]}";
+}
+
 String status() {
   Guard g;
-  String j = "{\"abi\":" + String(Imports::ABI) + ",\"places\":" + String(EXTERNALS_MAX) + ",\"imports\":[";
-  for (uint16_t i = 0; i < Imports::count(); i++) j += String(i ? ",\"" : "\"") + Imports::at(i).name + "\"";
-  j += "],\"externals\":[";
+  String j = offer();
+  j.remove(j.length() - 1);                  // its "}": the rest follows
+  j += ",\"externals\":[";
   bool first = true;
   for (const Slot& s : slots) {
     if (!s.data) continue;

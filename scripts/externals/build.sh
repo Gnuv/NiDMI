@@ -6,7 +6,8 @@
 # travels in the image (describe.py). What it calls in the firmware (libm, memcpy, new/delete) is
 # bound BY NAME when the card loads it (src/audio/modules/Imports.cpp): each import is linked to a
 # placeholder, IMPORT_BASE + 0x1000 * its rank, that pack.py and the loader recognise. A name the
-# firmware does not offer refuses the module here.
+# firmware does not offer refuses the module here. The module's folder travels in the image, a ZIP at
+# its end (§405): rebuild.sh rebuilds an external from it, for a firmware of another ABI.
 set -euo pipefail
 SRC=$1; OUT=$2
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -34,4 +35,4 @@ for s in $("${P}nm" -u "$W/m.o" | awk '{print $2}'); do
 done
 "${P}ld" -T "$HERE/module.ld" -q --no-relax "${DEFS[@]}" --gc-sections -o "$W/m.elf" "$W/m.o"
 ABI=$(grep -o 'constexpr uint16_t ABI = [0-9]*' "$ROOT/src/audio/modules/Imports.h" | awk '{print $NF}')
-python3 "$HERE/pack.py" "$W/m.elf" "$W/imports" "$ABI" "$OUT"
+python3 "$HERE/pack.py" "$W/m.elf" "$W/imports" "$ABI" "$SRC" "$OUT"

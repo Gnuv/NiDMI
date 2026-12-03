@@ -70,6 +70,9 @@ String compare(const char* id, uint16_t rounds);
 /* What is loaded, what is stored (each: loaded or not, refused and why), what the boot did, and
  * what the firmware offers to import: JSON. */
 String status();
+/* What an image must be to load here — its format, the ABI, the names the firmware offers (§405):
+ * declared with the modules, for the app to say BEFORE sending that one will not load. */
+String offer();
 
 }  // namespace External
 }  // namespace Modules

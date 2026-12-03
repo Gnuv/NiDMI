@@ -66,8 +66,9 @@ bool findInstParam(const char* name, uint8_t& module, uint8_t& param) {
   return false;
 }
 
-String json() {
-  // The generated text is {"version":1,"fx":[…],"inst":[…]}: the loaded ones go at the end of each.
+/* The generated text is {"version":1,"fx":[…],"inst":[…]}: the externals go at the end of each, and
+ * what an external must be to load here closes it ("externals", §405). */
+static String withExternals() {
   const String fx = External::declared(FX_ROLE), inst = External::declared(INST_ROLE);
   if (!fx.length() && !inst.length()) return String(JSON);
   const char* a = strstr(JSON, "],\"inst\":[");
@@ -85,6 +86,13 @@ String json() {
   if (inst.length()) { if (instLen) j += ","; j += inst; }
   j += "]}";
   return j;
+}
+
+String json() {
+  String j = withExternals();
+  if (!j.endsWith("}")) return j;
+  j.remove(j.length() - 1);
+  return j + ",\"externals\":" + External::offer() + "}";
 }
 const char* instIds() { return INST_IDS; }
 const char* ids() { return IDS; }

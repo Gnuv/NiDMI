@@ -20,6 +20,17 @@ GEN_H = os.path.join(ml.MODULES_DIR, "Modules.gen.h")
 GEN_CPP = os.path.join(ml.MODULES_DIR, "Modules.gen.cpp")
 
 
+def external_offer():
+    """What an external must be to load on this firmware (§405), as External::offer() declares it with
+    the modules: drawn from the same sources the card is built of, never copied."""
+    import re
+    read = lambda n: open(os.path.join(ml.MODULES_DIR, n), encoding="utf-8").read()
+    return {"format": 3,
+            "abi": int(re.search(r"constexpr uint16_t ABI = (\d+)", read("Imports.h")).group(1)),
+            "places": int(re.search(r"constexpr uint8_t EXTERNALS_MAX = (\d+)", read("Module.h")).group(1)),
+            "imports": re.findall(r'^  \{"([^"]+)"', read("Imports.cpp"), re.M)}
+
+
 def cname(mid):
     return mid.replace("-", "_")
 
@@ -125,7 +136,7 @@ def main():
 
     if o.snapshot:
         with open(o.snapshot, "w", encoding="utf-8") as f:
-            json.dump(decl, f, ensure_ascii=False, indent=2)
+            json.dump(dict(decl, externals=external_offer()), f, ensure_ascii=False, indent=2)
             f.write("\n")
     print("   modules : %s" % (", ".join(m["id"] for m in mods) or "aucun"))
     return 0
