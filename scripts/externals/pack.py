@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Pack a module linked by build.sh into the image the card loads (MESURES §395-396).
 
-  pack.py <module.elf> <imports> <abi> <module folder> <out.external>
+  pack.py <module.elf> <imports> <abi> <module folder> <out.external> [<web folder>]
 
 The image: a head — "NMIM", format 3, the ABI, the link base, the size of its code (where data
 starts), its whole size (zeros past the file's bytes: its .bss), the count of words to relocate,
@@ -10,6 +10,8 @@ bytes, the offsets of the words to relocate (u32 each), the names of its imports
 their rank), and its SOURCE (§405): the module's folder, a ZIP — module.json, the .dsp, the class.
 The card never reads it; it travels with the image (storage, .composition, .instrument) so that an
 external a later firmware refuses can be rebuilt (rebuild.sh). `unzip -l x.external` lists it.
+And its version for the BROWSER (§406), `web/<id>.wasm` and `web/<id>.json` in the same ZIP —
+the same source compiled by the app's build-web.py: a simulated card, the relay, a WAM host play it.
 Every word to relocate is an absolute R_XTENSA_32: into the image (the loader moves it by the
 PSRAM's code or data alias), or to an import's placeholder (IMPORT_BASE + 0x1000 * rank: the
 loader writes the firmware's address of that name). Nothing else is allowed: an image holds no
@@ -20,7 +22,7 @@ R_XTENSA_32 = 1
 IMPORT_BASE, IMPORT_STEP = 0x43000000, 0x1000
 
 
-def source_zip(folder):
+def source_zip(folder, web=None):
     """The module's folder, its files only (no hidden, no build output), stored, at a fixed date:
     the same folder gives the same bytes — an image rebuilt from its own source is the same image."""
     buf = io.BytesIO()
@@ -32,10 +34,14 @@ def source_zip(folder):
             info = zipfile.ZipInfo(name, date_time=(2026, 1, 1, 0, 0, 0))
             info.external_attr = 0o644 << 16
             z.writestr(info, open(path, "rb").read())
+        for name in sorted(os.listdir(web)) if web else []:
+            info = zipfile.ZipInfo("web/" + name, date_time=(2026, 1, 1, 0, 0, 0))
+            info.external_attr = 0o644 << 16
+            z.writestr(info, open(os.path.join(web, name), "rb").read())
     return buf.getvalue()
 
 
-def main(src, imports_file, abi, folder, out):
+def main(src, imports_file, abi, folder, out, web=None):
     b = open(src, "rb").read()
     imports = [l.strip() for l in open(imports_file) if l.strip()]
     assert b[:4] == b"\x7fELF" and b[4] == 1 and b[5] == 1, "ELF32 little-endian attendu"
@@ -69,7 +75,7 @@ def main(src, imports_file, abi, folder, out):
         if base <= v <= image_end: inside += 1      # <=: a pointer one past the end of an array
         elif IMPORT_BASE <= v < IMPORT_BASE + IMPORT_STEP * len(imports): calls += 1
         else: sys.exit("mot absolu 0x%x à +0x%x : ni dans l'image ni un import" % (v, r))
-    source = source_zip(folder)
+    source = source_zip(folder, web)
     head = struct.pack("<4sHHIIIIIII", b"NMIM", 3, int(abi), base, text_end - base, image_end - base,
                        len(relocs), sym["nidmi_module_header"] - base, len(imports), len(source))
     names = b"".join(n.encode() + b"\0" for n in imports)
@@ -79,4 +85,4 @@ def main(src, imports_file, abi, folder, out):
 
 
 if __name__ == "__main__":
-    main(*sys.argv[1:6])
+    main(*sys.argv[1:7])

@@ -35,4 +35,16 @@ for s in $("${P}nm" -u "$W/m.o" | awk '{print $2}'); do
 done
 "${P}ld" -T "$HERE/module.ld" -q --no-relax "${DEFS[@]}" --gc-sections -o "$W/m.elf" "$W/m.o"
 ABI=$(grep -o 'constexpr uint16_t ABI = [0-9]*' "$ROOT/src/audio/modules/Imports.h" | awk '{print $NF}')
-python3 "$HERE/pack.py" "$W/m.elf" "$W/imports" "$ABI" "$SRC" "$OUT"
+# Its version for the browser (§406): the same source, compiled by the app's build-web.py to WebAssembly.
+# Without Faust here, the one it already carries (an external being rebuilt) travels again.
+APP="${NIDMI_APP:-$HOME/Documents/OSC CRReaM/nidmi}"
+WEB=""
+if [ "$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1])).get("kind",""))' "$SRC/module.json")" = faust ]; then
+  if command -v faust >/dev/null && [ -f "$APP/scripts/modules/build-web.py" ]; then
+    python3 "$APP/scripts/modules/build-web.py" --folder "$SRC" --out "$W/web" >/dev/null && WEB="$W/web"
+  elif [ -d "$SRC/web" ]; then
+    WEB="$SRC/web"
+  fi
+fi
+[ -n "$WEB" ] || echo "  ! $ID : sans version pour le navigateur (Faust et build-web.py de l'app, NIDMI_APP)"
+python3 "$HERE/pack.py" "$W/m.elf" "$W/imports" "$ABI" "$SRC" "$OUT" $WEB
