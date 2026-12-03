@@ -470,7 +470,15 @@ bool releaseKind(uint8_t kind) {
   lockWriters();
   bool used = false;
   for (Slot& s : slots) {
+    portENTER_CRITICAL(&mux);
+    const bool current = s.runningSeq == s.postedSeq;
+    portEXIT_CRITICAL(&mux);
     for (uint8_t i = 0; i < s.posted.n; i++) used |= s.posted.e[i].kind == kind;
+    /* What the audio task runs counts only while it is what was posted (§404): a slot freed after
+     * a STOP is no longer rendered, and would never adopt its empty chain — the external it played
+     * stayed held, never unloaded. A block that still runs the old chain ends within the wait below;
+     * the next one adopts the posted chain. */
+    if (!current) continue;
     for (uint8_t i = 0; i < s.running.n; i++) used |= s.running.e[i].kind == kind;
     for (const Unit& u : s.unit) used |= u.kind == kind;
   }
