@@ -148,6 +148,7 @@ bool load(const uint8_t* image, size_t len, String& id, String& reason) {
   const size_t free0 = heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
   uint8_t* d = (uint8_t*)heap_caps_aligned_alloc(32, h.size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   if (!d) { reason = String(h.size) + " o de PSRAM indisponibles"; return false; }
+  const size_t psramTaken = free0 - heap_caps_get_free_size(MALLOC_CAP_SPIRAM);   // before an old image is freed
   auto refuse = [&](const String& why) { heap_caps_free(d); reason = why; return false; };
   memcpy(d, image + sizeof h, h.size);
 
@@ -209,6 +210,8 @@ bool load(const uint8_t* image, size_t len, String& id, String& reason) {
   m.read = m.busCount ? ih.read : nullptr;
   m.idle = ih.idle;
 
+  const int64_t workUs = esp_timer_get_time() - t0;   // the work, not the waits for the audio below
+
   uint8_t index = 0;
   const Module* builtin = builtinOf(m.id, index);
   Slot* s = slotOf(m.id);
@@ -248,8 +251,8 @@ bool load(const uint8_t* image, size_t len, String& id, String& reason) {
   }
   s->data = d; s->exec = (uint8_t*)x; s->size = h.size; s->text = h.text; s->relocs = h.relocs;
   s->imports = h.imports;
-  s->loadUs = esp_timer_get_time() - t0;
-  s->psramTaken = free0 - heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
+  s->loadUs = workUs;
+  s->psramTaken = psramTaken;
   if (!builtin) {
     const uint8_t kind = kindOf(*s) - 1;
     ProcessCosts::forget(m.role == INST_ROLE ? ProcessCosts::INST + kind : ProcessCosts::FX + kind);
