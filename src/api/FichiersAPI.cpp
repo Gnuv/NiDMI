@@ -54,6 +54,7 @@
 #include "../config/Instrument.h"
 #include "../config/Interface.h"
 #include "../audio/modules/External.h"
+#include "../server/ServerCore.h"   // nidmi_ws_pousser
 
 namespace {
 
