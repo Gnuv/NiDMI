@@ -1,0 +1,91 @@
+{
+  "id": "saturator",
+  "label": "Saturateur",
+  "role": "fx",
+  "family": "distortion",
+  "kind": "faust",
+  "source": "saturator.dsp",
+  "class": "FaustSaturator",
+  "header": "FaustSaturator.h",
+  "prefix": "sat",
+  "inputs": 2,
+  "outputs": 2,
+  "params": [
+    {
+      "id": "drive",
+      "zone": "drive",
+      "label": "Drive (dB)",
+      "min": 0,
+      "max": 40,
+      "def": 12,
+      "step": 0.1,
+      "unit": "dB"
+    },
+    {
+      "id": "offset",
+      "zone": "offset",
+      "label": "Asymétrie",
+      "min": 0,
+      "max": 0.5,
+      "def": 0,
+      "step": 0.01
+    },
+    {
+      "id": "tone",
+      "zone": "tone",
+      "label": "Tonalité",
+      "min": 500,
+      "max": 16000,
+      "def": 8000,
+      "step": 1,
+      "unit": "Hz",
+      "scale": "log"
+    },
+    {
+      "id": "level",
+      "zone": "level",
+      "label": "Niveau",
+      "min": 0,
+      "max": 1,
+      "def": 0.7,
+      "step": 0.01
+    },
+    {
+      "id": "mix",
+      "zone": "mix",
+      "label": "Mélange",
+      "min": 0,
+      "max": 1,
+      "def": 1,
+      "step": 0.01
+    }
+  ],
+  "ui": {
+    "sections": [
+      {
+        "label": "Saturation",
+        "params": [
+          "drive",
+          "offset",
+          "tone"
+        ]
+      },
+      {
+        "label": "Sortie",
+        "params": [
+          "level",
+          "mix",
+          "volume"
+        ]
+      }
+    ]
+  },
+  "provenance": {
+    "tool": "faust",
+    "origin": "own",
+    "license": "mit",
+    "author": "NiDMI",
+    "compiler": "FAUST Version 2.88.0",
+    "notes": "Light series: a cubic soft clip (after J. O. Smith's cubicnl), offset, DC blocker, tone."
+  }
+}
