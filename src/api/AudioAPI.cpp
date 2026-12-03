@@ -19,7 +19,7 @@ String nidmi_sections_json();            // NiDMI.cpp: where the loop spends its
 #include "../audio/Effects.h"       // the effects of the card (§210)
 #include "../audio/Instruments.h"   // its instrument modules (§378)
 #include "../audio/modules/Module.h" // the modules this firmware carries (§284)
-#include "../audio/modules/External.h" // modules loaded apart (§395-396)
+#include "../audio/modules/External.h" // modules loaded apart (§395-397)
 #include "../audio/ProcessCosts.h"  // what each process costs on this card (§231)
 #include "../midi/MidiRouter.h"
 #include "../midi/DinMidi.h"
@@ -412,11 +412,19 @@ void setupAudioAPI(AsyncWebServer& server) {
     server.on("/api/audio/memory", HTTP_GET, [](AsyncWebServerRequest *request){
         String j = String("{\"sounds\":") + SampleStore::memoryJson() + ",\"kits\":" + SfzStore::memoryJson()
                  + ",\"effects\":{";
-        for (uint8_t i = 0; i < Modules::FX_COUNT; i++)          // the modules this firmware carries (§284)
-            j += String(i ? "," : "") + "\"" + Modules::FX[i]->id + "\":" + String((unsigned)Modules::FX[i]->bytes);
+        bool first = true;
+        for (uint8_t i = 0; i < Modules::FX_KINDS; i++)          // the modules it carries (§284), loaded ones too (§397)
+            if (const Modules::Module* m = Modules::fxAt(i)) {
+                j += String(first ? "" : ",") + "\"" + m->id + "\":" + String((unsigned)m->bytes);
+                first = false;
+            }
         j += "},\"instruments\":{";                                // one voice of each (§378)
-        for (uint8_t i = 0; i < Modules::INST_COUNT; i++)
-            j += String(i ? "," : "") + "\"" + Modules::INST[i]->id + "\":" + String((unsigned)Modules::INST[i]->bytes);
+        first = true;
+        for (uint8_t i = 0; i < Modules::INST_KINDS; i++)
+            if (const Modules::Module* m = Modules::instAt(i)) {
+                j += String(first ? "" : ",") + "\"" + m->id + "\":" + String((unsigned)m->bytes);
+                first = false;
+            }
         j += String("},\"synth_voice\":") + String((unsigned)SynthVoice::bytesPerVoice())
                  + ",\"heads\":" + String((unsigned)SdStream::headsBytes()) + "}";
         request->send(200, "application/json", j);
@@ -1859,31 +1867,35 @@ server.on("/api/midi/scripts", HTTP_GET, [lieuDe](AsyncWebServerRequest *request
         else AudioEngine::freezeForBench();
     });
 
-    /* MODULES LOADED APART (MESURES §395-396). POST ?id=<built-in> with a raw body: load the image
-     * (scripts/modules/extmod/build.sh) for that instrument or effect; POST ?id=…&use=1|0: play it
-     * in place of the built-in, or not; GET: what is loaded and what the firmware lets an image
-     * import; GET ?id=…&compare=N: N blocks of each, side by side, in cycles.
+    /* MODULES LOADED APART (MESURES §395-397). POST with a raw body: load the image
+     * (scripts/modules/extmod/build.sh) — a module of its own takes a free place, a module of a
+     * built-in's id stands in for it; POST ?id=…&use=1|0: play a stand-in in place of the built-in,
+     * or not; POST ?id=…&remove=1: remove it; GET: what is loaded and what the firmware lets an image
+     * import; GET ?id=…&compare=N: a stand-in and its built-in, N blocks each, side by side.
      * Refused when the board is locked (live), like every write. */
     server.on("/api/diag/extmod", HTTP_ANY, [](AsyncWebServerRequest *request){
         if (request->method() == HTTP_POST) {
             if (Live::refuse(request, "en jeu")) return;
             const uint8_t* image = (const uint8_t*)request->_tempObject;   // freed by the server
+            String id = request->hasParam("id") ? request->getParam("id")->value() : String();
             String reason;
             bool ok;
             if (request->hasParam("use")) {
-                const String id = request->hasParam("id") ? request->getParam("id")->value() : String("juno-6");
                 ok = Modules::External::use(id.c_str(), request->getParam("use")->value() == "1", reason);
+            } else if (request->hasParam("remove")) {
+                ok = Modules::External::remove(id.c_str(), reason);
             } else if (image) {
-                const String id = request->hasParam("id") ? request->getParam("id")->value() : String("juno-6");
-                ok = Modules::External::load(image, request->contentLength(), id.c_str(), reason);
+                ok = Modules::External::load(image, request->contentLength(), id, reason);
+                if (ok) nidmi_ws_pousser("NIDMI_MODULES");   // the tabs ask GET /api/audio/modules again
             } else {
-                ok = false; reason = "ni image ni use=";
+                ok = false; reason = "ni image, ni use=, ni remove=";
             }
             if (!ok) { request->send(400, "application/json", "{\"error\":\"" + reason + "\"}"); return; }
+            if (request->hasParam("remove")) nidmi_ws_pousser("NIDMI_MODULES");
         }
         if (request->hasParam("compare")) {
             const long n = request->getParam("compare")->value().toInt();
-            const String id = request->hasParam("id") ? request->getParam("id")->value() : String("juno-6");
+            const String id = request->hasParam("id") ? request->getParam("id")->value() : String();
             request->send(200, "application/json", Modules::External::compare(id.c_str(), (uint16_t)constrain(n, 1L, 2000L)));
             return;
         }

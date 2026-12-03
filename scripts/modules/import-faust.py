@@ -84,6 +84,8 @@ def main():
     a.add_argument("--origin", default="own")
     a.add_argument("--class", dest="cls")
     a.add_argument("--voices", type=int, help="an instrument: the voices a block gets by default")
+    a.add_argument("--dir", help="the folder of modules to write into (default: the firmware's, src/audio/modules) — "
+                                 "a module loaded apart lives outside it (MESURES §397)")
     o = a.parse_args()
 
     errors = []
@@ -96,7 +98,7 @@ def main():
         print(json.dumps({"ok": False, "id": mid, "errors": errors}, ensure_ascii=False))
         return 1
 
-    folder = os.path.join(ml.MODULES_DIR, mid)
+    folder = os.path.join(o.dir or ml.MODULES_DIR, mid)
     os.makedirs(folder, exist_ok=True)
     dsp_name = os.path.basename(o.dsp)
     dsp = os.path.join(folder, dsp_name)
@@ -105,7 +107,8 @@ def main():
 
     old = {}
     if os.path.isfile(os.path.join(folder, "module.json")):
-        old = ml.load(mid)
+        with open(os.path.join(folder, "module.json"), encoding="utf-8") as f:
+            old = json.load(f)
     cls = o.cls or old.get("class") or class_name(mid)
     header = cls + ".h"
 

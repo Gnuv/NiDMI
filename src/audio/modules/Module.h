@@ -32,6 +32,7 @@
  * A Faust class gets all four from FaustModule<T> (FaustModule.h): a Faust module has no C++
  * written by hand. */
 #include <stdint.h>
+class String;   // Arduino's (json()); a module image, built without Arduino, needs no more
 
 namespace Modules {
 
@@ -94,6 +95,17 @@ extern const Module* const FX[FX_COUNT > 0 ? FX_COUNT : 1];
 /* The instruments (§378), likewise. */
 extern const Module* const INST[INST_COUNT > 0 ? INST_COUNT : 1];
 
+/* MODULES LOADED APART (MESURES §397, External.h): LOADED_MAX places after the registry's, for
+ * modules the firmware does not carry. A KIND is a place: 0..FX_COUNT-1 the registry's effects,
+ * then the loaded ones; the same for the instruments. What plays at a place is asked of
+ * fxAt / instAt — never of FX[] / INST[], which know neither a loaded module nor one that
+ * stands in for a built-in. Null: an empty place. */
+constexpr uint8_t LOADED_MAX = 4;
+constexpr uint8_t FX_KINDS = FX_COUNT + LOADED_MAX;
+constexpr uint8_t INST_KINDS = INST_COUNT + LOADED_MAX;
+const Module* fxAt(uint8_t kind);
+const Module* instAt(uint8_t kind);
+
 /* The module of that id, or null — and its index. */
 const Module* find(const char* id, uint8_t* index = nullptr);
 /* The module and parameter whose card name (prefix_id, "lp_cutoff") is `name`; false if none. */
@@ -101,8 +113,9 @@ bool findParam(const char* name, uint8_t& module, uint8_t& param);
 /* The same, among the instruments (§378). */
 const Module* findInst(const char* id, uint8_t* index = nullptr);
 bool findInstParam(const char* name, uint8_t& module, uint8_t& param);
-/* What the card declares (GET /api/audio/modules): every module's module.json, as generated. */
-const char* json();
+/* What the card declares (GET /api/audio/modules): every module's module.json — the generated
+ * ones, then those loaded apart ("loaded": true). */
+String json();
 /* The ids, comma-separated ("low-pass,ambience"): what a refusal says a cue may hold. */
 const char* ids();
 const char* instIds();

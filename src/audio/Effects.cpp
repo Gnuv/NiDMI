@@ -12,7 +12,6 @@
 #include "ProcessCosts.h"
 #include "BlockLoads.h"
 #include "modules/Module.h"
-#include "modules/External.h"   // modules loaded apart (MESURES §396)
 #include "Instruments.h"
 #include "../mapping/MappingEngine.h"   // FluxRegistry: what a module says (§380)
 
@@ -22,12 +21,10 @@ namespace {
 constexpr size_t  MAX_FRAMES = 128;
 constexpr uint8_t NONE = 0;                 // a kind is the module's index + 1 (Modules::FX)
 constexpr uint8_t NO_GROUP = 0xFF;          // fxmix absent: no effect of the MIX zone
-constexpr uint8_t KINDS = Modules::FX_COUNT;
+constexpr uint8_t KINDS = Modules::FX_KINDS;   // the registry's and the loaded ones (§397)
 
 inline const Modules::Module* moduleOf(uint8_t kind) {
-  if (kind <= NONE || kind > KINDS) return nullptr;
-  const Modules::Module* loaded = Modules::External::insteadFx(kind - 1);   // loaded apart (§396)
-  return loaded ? loaded : Modules::FX[kind - 1];
+  return (kind > NONE && kind <= KINDS) ? Modules::fxAt(kind - 1) : nullptr;   // loaded apart too (§397)
 }
 
 /* ONE EFFECT OF A CHAIN: its kind, its block, its group, its settings (module.json order),
@@ -152,7 +149,8 @@ void idleLoop(void*) {
       for (Unit& u : s.unit)
         for (uint8_t k = 0; k < KINDS; k++) {
           void* d = u.dsp[k];
-          if (d && Modules::FX[k]->idle) Modules::FX[k]->idle(d);
+          const Modules::Module* m = d ? Modules::fxAt(k) : nullptr;
+          if (m && m->idle) m->idle(d);
         }
     Instruments::background();
     vTaskDelay(1);
@@ -308,7 +306,7 @@ bool setParam(const char* name, float value, uint8_t mask, uint8_t group, uint32
   uint8_t mi = 0, i = 0;
   if (!Modules::findParam(name, mi, i)) return false;
   const uint8_t kind = mi + 1;
-  const float v = clampTo(value, Modules::FX[mi]->params[i]);
+  const float v = clampTo(value, Modules::fxAt(mi)->params[i]);
   portENTER_CRITICAL(&mux);
   for (uint8_t s = 0; s < SLOTS; s++) {
     if (!(mask & (1u << s))) continue;
@@ -331,7 +329,7 @@ bool isParam(const char* name) {
 
 bool inOctaves(const char* name) {
   uint8_t mi, i;
-  return Modules::findParam(name, mi, i) && Modules::FX[mi]->params[i].octaves;
+  return Modules::findParam(name, mi, i) && Modules::fxAt(mi)->params[i].octaves;
 }
 
 void beginBlock(uint8_t slot) {
@@ -393,7 +391,7 @@ void clear(uint8_t slot) {
   Slot* s = slotOf(slot);
   if (!s) return;
   for (Unit& u : s->unit) {
-    for (uint8_t k = 0; k < KINDS; k++) if (u.dsp[k]) Modules::FX[k]->clear(u.dsp[k]);
+    for (uint8_t k = 0; k < KINDS; k++) if (u.dsp[k]) if (const Modules::Module* m = Modules::fxAt(k)) m->clear(u.dsp[k]);
     u.kind = NONE;
     u.bloc = 0;
   }
@@ -423,12 +421,12 @@ void shed() {
       const uint8_t kind = s.running.e[j].kind;
       if (!runs(kind)) continue;
       const float mean = ProcessCosts::mean(ProcessCosts::FX + (kind - 1));
-      const float cost = mean > 0.0f ? 1e9f + mean : (float)Modules::FX[kind - 1]->bytes;
+      const float cost = mean > 0.0f ? 1e9f + mean : (float)(moduleOf(kind) ? moduleOf(kind)->bytes : 0);
       if (cost > worst) { worst = cost; pick = (int8_t)(kind - 1); }
     }
   if (pick < 0) return;                       // nothing of ours to drop: the overload is elsewhere
   dropped = dropped | (1u << pick);
-  Serial.printf("[audio] core 1 over budget: the %s effects dropped until the next cue\n", Modules::FX[pick]->id);
+  Serial.printf("[audio] core 1 over budget: the %s effects dropped until the next cue\n", moduleOf(pick + 1) ? moduleOf(pick + 1)->id : "?");
 }
 
 void publishBus() {
@@ -439,7 +437,8 @@ void publishBus() {
   if (now - last < BUS_PERIOD_MS) return;
   last = now;
   for (uint8_t k = 0; k < KINDS; k++) {
-    const Modules::Module* m = Modules::FX[k];
+    const Modules::Module* m = Modules::fxAt(k);
+    if (!m) continue;
     if (!m->busCount || busTick[k] == seen[k]) continue;        // not rendered since: nothing new
     seen[k] = busTick[k];
     for (uint8_t i = 0; i < m->busCount && i < Modules::BUS_MAX; i++) {
@@ -462,8 +461,27 @@ uint32_t psramBytes() {
   uint32_t n = 0;
   for (const Slot& s : slots)
     for (const Unit& u : s.unit)
-      for (uint8_t k = 0; k < KINDS; k++) if (u.dsp[k]) n += Modules::FX[k]->bytes;
+      for (uint8_t k = 0; k < KINDS; k++) if (u.dsp[k] && Modules::fxAt(k)) n += Modules::fxAt(k)->bytes;
   return n;
+}
+
+bool releaseKind(uint8_t kind) {
+  if (kind <= NONE || kind > KINDS) return true;
+  lockWriters();
+  bool used = false;
+  for (Slot& s : slots) {
+    for (uint8_t i = 0; i < s.posted.n; i++) used |= s.posted.e[i].kind == kind;
+    for (uint8_t i = 0; i < s.running.n; i++) used |= s.running.e[i].kind == kind;
+    for (const Unit& u : s.unit) used |= u.kind == kind;
+  }
+  if (!used) {
+    vTaskDelay(pdMS_TO_TICKS(10));   // a block the audio task may still be in has ended
+    for (Slot& s : slots)
+      for (Unit& u : s.unit)
+        if (void*& d = u.dsp[kind - 1]) { heap_caps_free(d); d = nullptr; }
+  }
+  unlockWriters();
+  return !used;
 }
 
 String status(uint8_t slot) {
@@ -490,11 +508,11 @@ String status(uint8_t slot) {
   }
   uint32_t bytes = 0;
   for (const Unit& u : s->unit)
-    for (uint8_t k = 0; k < KINDS; k++) if (u.dsp[k]) bytes += Modules::FX[k]->bytes;
+    for (uint8_t k = 0; k < KINDS; k++) if (u.dsp[k] && Modules::fxAt(k)) bytes += Modules::fxAt(k)->bytes;
   j += "],\"dropped\":[";
   bool first = true;
   for (uint8_t k = 0; k < KINDS; k++)
-    if (dropped & (1u << k)) { j += first ? "\"" : ",\""; j += Modules::FX[k]->id; j += "\""; first = false; }
+    if (dropped & (1u << k)) { j += first ? "\"" : ",\""; j += Modules::fxAt(k) ? Modules::fxAt(k)->id : "?"; j += "\""; first = false; }
   snprintf(b, sizeof b, "],\"mix\":%s,\"max\":%u,\"refused\":%u,\"bytes\":%lu}",
            c.mixGroup == NO_GROUP ? "null" : String(c.mixGroup).c_str(), (unsigned)PER_SLOT,
            (unsigned)c.refused, (unsigned long)bytes);

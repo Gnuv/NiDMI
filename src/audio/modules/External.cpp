@@ -1,6 +1,9 @@
-/* Modules loaded apart from the firmware (MESURES §395-396): see External.h. */
+/* Modules loaded apart from the firmware (MESURES §395-397): see External.h. */
 #include "External.h"
 #include "Imports.h"
+#include "../Instruments.h"
+#include "../Effects.h"
+#include "../ProcessCosts.h"
 #include <esp_heap_caps.h>
 #include <esp_mmu_map.h>
 #include <esp_cache.h>
@@ -29,47 +32,69 @@ struct Head {
 /* A word pointing at IMPORT_BASE + IMPORT_STEP * i (+ an addend) calls import i (build.sh). */
 constexpr uint32_t IMPORT_BASE = 0x43000000, IMPORT_STEP = 0x1000;
 constexpr uint16_t IMPORTS_MAX = 64;
+constexpr uint8_t  VOICES_MAX = 8;          // Instruments::VOICES_MAX
+constexpr uint8_t  ZONES_MAX = 32;          // FaustModule.h
 
-/* The module's header (module_image.cpp). */
+/* The module's header (module_image.cpp): its operations, then what it is. */
 struct ImageHeader {
-  uint32_t  magic, version, bytes;
-  CreateFn  create;
-  ComputeFn compute;
-  ClearFn   clear;
-  SetFn     set;
-  NoteFn    note;
-  ReadFn    read;
+  uint32_t      magic, version, bytes;
+  CreateFn      create;
+  ComputeFn     compute;
+  ClearFn       clear;
+  SetFn         set;
+  NoteFn        note;
+  ReadFn        read;
+  IdleFn        idle;
+  const Module* module;     // its descriptor (in the image's data)
+  const char*   declared;   // its module.json, as the card declares it
 };
 
 struct Slot {
   uint8_t*      data = nullptr;   // the image, through the data bus
   uint8_t*      exec = nullptr;   // the same bytes, through the instruction bus
   uint32_t      size = 0, text = 0, relocs = 0, imports = 0;
-  const Module* builtin = nullptr;
-  uint8_t       index = 0;        // in Modules::INST or Modules::FX
+  const Module* builtin = nullptr;  // a stand-in: the built-in it stands for
+  uint8_t       index = 0;          // … its index in Modules::INST or Modules::FX
+  const char*   declared = nullptr; // a module of its own: its module.json
   Module        loaded;
+  volatile bool ready = false;      // a module of its own, seen by the registry
   int64_t       loadUs = 0;
   size_t        psramTaken = 0;
 };
-Slot slots[SLOTS];
+Slot slots[LOADED_MAX];
 const Module* volatile standingInst[INST_COUNT > 0 ? INST_COUNT : 1] = {};
 const Module* volatile standingFx[FX_COUNT > 0 ? FX_COUNT : 1] = {};
 
 const Module* volatile& standingOf(const Slot& s) {
   return s.builtin->role == INST_ROLE ? standingInst[s.index] : standingFx[s.index];
 }
-/* The built-in module `id`, an instrument or an effect. */
+/* The built-in module `id` of the registry (never a loaded one). */
 const Module* builtinOf(const char* id, uint8_t& index) {
-  if (const Module* m = findInst(id, &index)) return m;
-  return find(id, &index);
-}
-Slot* slotOf(const Module* builtin) {
-  for (Slot& s : slots) if (s.data && s.builtin == builtin) return &s;
+  for (uint8_t i = 0; i < INST_COUNT; i++) if (!strcmp(INST[i]->id, id)) { index = i; return INST[i]; }
+  for (uint8_t i = 0; i < FX_COUNT; i++) if (!strcmp(FX[i]->id, id)) { index = i; return FX[i]; }
   return nullptr;
 }
+Slot* slotOf(const char* id) {
+  for (Slot& s : slots) if (s.data && !strcmp(s.loaded.id, id)) return &s;
+  return nullptr;
+}
+/* The kind (place + 1) Instruments / Effects know a module of its own by. */
+uint8_t kindOf(const Slot& s) {
+  const uint8_t place = (uint8_t)(&s - slots);
+  return (s.loaded.role == INST_ROLE ? INST_COUNT : FX_COUNT) + place + 1;
+}
+/* Free a module of its own's voices and DSPs; false while a cue holds it. */
+bool releaseVoices(const Slot& s) {
+  return s.loaded.role == INST_ROLE ? Instruments::releaseKind(kindOf(s)) : Effects::releaseKind(kindOf(s));
+}
 void release(Slot& s) {
+  s.ready = false;
+  __sync_synchronize();
   if (s.data) heap_caps_free(s.data);
   s = Slot();
+}
+bool cstrIn(const char* p, const uint8_t* lo, size_t n) {
+  return p >= (const char*)lo && memchr(p, 0, (const char*)lo + n - p);
 }
 
 }  // namespace
@@ -77,7 +102,23 @@ void release(Slot& s) {
 const Module* insteadInst(uint8_t index) { return index < INST_COUNT ? standingInst[index] : nullptr; }
 const Module* insteadFx(uint8_t index) { return index < FX_COUNT ? standingFx[index] : nullptr; }
 
-bool load(const uint8_t* image, size_t len, const char* id, String& reason) {
+const Module* loadedAt(Role role, uint8_t place) {
+  if (place >= LOADED_MAX) return nullptr;
+  const Slot& s = slots[place];
+  return (s.ready && s.loaded.role == role) ? &s.loaded : nullptr;
+}
+
+String declared(Role role) {
+  String j;
+  for (const Slot& s : slots)
+    if (s.ready && s.loaded.role == role && s.declared) {
+      if (j.length()) j += ",";
+      j += s.declared;
+    }
+  return j;
+}
+
+bool load(const uint8_t* image, size_t len, String& id, String& reason) {
   Head h;
   if (len < sizeof h) { reason = "image trop courte"; return false; }
   memcpy(&h, image, sizeof h);
@@ -102,20 +143,12 @@ bool load(const uint8_t* image, size_t len, const char* id, String& reason) {
     if (!bound[i]) { reason = String("le firmware n'offre pas ") + name; return false; }
     name = z + 1;
   }
-  uint8_t index = 0;
-  const Module* builtin = builtinOf(id, index);
-  if (!builtin) { reason = String("aucun module ") + id + " dans ce firmware"; return false; }
-  Slot* s = slotOf(builtin);
-  if (s && standingOf(*s)) { reason = String(id) + " chargé joue : l'éteindre d'abord"; return false; }
-  if (!s) for (Slot& x : slots) if (!x.data) { s = &x; break; }
-  if (!s) { reason = String(SLOTS) + " modules chargés au plus"; return false; }
-  vTaskDelay(pdMS_TO_TICKS(20));   // a block the audio task may still be in has ended
-  release(*s);
 
   const int64_t t0 = esp_timer_get_time();
   const size_t free0 = heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
   uint8_t* d = (uint8_t*)heap_caps_aligned_alloc(32, h.size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   if (!d) { reason = String(h.size) + " o de PSRAM indisponibles"; return false; }
+  auto refuse = [&](const String& why) { heap_caps_free(d); reason = why; return false; };
   memcpy(d, image + sizeof h, h.size);
 
   // The same PSRAM through the instruction bus.
@@ -124,11 +157,7 @@ bool load(const uint8_t* image, size_t len, const char* id, String& reason) {
   void* x = nullptr;
   esp_err_t e = esp_mmu_vaddr_to_paddr(d, &paddr, &target);
   if (e == ESP_OK) e = esp_mmu_paddr_to_vaddr(paddr, target, MMU_VADDR_INSTRUCTION, &x);
-  if (e != ESP_OK || !x) {
-    heap_caps_free(d);
-    reason = String("pas d'alias d'instructions pour la PSRAM (") + esp_err_to_name(e) + ")";
-    return false;
-  }
+  if (e != ESP_OK || !x) return refuse(String("pas d'alias d'instructions pour la PSRAM (") + esp_err_to_name(e) + ")");
 
   // Relocate: into the code by the code alias, into the data by the data alias, an import to the
   // firmware's own. Nothing else: an image holds no address of a firmware.
@@ -136,17 +165,15 @@ bool load(const uint8_t* image, size_t len, const char* id, String& reason) {
   for (uint32_t i = 0; i < h.relocs; i++) {
     uint32_t off, v;
     memcpy(&off, offs + 4 * i, 4);
-    if (off + 4 > h.size) { heap_caps_free(d); reason = "relocation hors de l'image"; return false; }
+    if (off + 4 > h.size) return refuse("relocation hors de l'image");
     memcpy(&v, d + off, 4);
-    if (v >= h.base && v < h.base + h.text)      v = v - h.base + (uint32_t)x;
+    if (v >= h.base && v < h.base + h.text)       v = v - h.base + (uint32_t)x;
     else if (v >= h.base && v <= h.base + h.size) v = v - h.base + (uint32_t)d;   // <=: one past an array's end
     else if (v >= IMPORT_BASE && v < IMPORT_BASE + IMPORT_STEP * h.imports) {
       const uint32_t k = (v - IMPORT_BASE) / IMPORT_STEP;
       v = (uint32_t)bound[k] + (v - IMPORT_BASE - IMPORT_STEP * k);
     } else {
-      heap_caps_free(d);
-      reason = String("adresse absolue 0x") + String(v, HEX) + " ni dans l'image ni importée";
-      return false;
+      return refuse(String("adresse absolue 0x") + String(v, HEX) + " ni dans l'image ni importée");
     }
     memcpy(d + off, &v, 4);
   }
@@ -156,44 +183,110 @@ bool load(const uint8_t* image, size_t len, const char* id, String& reason) {
   esp_cache_msync(x, h.size, ESP_CACHE_MSYNC_FLAG_DIR_M2C | ESP_CACHE_MSYNC_FLAG_TYPE_INST |
                              ESP_CACHE_MSYNC_FLAG_UNALIGNED);
 
+  // What it is: its descriptor, read through the data alias, every pointer inside the image.
   ImageHeader ih;
   memcpy(&ih, d + h.header, sizeof ih);
-  if (ih.magic != 0x444F4D4E || ih.version != 2 || ih.bytes != builtin->bytes) {
-    heap_caps_free(d);
-    reason = String("en-tête du module refusé (") + ih.bytes + " o d'état, l'intégré " + builtin->bytes + ")";
-    return false;
+  const uint8_t* lo = d;
+  const size_t n = h.size;
+  auto inside = [&](const void* p, size_t bytes) { return p >= lo && (const uint8_t*)p + bytes <= lo + n; };
+  if (ih.magic != 0x444F4D4E || ih.version != 3 || !inside(ih.module, sizeof(Module)) || !cstrIn(ih.declared, lo, n))
+    return refuse("en-tête du module refusé (version 3 attendue)");
+  Module m = *ih.module;
+  if (!cstrIn(m.id, lo, n) || !cstrIn(m.prefix, lo, n) || !*m.id || strlen(m.id) > 31)
+    return refuse("identifiant du module illisible");
+  id = m.id;
+  if (m.role > INST_ROLE || m.paramCount > PARAMS_MAX || m.paramCount > ZONES_MAX ||
+      m.busCount > BUS_MAX || m.bytes != ih.bytes || (m.paramCount && !inside(m.params, m.paramCount * sizeof(Param))) ||
+      (m.busCount && !inside(m.bus, m.busCount * sizeof(BusOut))) ||
+      (m.role == INST_ROLE && (m.outputs < 1 || m.outputs > 2 || m.voicesMax > VOICES_MAX || !m.voicesDef)))
+    return refuse(id + " : descripteur hors des bornes du firmware (" + PARAMS_MAX + " réglages, " + VOICES_MAX + " voix)");
+  for (uint8_t i = 0; i < m.paramCount; i++)
+    if (!cstrIn(m.params[i].id, lo, n) || !cstrIn(m.params[i].name, lo, n) ||
+        (m.params[i].zone && !cstrIn(m.params[i].zone, lo, n)))
+      return refuse(id + " : réglage illisible");
+  m.create = ih.create; m.compute = ih.compute; m.clear = ih.clear; m.set = ih.set;
+  m.note = m.role == INST_ROLE ? ih.note : nullptr;
+  m.read = m.busCount ? ih.read : nullptr;
+  m.idle = ih.idle;
+
+  uint8_t index = 0;
+  const Module* builtin = builtinOf(m.id, index);
+  Slot* s = slotOf(m.id);
+  if (builtin) {
+    // A STAND-IN: the built-in's descriptor, this image's operations.
+    if (builtin->role != m.role || builtin->bytes != m.bytes)
+      return refuse(id + " : pas le même module que l'intégré (" + m.bytes + " o d'état, l'intégré " + builtin->bytes + ")");
+    if (s && standingOf(*s)) return refuse(id + " chargé joue : l'éteindre d'abord");
+  } else {
+    // A MODULE OF ITS OWN: its parameters' card names are its alone.
+    for (uint8_t i = 0; i < m.paramCount; i++) {
+      uint8_t mi = 0, pi = 0;
+      const bool taken = m.role == INST_ROLE ? findInstParam(m.params[i].name, mi, pi) : findParam(m.params[i].name, mi, pi);
+      const Module* owner = !taken ? nullptr : (m.role == INST_ROLE ? instAt(mi) : fxAt(mi));
+      if (owner && !(s && owner == &s->loaded))
+        return refuse(id + " : le réglage " + m.params[i].name + " est déjà celui de " + owner->id);
+    }
+    if (findInst(m.id) && !(s && s->loaded.role == INST_ROLE)) return refuse(id + " : déjà un instrument de ce nom");
+    if (find(m.id) && !(s && s->loaded.role == FX_ROLE)) return refuse(id + " : déjà un effet de ce nom");
+    if (s && !releaseVoices(*s)) return refuse(id + " : une cue le tient — l'arrêter d'abord");
   }
+  if (!s) for (Slot& z : slots) if (!z.data) { s = &z; break; }
+  if (!s) return refuse(String(LOADED_MAX) + " modules chargés au plus");
+  vTaskDelay(pdMS_TO_TICKS(20));   // a block the audio task may still be in has ended
+  release(*s);
+
   s->builtin = builtin;
   s->index = index;
-  s->loaded = *builtin;            // its parameters, voices, role, bus: the built-in's
-  s->loaded.create  = ih.create;
-  s->loaded.compute = ih.compute;
-  s->loaded.clear   = ih.clear;
-  s->loaded.set     = ih.set;
-  s->loaded.note    = builtin->role == INST_ROLE ? ih.note : nullptr;
-  s->loaded.read    = builtin->busCount ? ih.read : nullptr;
+  if (builtin) {
+    s->loaded = *builtin;
+    s->loaded.create = m.create; s->loaded.compute = m.compute; s->loaded.clear = m.clear;
+    s->loaded.set = m.set; s->loaded.note = builtin->role == INST_ROLE ? m.note : nullptr;
+    s->loaded.read = builtin->busCount ? m.read : nullptr;
+  } else {
+    s->loaded = m;
+    s->declared = ih.declared;
+  }
   s->data = d; s->exec = (uint8_t*)x; s->size = h.size; s->text = h.text; s->relocs = h.relocs;
   s->imports = h.imports;
   s->loadUs = esp_timer_get_time() - t0;
   s->psramTaken = free0 - heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
+  if (!builtin) {
+    const uint8_t kind = kindOf(*s) - 1;
+    ProcessCosts::forget(m.role == INST_ROLE ? ProcessCosts::INST + kind : ProcessCosts::FX + kind);
+    __sync_synchronize();
+    s->ready = true;
+  }
+  return true;
+}
+
+bool remove(const char* id, String& reason) {
+  Slot* s = slotOf(id);
+  if (!s) { reason = String("aucun module chargé pour ") + id; return false; }
+  if (s->builtin) {
+    if (standingOf(*s)) { reason = String(id) + " chargé joue : l'éteindre d'abord"; return false; }
+  } else if (!releaseVoices(*s)) {
+    reason = String(id) + " : une cue le tient — l'arrêter d'abord";
+    return false;
+  }
+  s->ready = false;
+  __sync_synchronize();
+  vTaskDelay(pdMS_TO_TICKS(20));
+  release(*s);
   return true;
 }
 
 bool use(const char* id, bool on, String& reason) {
-  uint8_t index = 0;
-  const Module* builtin = builtinOf(id, index);
-  Slot* s = builtin ? slotOf(builtin) : nullptr;
-  if (!s) { reason = String("aucun module chargé pour ") + id; return false; }
+  Slot* s = slotOf(id);
+  if (!s || !s->builtin) { reason = String("aucun remplaçant chargé pour ") + id; return false; }
   __sync_synchronize();
   standingOf(*s) = on ? &s->loaded : nullptr;
   return true;
 }
 
 String compare(const char* id, uint16_t rounds) {
-  uint8_t index = 0;
-  const Module* builtin = builtinOf(id, index);
-  Slot* s = builtin ? slotOf(builtin) : nullptr;
-  if (!s) return "{\"error\":\"aucun module chargé\"}";
+  Slot* s = slotOf(id);
+  if (!s || !s->builtin) return "{\"error\":\"aucun remplaçant chargé\"}";
+  const Module* builtin = s->builtin;
   constexpr int N = 128;
   const Module* ms[2] = {builtin, &s->loaded};
   void* raw[2] = {};
@@ -246,7 +339,7 @@ String compare(const char* id, uint16_t rounds) {
 }
 
 String status() {
-  String j = "{\"abi\":" + String(Imports::ABI) + ",\"imports\":[";
+  String j = "{\"abi\":" + String(Imports::ABI) + ",\"places\":" + String(LOADED_MAX) + ",\"imports\":[";
   for (uint16_t i = 0; i < Imports::count(); i++) j += String(i ? ",\"" : "\"") + Imports::at(i).name + "\"";
   j += "],\"loaded\":[";
   bool first = true;
@@ -254,12 +347,13 @@ String status() {
     if (!s.data) continue;
     j += first ? "{" : ",{";
     first = false;
-    j += "\"id\":\"" + String(s.builtin->id) + "\",\"role\":\"" + (s.builtin->role == INST_ROLE ? "inst" : "fx") + "\"";
-    j += ",\"playing\":" + String(standingOf(s) ? "true" : "false");
+    j += "\"id\":\"" + String(s.loaded.id) + "\",\"role\":\"" + (s.loaded.role == INST_ROLE ? "inst" : "fx") + "\"";
+    if (s.builtin) j += ",\"stands_in\":true,\"playing\":" + String(standingOf(s) ? "true" : "false");
+    else           j += ",\"stands_in\":false,\"kind\":" + String(kindOf(s));
     j += ",\"data\":\"0x" + String((uint32_t)s.data, HEX) + "\",\"exec\":\"0x" + String((uint32_t)s.exec, HEX) + "\"";
     j += ",\"size\":" + String(s.size) + ",\"code\":" + String(s.text) + ",\"relocs\":" + String(s.relocs) +
          ",\"imports\":" + String(s.imports) + ",\"load_us\":" + String((long)s.loadUs) +
-         ",\"psram_taken\":" + String((unsigned)s.psramTaken) + ",\"state_bytes\":" + String(s.builtin->bytes) + "}";
+         ",\"psram_taken\":" + String((unsigned)s.psramTaken) + ",\"state_bytes\":" + String(s.loaded.bytes) + "}";
   }
   j += "],\"psram_free\":" + String((unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM)) + "}";
   return j;

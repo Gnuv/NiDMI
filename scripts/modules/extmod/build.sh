@@ -1,22 +1,29 @@
 #!/bin/bash
-# Build a module APART from the firmware (MESURES §395-396):
-#   bash scripts/modules/extmod/build.sh <id> <FaustClass> <out.nmod>
-# What it calls in the firmware (libm, memcpy, new/delete) is left to be bound BY NAME when the
-# card loads it (src/audio/modules/Imports.cpp): each import is linked to a placeholder address,
-# IMPORT_BASE + 0x1000 * its rank, that pack.py and the loader recognise. A name the firmware does
-# not offer refuses the module here.
+# Build a module APART from the firmware (MESURES §395-397):
+#   bash scripts/modules/extmod/build.sh <module folder | id of src/audio/modules> <out.nmod>
+# The folder holds its module.json and the Faust class import-faust.py drew from its .dsp
+# (import-faust.py --dir <where> for a module that is not the firmware's). What the module IS
+# travels in the image (describe.py). What it calls in the firmware (libm, memcpy, new/delete) is
+# bound BY NAME when the card loads it (src/audio/modules/Imports.cpp): each import is linked to a
+# placeholder, IMPORT_BASE + 0x1000 * its rank, that pack.py and the loader recognise. A name the
+# firmware does not offer refuses the module here.
 set -euo pipefail
-ID=$1; CLASS=$2; OUT=$3
+SRC=$1; OUT=$2
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/../../.." && pwd)"
+case "$SRC" in */*) ;; *) SRC="$ROOT/src/audio/modules/$SRC" ;; esac
 T=$(ls -d ~/Library/Arduino15/packages/esp32/tools/esp-x32/*/bin | tail -1)
 P=$T/xtensa-esp32s3-elf-
 W=$(mktemp -d)
 [ -n "${NIDMI_KEEP:-}" ] && echo "travail gardé : $W" || trap 'rm -rf "$W"' EXIT
+IFS='|' read -r ID CLASS HEADER < <(python3 "$HERE/describe.py" "$SRC" "$W/descriptor.gen.h")
+# Its class, where it stands: the architecture named from the folder's own place (two up) becomes a bare name.
+sed 's|#include "../../faust/FaustArch.h"|#include "FaustArch.h"|' "$SRC/$HEADER" > "$W/$HEADER"
 "${P}g++" -O3 -mlongcalls -ffunction-sections -fdata-sections -fno-exceptions -fno-rtti \
   -fno-asynchronous-unwind-tables -fno-jump-tables -fno-tree-switch-conversion \
   -fstrict-volatile-bitfields -std=gnu++2b \
-  -DMODULE_HEADER="\"../../../src/audio/modules/$ID/$CLASS.h\"" -DMODULE_CLASS=$CLASS \
+  -I "$W" -I "$ROOT/src/audio/modules" -I "$ROOT/src/audio/faust" \
+  -DMODULE_HEADER="\"$HEADER\"" -DMODULE_CLASS=$CLASS \
   -c "$HERE/module_image.cpp" -o "$W/m.o"
 OFFERED=$(grep -o '^  {"[^"]*"' "$ROOT/src/audio/modules/Imports.cpp" | cut -d'"' -f2)
 DEFS=(); : > "$W/imports"; i=0

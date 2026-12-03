@@ -12,7 +12,6 @@
 #include "ProcessCosts.h"
 #include "BlockLoads.h"
 #include "modules/Module.h"
-#include "modules/External.h"   // modules loaded apart (MESURES §395-396)
 #include "Effects.h"
 
 namespace Instruments {
@@ -20,15 +19,13 @@ namespace {
 
 constexpr size_t   MAX_FRAMES = 128;
 constexpr uint8_t  NONE = 0;                    // a kind is the module's index + 1 (Modules::INST)
-constexpr uint8_t  KINDS = Modules::INST_COUNT;
+constexpr uint8_t  KINDS = Modules::INST_KINDS;   // the registry's and the loaded ones (§397)
 constexpr float    QUIET = 1e-5f;               // -100 dB: a released voice under it is ending
 constexpr uint16_t QUIET_BLOCKS = 40;           // … for 40 blocks (100 ms): free again
 constexpr float    GAIN_GLIDE = 0.25f;          // a fader's move, over a few blocks
 
 inline const Modules::Module* moduleOf(uint8_t kind) {
-  if (kind <= NONE || kind > KINDS) return nullptr;
-  const Modules::Module* loaded = Modules::External::insteadInst(kind - 1);   // loaded apart (§395-396)
-  return loaded ? loaded : Modules::INST[kind - 1];
+  return (kind > NONE && kind <= KINDS) ? Modules::instAt(kind - 1) : nullptr;   // loaded apart too (§397)
 }
 
 struct Entry {
@@ -263,7 +260,7 @@ bool setParam(const char* name, float value, uint8_t mask, uint8_t group, uint32
   uint8_t mi = 0, i = 0;
   if (!Modules::findInstParam(name, mi, i)) return false;
   const uint8_t kind = mi + 1;
-  const float v = clampTo(value, Modules::INST[mi]->params[i]);
+  const float v = clampTo(value, Modules::instAt(mi)->params[i]);
   portENTER_CRITICAL(&mux);
   for (uint8_t s = 0; s < SLOTS; s++) {
     if (!(mask & (1u << s))) continue;
@@ -286,7 +283,7 @@ bool isParam(const char* name) {
 
 bool inOctaves(const char* name) {
   uint8_t mi, i;
-  return Modules::findInstParam(name, mi, i) && Modules::INST[mi]->params[i].octaves;
+  return Modules::findInstParam(name, mi, i) && Modules::instAt(mi)->params[i].octaves;
 }
 
 uint8_t setBlockGain(uint32_t bloc, float gain, int8_t slot) {
@@ -497,9 +494,10 @@ void background() {
   for (Slot& s : slots)
     for (Unit& u : s.unit)
       for (uint8_t k = 0; k < KINDS; k++) {
-        if (!Modules::INST[k]->idle) continue;
+        const Modules::Module* m = Modules::instAt(k);
+        if (!m || !m->idle) continue;
         for (uint8_t i = 0; i < VOICES_MAX; i++)
-          if (u.dsp[k][i]) Modules::INST[k]->idle(u.dsp[k][i]);
+          if (u.dsp[k][i]) m->idle(u.dsp[k][i]);
       }
 }
 
@@ -508,7 +506,8 @@ void clear(uint8_t slot) {
   if (!s) return;
   for (Unit& u : s->unit) {
     for (uint8_t k = 0; k < KINDS; k++)
-      for (uint8_t i = 0; i < VOICES_MAX; i++) if (u.dsp[k][i]) Modules::INST[k]->clear(u.dsp[k][i]);
+      if (const Modules::Module* m = Modules::instAt(k))
+        for (uint8_t i = 0; i < VOICES_MAX; i++) if (u.dsp[k][i]) m->clear(u.dsp[k][i]);
     silence(u);
   }
 }
@@ -523,8 +522,29 @@ uint32_t psramBytes() {
   for (const Slot& s : slots)
     for (const Unit& u : s.unit)
       for (uint8_t k = 0; k < KINDS; k++)
-        for (uint8_t i = 0; i < VOICES_MAX; i++) if (u.dsp[k][i]) n += Modules::INST[k]->bytes;
+        if (const Modules::Module* m = Modules::instAt(k))
+          for (uint8_t i = 0; i < VOICES_MAX; i++) if (u.dsp[k][i]) n += m->bytes;
   return n;
+}
+
+bool releaseKind(uint8_t kind) {
+  if (kind <= NONE || kind > KINDS) return true;
+  lockWriters();
+  bool used = false;
+  for (Slot& s : slots) {
+    for (uint8_t i = 0; i < s.posted.n; i++) used |= s.posted.e[i].kind == kind;
+    for (uint8_t i = 0; i < s.running.n; i++) used |= s.running.e[i].kind == kind;
+    for (const Unit& u : s.unit) used |= u.kind == kind;
+  }
+  if (!used) {
+    vTaskDelay(pdMS_TO_TICKS(10));   // a block the audio task may still be in has ended
+    for (Slot& s : slots)
+      for (Unit& u : s.unit)
+        for (uint8_t i = 0; i < VOICES_MAX; i++)
+          if (void*& d = u.dsp[kind - 1][i]) { heap_caps_free(d); d = nullptr; }
+  }
+  unlockWriters();
+  return !used;
 }
 
 String status(uint8_t slot) {

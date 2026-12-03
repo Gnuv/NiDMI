@@ -30,10 +30,13 @@ enum Kind : uint8_t {
   PLAY_LIST, PLAY_LIST_STREAM,   // a clip of a play list: from memory, streamed from the SD
   PLAY_SFZ,                      // a kit voice (core 1)
   PLAITS,                        // a Plaits voice, engine 0 (core 0) — engine e is PLAITS + e
-  FX = PLAITS + 24,              // an effect (core 1): module i of the registry is FX + i (§284)
-  INST = FX + Modules::FX_COUNT, // an instrument module's voice (core 1): INST + i (§378)
-  KINDS = INST + Modules::INST_COUNT
+  FX = PLAITS + 24,              // an effect (core 1): the module at place i is FX + i (§284, §397)
+  INST = FX + Modules::FX_KINDS, // an instrument module's voice (core 1): INST + i (§378)
+  KINDS = INST + Modules::INST_KINDS   // the places of the modules loaded apart included (§397)
 };
+
+/* Forget what was measured of `kind`: a module loaded apart was replaced at its place (§397). */
+void forget(uint8_t kind);
 
 /* At start: the meters (PSRAM), and what this firmware measured before. Once. */
 void begin();

@@ -155,13 +155,17 @@ String json() {
   j += "{\"budget\":" + String(budget) + ",\"firmware\":\"" NIDMI_FW_VERSION "\",\"processes\":{";
   if (meters) {
     struct Simple { const char* id; uint8_t kind; uint8_t core; const char* per; };
-    for (uint8_t i = 0; i < Modules::FX_COUNT; i++) {   // the effects this firmware carries (§284)
-      j += "\""; j += Modules::FX[i]->id; j += "\":{\"core\":1,\"per\":\"effect\",";
+    for (uint8_t i = 0; i < Modules::FX_KINDS; i++) {   // the effects it carries (§284) and loaded apart (§397)
+      const Modules::Module* m = Modules::fxAt(i);
+      if (!m) continue;
+      j += "\""; j += m->id; j += "\":{\"core\":1,\"per\":\"effect\",";
       meterJson(j, meters[FX + i]);
       j += "},";
     }
-    for (uint8_t i = 0; i < Modules::INST_COUNT; i++) {  // its instrument modules, per voice (§378)
-      j += "\""; j += Modules::INST[i]->id; j += "\":{\"core\":1,\"per\":\"voice\",";
+    for (uint8_t i = 0; i < Modules::INST_KINDS; i++) {  // its instrument modules, per voice (§378)
+      const Modules::Module* m = Modules::instAt(i);
+      if (!m) continue;
+      j += "\""; j += m->id; j += "\":{\"core\":1,\"per\":\"voice\",";
       meterJson(j, meters[INST + i]);
       j += "},";
     }
@@ -191,6 +195,7 @@ String json() {
   return j;
 }
 
+void forget(uint8_t kind) { if (meters && kind < KINDS) meters[kind] = Meter(); }
 float mean(uint8_t kind) { return (meters && kind < KINDS && meters[kind].n) ? meters[kind].mean : 0.0f; }
 
 }  // namespace ProcessCosts
