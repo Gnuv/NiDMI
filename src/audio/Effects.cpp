@@ -12,6 +12,7 @@
 #include "ProcessCosts.h"
 #include "BlockLoads.h"
 #include "modules/Module.h"
+#include "modules/External.h"   // modules loaded apart (MESURES §396)
 #include "Instruments.h"
 #include "../mapping/MappingEngine.h"   // FluxRegistry: what a module says (§380)
 
@@ -24,7 +25,9 @@ constexpr uint8_t NO_GROUP = 0xFF;          // fxmix absent: no effect of the MI
 constexpr uint8_t KINDS = Modules::FX_COUNT;
 
 inline const Modules::Module* moduleOf(uint8_t kind) {
-  return (kind > NONE && kind <= KINDS) ? Modules::FX[kind - 1] : nullptr;
+  if (kind <= NONE || kind > KINDS) return nullptr;
+  const Modules::Module* loaded = Modules::External::insteadFx(kind - 1);   // loaded apart (§396)
+  return loaded ? loaded : Modules::FX[kind - 1];
 }
 
 /* ONE EFFECT OF A CHAIN: its kind, its block, its group, its settings (module.json order),

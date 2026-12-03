@@ -19,7 +19,7 @@ String nidmi_sections_json();            // NiDMI.cpp: where the loop spends its
 #include "../audio/Effects.h"       // the effects of the card (§210)
 #include "../audio/Instruments.h"   // its instrument modules (§378)
 #include "../audio/modules/Module.h" // the modules this firmware carries (§284)
-#include "../audio/modules/External.h" // a module loaded apart (spike, §395)
+#include "../audio/modules/External.h" // modules loaded apart (§395-396)
 #include "../audio/ProcessCosts.h"  // what each process costs on this card (§231)
 #include "../midi/MidiRouter.h"
 #include "../midi/DinMidi.h"
@@ -1859,9 +1859,10 @@ server.on("/api/midi/scripts", HTTP_GET, [lieuDe](AsyncWebServerRequest *request
         else AudioEngine::freezeForBench();
     });
 
-    /* A MODULE LOADED APART (spike, MESURES §395). POST with a raw body (?id=juno-6): load the
-     * image (scripts/modules/extmod/build.sh); POST ?use=1|0: play it in place of the built-in,
-     * or not; GET: what is loaded; GET ?compare=N: N blocks of each, side by side, in cycles.
+    /* MODULES LOADED APART (MESURES §395-396). POST ?id=<built-in> with a raw body: load the image
+     * (scripts/modules/extmod/build.sh) for that instrument or effect; POST ?id=…&use=1|0: play it
+     * in place of the built-in, or not; GET: what is loaded and what the firmware lets an image
+     * import; GET ?id=…&compare=N: N blocks of each, side by side, in cycles.
      * Refused when the board is locked (live), like every write. */
     server.on("/api/diag/extmod", HTTP_ANY, [](AsyncWebServerRequest *request){
         if (request->method() == HTTP_POST) {
@@ -1870,7 +1871,8 @@ server.on("/api/midi/scripts", HTTP_GET, [lieuDe](AsyncWebServerRequest *request
             String reason;
             bool ok;
             if (request->hasParam("use")) {
-                ok = Modules::External::use(request->getParam("use")->value() == "1", reason);
+                const String id = request->hasParam("id") ? request->getParam("id")->value() : String("juno-6");
+                ok = Modules::External::use(id.c_str(), request->getParam("use")->value() == "1", reason);
             } else if (image) {
                 const String id = request->hasParam("id") ? request->getParam("id")->value() : String("juno-6");
                 ok = Modules::External::load(image, request->contentLength(), id.c_str(), reason);
@@ -1881,7 +1883,8 @@ server.on("/api/midi/scripts", HTTP_GET, [lieuDe](AsyncWebServerRequest *request
         }
         if (request->hasParam("compare")) {
             const long n = request->getParam("compare")->value().toInt();
-            request->send(200, "application/json", Modules::External::compare((uint16_t)constrain(n, 1L, 2000L)));
+            const String id = request->hasParam("id") ? request->getParam("id")->value() : String("juno-6");
+            request->send(200, "application/json", Modules::External::compare(id.c_str(), (uint16_t)constrain(n, 1L, 2000L)));
             return;
         }
         request->send(200, "application/json", Modules::External::status());

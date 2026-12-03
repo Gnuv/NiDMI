@@ -12,7 +12,7 @@
 #include "ProcessCosts.h"
 #include "BlockLoads.h"
 #include "modules/Module.h"
-#include "modules/External.h"   // a module loaded apart (spike, MESURES §395)
+#include "modules/External.h"   // modules loaded apart (MESURES §395-396)
 #include "Effects.h"
 
 namespace Instruments {
@@ -27,7 +27,7 @@ constexpr float    GAIN_GLIDE = 0.25f;          // a fader's move, over a few bl
 
 inline const Modules::Module* moduleOf(uint8_t kind) {
   if (kind <= NONE || kind > KINDS) return nullptr;
-  const Modules::Module* loaded = Modules::External::instead(kind - 1);   // the spike's (§395)
+  const Modules::Module* loaded = Modules::External::insteadInst(kind - 1);   // loaded apart (§395-396)
   return loaded ? loaded : Modules::INST[kind - 1];
 }
 
