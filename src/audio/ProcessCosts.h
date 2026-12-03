@@ -21,7 +21,7 @@
  * not announced (Differe::nvsQuietString): a measurement is not something the user made, the
  * title bar's "waiting for the silence" does not wait for it. */
 #include <Arduino.h>
-#include "modules/Modules.gen.h"
+#include "modules/Module.h"   // FX_KINDS, INST_KINDS: the loaded places too (§397)
 
 namespace ProcessCosts {
 
