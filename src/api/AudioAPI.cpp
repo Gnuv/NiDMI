@@ -19,6 +19,7 @@ String nidmi_sections_json();            // NiDMI.cpp: where the loop spends its
 #include "../audio/Effects.h"       // the effects of the card (§210)
 #include "../audio/Instruments.h"   // its instrument modules (§378)
 #include "../audio/modules/Module.h" // the modules this firmware carries (§284)
+#include "../audio/modules/External.h" // a module loaded apart (spike, §395)
 #include "../audio/ProcessCosts.h"  // what each process costs on this card (§231)
 #include "../midi/MidiRouter.h"
 #include "../midi/DinMidi.h"
@@ -1856,6 +1857,41 @@ server.on("/api/midi/scripts", HTTP_GET, [lieuDe](AsyncWebServerRequest *request
                                                             : "{\"status\":\"ok\",\"freeze\":true}");
         if (c == "crash") nidmi_requestCrash();
         else AudioEngine::freezeForBench();
+    });
+
+    /* A MODULE LOADED APART (spike, MESURES §395). POST with a raw body (?id=juno-6): load the
+     * image (scripts/modules/extmod/build.sh); POST ?use=1|0: play it in place of the built-in,
+     * or not; GET: what is loaded; GET ?compare=N: N blocks of each, side by side, in cycles.
+     * Refused when the board is locked (live), like every write. */
+    server.on("/api/diag/extmod", HTTP_ANY, [](AsyncWebServerRequest *request){
+        if (request->method() == HTTP_POST) {
+            if (Live::refuse(request, "en jeu")) return;
+            const uint8_t* image = (const uint8_t*)request->_tempObject;   // freed by the server
+            String reason;
+            bool ok;
+            if (request->hasParam("use")) {
+                ok = Modules::External::use(request->getParam("use")->value() == "1", reason);
+            } else if (image) {
+                const String id = request->hasParam("id") ? request->getParam("id")->value() : String("juno-6");
+                ok = Modules::External::load(image, request->contentLength(), id.c_str(), reason);
+            } else {
+                ok = false; reason = "ni image ni use=";
+            }
+            if (!ok) { request->send(400, "application/json", "{\"error\":\"" + reason + "\"}"); return; }
+        }
+        if (request->hasParam("compare")) {
+            const long n = request->getParam("compare")->value().toInt();
+            request->send(200, "application/json", Modules::External::compare((uint16_t)constrain(n, 1L, 2000L)));
+            return;
+        }
+        request->send(200, "application/json", Modules::External::status());
+    }, nullptr,
+    [](AsyncWebServerRequest *request, uint8_t *data, size_t len, size_t index, size_t total) {
+        /* The image, gathered in PSRAM. */
+        if (index == 0 && !request->_tempObject && total && total < 1024 * 1024)
+            request->_tempObject = heap_caps_malloc(total, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+        if (request->_tempObject && index + len <= total)
+            memcpy((uint8_t*)request->_tempObject + index, data, len);
     });
 
     /* THE HEALTH LOG (MESURES §362): the past the card kept, for Régler → Santé — asked once when the

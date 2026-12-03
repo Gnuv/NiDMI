@@ -12,6 +12,7 @@
 #include "ProcessCosts.h"
 #include "BlockLoads.h"
 #include "modules/Module.h"
+#include "modules/External.h"   // a module loaded apart (spike, MESURES §395)
 #include "Effects.h"
 
 namespace Instruments {
@@ -25,7 +26,9 @@ constexpr uint16_t QUIET_BLOCKS = 40;           // … for 40 blocks (100 ms): f
 constexpr float    GAIN_GLIDE = 0.25f;          // a fader's move, over a few blocks
 
 inline const Modules::Module* moduleOf(uint8_t kind) {
-  return (kind > NONE && kind <= KINDS) ? Modules::INST[kind - 1] : nullptr;
+  if (kind <= NONE || kind > KINDS) return nullptr;
+  const Modules::Module* loaded = Modules::External::instead(kind - 1);   // the spike's (§395)
+  return loaded ? loaded : Modules::INST[kind - 1];
 }
 
 struct Entry {
