@@ -1,0 +1,132 @@
+{
+  "id": "lorenz",
+  "label": "Lorenz",
+  "role": "inst",
+  "family": "stochastic-chaos",
+  "kind": "faust",
+  "source": "lorenz.dsp",
+  "class": "FaustLorenz",
+  "header": "FaustLorenz.h",
+  "prefix": "lrz",
+  "inputs": 0,
+  "outputs": 1,
+  "params": [
+    {
+      "id": "sigma",
+      "zone": "sigma",
+      "label": "σ",
+      "min": 1,
+      "max": 30,
+      "def": 10,
+      "step": 0.01
+    },
+    {
+      "id": "rho",
+      "zone": "rho",
+      "label": "ρ",
+      "min": 1,
+      "max": 100,
+      "def": 28,
+      "step": 0.01
+    },
+    {
+      "id": "beta",
+      "zone": "beta",
+      "label": "β",
+      "min": 0.1,
+      "max": 8,
+      "def": 2.667,
+      "step": 0.001
+    },
+    {
+      "id": "speed",
+      "zone": "speed",
+      "label": "Vitesse",
+      "min": 0.05,
+      "max": 8,
+      "def": 1,
+      "step": 0.01,
+      "scale": "log"
+    },
+    {
+      "id": "out",
+      "zone": "out",
+      "label": "Sortie",
+      "min": 0,
+      "max": 2,
+      "def": 0,
+      "step": 1,
+      "options": [
+        "X",
+        "Y",
+        "Z"
+      ]
+    },
+    {
+      "id": "attack",
+      "zone": "attack",
+      "label": "Attaque",
+      "min": 0.001,
+      "max": 3,
+      "def": 0.01,
+      "step": 0.001,
+      "unit": "s",
+      "scale": "log"
+    },
+    {
+      "id": "release",
+      "zone": "release",
+      "label": "Relâchement",
+      "min": 0.005,
+      "max": 10,
+      "def": 0.3,
+      "step": 0.001,
+      "unit": "s",
+      "scale": "log"
+    },
+    {
+      "id": "level",
+      "zone": "level",
+      "label": "Niveau",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    }
+  ],
+  "voices": {
+    "def": 4,
+    "max": 8
+  },
+  "ui": {
+    "sections": [
+      {
+        "label": "Attracteur",
+        "params": [
+          "sigma",
+          "rho",
+          "beta",
+          "speed",
+          "out"
+        ]
+      },
+      {
+        "label": "Enveloppe",
+        "params": [
+          "attack",
+          "release",
+          "level",
+          "volume"
+        ]
+      }
+    ]
+  },
+  "provenance": {
+    "tool": "faust",
+    "origin": "own",
+    "license": "mit",
+    "author": "NiDMI",
+    "compiler": "FAUST Version 2.88.0",
+    "notes": "Light series: the Lorenz attractor integrated each sample (Euler), one coordinate heard."
+  }
+}
