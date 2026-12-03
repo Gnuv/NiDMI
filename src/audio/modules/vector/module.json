@@ -1,0 +1,267 @@
+{
+  "id": "vector",
+  "label": "Vecteur",
+  "role": "inst",
+  "family": "vector",
+  "kind": "faust",
+  "source": "vector.dsp",
+  "class": "FaustVector",
+  "header": "FaustVector.h",
+  "prefix": "vec",
+  "inputs": 0,
+  "outputs": 1,
+  "params": [
+    {
+      "id": "wave_a",
+      "zone": "wave_a",
+      "label": "Onde A",
+      "min": 0,
+      "max": 4,
+      "def": 0,
+      "step": 1,
+      "options": [
+        "Sinus",
+        "Scie",
+        "Carré",
+        "Triangle",
+        "Bruit"
+      ]
+    },
+    {
+      "id": "wave_b",
+      "zone": "wave_b",
+      "label": "Onde B",
+      "min": 0,
+      "max": 4,
+      "def": 1,
+      "step": 1,
+      "options": [
+        "Sinus",
+        "Scie",
+        "Carré",
+        "Triangle",
+        "Bruit"
+      ]
+    },
+    {
+      "id": "wave_c",
+      "zone": "wave_c",
+      "label": "Onde C",
+      "min": 0,
+      "max": 4,
+      "def": 2,
+      "step": 1,
+      "options": [
+        "Sinus",
+        "Scie",
+        "Carré",
+        "Triangle",
+        "Bruit"
+      ]
+    },
+    {
+      "id": "wave_d",
+      "zone": "wave_d",
+      "label": "Onde D",
+      "min": 0,
+      "max": 4,
+      "def": 3,
+      "step": 1,
+      "options": [
+        "Sinus",
+        "Scie",
+        "Carré",
+        "Triangle",
+        "Bruit"
+      ]
+    },
+    {
+      "id": "detune",
+      "zone": "detune",
+      "label": "Désaccord B/D",
+      "min": 0,
+      "max": 1,
+      "def": 0.08,
+      "step": 0.01
+    },
+    {
+      "id": "x",
+      "zone": "x",
+      "label": "X",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "y",
+      "zone": "y",
+      "label": "Y",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "x_end",
+      "zone": "x_end",
+      "label": "X d'arrivée",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "y_end",
+      "zone": "y_end",
+      "label": "Y d'arrivée",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "vec_time",
+      "zone": "vec_time",
+      "label": "Temps du vecteur",
+      "min": 0.01,
+      "max": 10,
+      "def": 1,
+      "step": 0.01,
+      "unit": "s",
+      "scale": "log"
+    },
+    {
+      "id": "lfo_rate",
+      "zone": "lfo_rate",
+      "label": "Vitesse LFO",
+      "min": 0.05,
+      "max": 20,
+      "def": 2,
+      "step": 0.01,
+      "unit": "Hz",
+      "scale": "log"
+    },
+    {
+      "id": "lfo_depth",
+      "zone": "lfo_depth",
+      "label": "LFO → X",
+      "min": 0,
+      "max": 1,
+      "def": 0,
+      "step": 0.01
+    },
+    {
+      "id": "attack",
+      "zone": "attack",
+      "label": "Attaque",
+      "min": 0.001,
+      "max": 3,
+      "def": 0.01,
+      "step": 0.001,
+      "unit": "s",
+      "scale": "log"
+    },
+    {
+      "id": "decay",
+      "zone": "decay",
+      "label": "Déclin",
+      "min": 0.001,
+      "max": 10,
+      "def": 0.3,
+      "step": 0.001,
+      "unit": "s",
+      "scale": "log"
+    },
+    {
+      "id": "sustain",
+      "zone": "sustain",
+      "label": "Maintien",
+      "min": 0,
+      "max": 1,
+      "def": 0.8,
+      "step": 0.01
+    },
+    {
+      "id": "release",
+      "zone": "release",
+      "label": "Relâchement",
+      "min": 0.005,
+      "max": 10,
+      "def": 0.3,
+      "step": 0.001,
+      "unit": "s",
+      "scale": "log"
+    },
+    {
+      "id": "level",
+      "zone": "level",
+      "label": "Niveau",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    }
+  ],
+  "voices": {
+    "def": 4,
+    "max": 8
+  },
+  "ui": {
+    "sections": [
+      {
+        "label": "Ondes",
+        "params": [
+          "wave_a",
+          "wave_b",
+          "wave_c",
+          "wave_d",
+          "detune"
+        ]
+      },
+      {
+        "label": "Vecteur",
+        "params": [
+          "x",
+          "y",
+          "x_end",
+          "y_end",
+          "vec_time",
+          "lfo_rate",
+          "lfo_depth"
+        ]
+      },
+      {
+        "label": "Enveloppe",
+        "view": {
+          "type": "adsr",
+          "a": "attack",
+          "d": "decay",
+          "s": "sustain",
+          "r": "release"
+        },
+        "params": [
+          "attack",
+          "decay",
+          "sustain",
+          "release",
+          "level"
+        ]
+      },
+      {
+        "label": "Sortie",
+        "params": [
+          "volume"
+        ]
+      }
+    ]
+  },
+  "provenance": {
+    "tool": "faust",
+    "origin": "own",
+    "license": "mit",
+    "author": "NiDMI",
+    "compiler": "FAUST Version 2.88.0",
+    "notes": "Light series: vector synthesis after the Prophet VS, four waves mixed by a moving point."
+  }
+}
