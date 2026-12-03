@@ -39,7 +39,12 @@
       "min": 0,
       "max": 2,
       "def": 1,
-      "step": 1
+      "step": 1,
+      "options": [
+        "16'",
+        "8'",
+        "4'"
+      ]
     },
     {
       "id": "dco_lfo",
@@ -66,7 +71,11 @@
       "min": 0,
       "max": 1,
       "def": 0,
-      "step": 1
+      "step": 1,
+      "options": [
+        "LFO",
+        "Manuel"
+      ]
     },
     {
       "id": "saw",
@@ -75,7 +84,11 @@
       "min": 0,
       "max": 1,
       "def": 1,
-      "step": 1
+      "step": 1,
+      "options": [
+        "Off",
+        "On"
+      ]
     },
     {
       "id": "pulse",
@@ -84,7 +97,11 @@
       "min": 0,
       "max": 1,
       "def": 0,
-      "step": 1
+      "step": 1,
+      "options": [
+        "Off",
+        "On"
+      ]
     },
     {
       "id": "sub",
@@ -151,7 +168,11 @@
       "min": 0,
       "max": 1,
       "def": 0,
-      "step": 1
+      "step": 1,
+      "options": [
+        "Positive",
+        "Inversée"
+      ]
     },
     {
       "id": "vcf_lfo",
@@ -178,7 +199,11 @@
       "min": 0,
       "max": 1,
       "def": 0,
-      "step": 1
+      "step": 1,
+      "options": [
+        "Enveloppe",
+        "Gate"
+      ]
     },
     {
       "id": "level",
@@ -238,7 +263,13 @@
       "min": 0,
       "max": 3,
       "def": 0,
-      "step": 1
+      "step": 1,
+      "options": [
+        "Off",
+        "I",
+        "II",
+        "I+II"
+      ]
     }
   ],
   "voices": {
