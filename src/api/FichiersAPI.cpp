@@ -15,7 +15,8 @@
 //
 // Chaque genre passe par SON magasin : un son par SampleStore (verifie, jouable
 // des la reponse — §177), un script par ScriptStore, une interface enregistree
-// par Differe (ecrite au silence, §190). La liste de cues et la composition viennent de
+// par Differe (ecrite au silence, §190), un module charge a part par External (charge
+// aussitot, range sous son id, §398-399). La liste de cues et la composition viennent de
 // l'app (« Installer ») : elles se telechargent, elles ne se suppriment pas
 // d'ici.
 //
@@ -62,6 +63,9 @@ constexpr const char* VOLUME_INTERNE = Stockage::PARTITION;   // LittleFS, la me
 /* Les interfaces enregistrees sur la carte (§190) : des .interface — des ZIP
  * que l'app construit —, gardes tels quels. Quelques dizaines de ko. */
 constexpr size_t      INTERFACE_MAX  = 128 * 1024;
+/* A module loaded apart (§399): its image, built by scripts/modules/extmod/build.sh — 5 to 20 KB for
+ * the Faust ones measured; a C++ module will be larger. */
+constexpr size_t      MODULE_MAX     = 512 * 1024;
 constexpr size_t      LISTE_MAX      = 32 * 1024;   // la reponse de /api/fichiers, en PSRAM
 constexpr int         USAGES_MAX     = 64;
 
@@ -126,6 +130,7 @@ Genre genreTeleverse(const String& nom) {
   String n = nom; n.toLowerCase();
   if (n.endsWith(".wav"))  return Genre::Son;
   if (n.endsWith(".interface")) return Genre::Interface;
+  if (n.endsWith(".nmod")) return Genre::Module;
   return Genre::Autre;
 }
 
@@ -446,8 +451,10 @@ void setupFichiersAPI(AsyncWebServer& server) {
                SdCard::VOLUME_ID, SdCard::declared() ? "true" : "false", sdMounted ? "true" : "false",
                (unsigned long long)SdCard::capacityBytes(), (unsigned long long)sdUsed);
     e.formater("\"televersables\":[{\"extension\":\".wav\",\"genre\":\"son\",\"volume\":\"%s\",\"dossier\":\"%s\"},"
-               "{\"extension\":\".interface\",\"genre\":\"interface\",\"volume\":\"%s\",\"dossier\":\"%s\"}],",
-               VOLUME_INTERNE, SampleStore::DOSSIER, VOLUME_INTERNE, Interface::DOSSIER_ENREGISTREES);
+               "{\"extension\":\".interface\",\"genre\":\"interface\",\"volume\":\"%s\",\"dossier\":\"%s\"},"
+               "{\"extension\":\".nmod\",\"genre\":\"module\",\"volume\":\"%s\",\"dossier\":\"%s\"}],",
+               VOLUME_INTERNE, SampleStore::DOSSIER, VOLUME_INTERNE, Interface::DOSSIER_ENREGISTREES,
+               VOLUME_INTERNE, Modules::External::FOLDER);
     e.ajouter("\"liste\":[");
     bool premier = true;
     int n = 0;
@@ -588,8 +595,25 @@ void setupFichiersAPI(AsyncWebServer& server) {
             "{\"status\":\"ok\",\"chemin\":\"" + chemin + "\",\"en_attente\":true}");
           return;
         }
+        case Genre::Module: {
+          /* Loaded at once, then kept (External::load stores it under ITS id — the file's name
+           * is only how it came). */
+          const uint8_t* image = (const uint8_t*)request->_tempObject;
+          const size_t n = request->contentLength();
+          if (!n || n > MODULE_MAX || !image) {
+            repondre(request, 413, "module vide ou trop gros (" + String((unsigned)(MODULE_MAX / 1024)) + " Ko au plus)");
+            return;
+          }
+          String id;
+          if (!Modules::External::load(image, n, id, raison)) { repondre(request, 422, raison); return; }
+          nidmi_ws_pousser("NIDMI_MODULES");   // the tabs ask GET /api/audio/modules again
+          request->send(200, "application/json",
+            "{\"status\":\"ok\",\"id\":\"" + id + "\",\"chemin\":\"" + String(Modules::External::FOLDER) + "/" + id +
+            ".nmod\",\"en_attente\":true}");
+          return;
+        }
         default:
-          repondre(request, 415, "la carte range les sons (.wav) et les interfaces (.interface)");
+          repondre(request, 415, "la carte range les sons (.wav), les interfaces (.interface) et les modules (.nmod)");
       }
     },
     nullptr,
@@ -616,6 +640,12 @@ void setupFichiersAPI(AsyncWebServer& server) {
             SampleStore::ecrireDebut(request, nom.c_str(), total);
           }
           SampleStore::ecrireMorceau(request, data, len);
+          return;
+        case Genre::Module:
+          if (index == 0 && total && total <= MODULE_MAX)
+            request->_tempObject = heap_caps_malloc(total, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+          if (request->_tempObject && index + len <= total)
+            memcpy((uint8_t*)request->_tempObject + index, data, len);
           return;
         case Genre::Interface:
           if (index == 0 && total && total <= INTERFACE_MAX)
