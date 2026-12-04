@@ -1,0 +1,222 @@
+{
+  "id": "eq",
+  "label": "EQ",
+  "role": "fx",
+  "family": "filter",
+  "kind": "faust",
+  "source": "eq.dsp",
+  "class": "FaustEq",
+  "header": "FaustEq.h",
+  "prefix": "eq",
+  "inputs": 2,
+  "outputs": 2,
+  "params": [
+    {
+      "id": "low_freq",
+      "zone": "low_freq",
+      "label": "Grave (Hz)",
+      "min": 20,
+      "max": 1000,
+      "def": 100,
+      "step": 1,
+      "unit": "Hz",
+      "scale": "log"
+    },
+    {
+      "id": "low_gain",
+      "zone": "low_gain",
+      "label": "Grave (dB)",
+      "min": -18,
+      "max": 18,
+      "def": 0,
+      "step": 0.1,
+      "unit": "dB"
+    },
+    {
+      "id": "mid1_freq",
+      "zone": "mid1_freq",
+      "label": "Médium 1 (Hz)",
+      "min": 40,
+      "max": 8000,
+      "def": 400,
+      "step": 1,
+      "unit": "Hz",
+      "scale": "log"
+    },
+    {
+      "id": "mid1_gain",
+      "zone": "mid1_gain",
+      "label": "Médium 1 (dB)",
+      "min": -18,
+      "max": 18,
+      "def": 0,
+      "step": 0.1,
+      "unit": "dB"
+    },
+    {
+      "id": "mid1_q",
+      "zone": "mid1_q",
+      "label": "Médium 1 Q",
+      "min": 0.3,
+      "max": 10,
+      "def": 1,
+      "step": 0.01
+    },
+    {
+      "id": "mid2_freq",
+      "zone": "mid2_freq",
+      "label": "Médium 2 (Hz)",
+      "min": 200,
+      "max": 16000,
+      "def": 2500,
+      "step": 1,
+      "unit": "Hz",
+      "scale": "log"
+    },
+    {
+      "id": "mid2_gain",
+      "zone": "mid2_gain",
+      "label": "Médium 2 (dB)",
+      "min": -18,
+      "max": 18,
+      "def": 0,
+      "step": 0.1,
+      "unit": "dB"
+    },
+    {
+      "id": "mid2_q",
+      "zone": "mid2_q",
+      "label": "Médium 2 Q",
+      "min": 0.3,
+      "max": 10,
+      "def": 1,
+      "step": 0.01
+    },
+    {
+      "id": "high_freq",
+      "zone": "high_freq",
+      "label": "Aigu (Hz)",
+      "min": 1000,
+      "max": 20000,
+      "def": 8000,
+      "step": 1,
+      "unit": "Hz",
+      "scale": "log"
+    },
+    {
+      "id": "high_gain",
+      "zone": "high_gain",
+      "label": "Aigu (dB)",
+      "min": -18,
+      "max": 18,
+      "def": 0,
+      "step": 0.1,
+      "unit": "dB"
+    }
+  ],
+  "ui": {
+    "sections": [
+      {
+        "label": "Égaliseur",
+        "view": {
+          "type": "eq",
+          "bands": [
+            {
+              "kind": "lowshelf",
+              "f": "low_freq",
+              "g": "low_gain"
+            },
+            {
+              "kind": "bell",
+              "f": "mid1_freq",
+              "g": "mid1_gain",
+              "q": "mid1_q"
+            },
+            {
+              "kind": "bell",
+              "f": "mid2_freq",
+              "g": "mid2_gain",
+              "q": "mid2_q"
+            },
+            {
+              "kind": "highshelf",
+              "f": "high_freq",
+              "g": "high_gain"
+            }
+          ]
+        },
+        "params": [
+          {
+            "id": "low_freq",
+            "label": "Grave"
+          },
+          {
+            "id": "low_gain",
+            "label": "dB"
+          }
+        ]
+      },
+      {
+        "label": "Médium 1",
+        "params": [
+          {
+            "id": "mid1_freq",
+            "label": "Hz"
+          },
+          {
+            "id": "mid1_gain",
+            "label": "dB"
+          },
+          {
+            "id": "mid1_q",
+            "label": "Q"
+          }
+        ]
+      },
+      {
+        "label": "Médium 2",
+        "params": [
+          {
+            "id": "mid2_freq",
+            "label": "Hz"
+          },
+          {
+            "id": "mid2_gain",
+            "label": "dB"
+          },
+          {
+            "id": "mid2_q",
+            "label": "Q"
+          }
+        ]
+      },
+      {
+        "label": "Aigu",
+        "params": [
+          {
+            "id": "high_freq",
+            "label": "Hz"
+          },
+          {
+            "id": "high_gain",
+            "label": "dB"
+          }
+        ]
+      },
+      {
+        "label": "Sortie",
+        "params": [
+          "volume"
+        ]
+      }
+    ]
+  },
+  "provenance": {
+    "tool": "faust",
+    "origin": "own",
+    "license": "proprietary",
+    "author": "NiDMI",
+    "compiler": "FAUST Version 2.88.0",
+    "notes": "Égaliseur quatre bandes de table de mixage : étagère grave, deux cloches, étagère aiguë ; chaque bande est le filtre à variables d'état de low-pass (« SVF EQ » de Simper), stable quels que soient ses réglages. Un module de la base (§409)."
+  }
+}
