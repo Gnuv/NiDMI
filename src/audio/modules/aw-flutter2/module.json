@@ -1,0 +1,50 @@
+{
+  "id": "aw-flutter2",
+  "label": "Pleurage 2",
+  "role": "fx",
+  "family": "lo-fi",
+  "external": true,
+  "kind": "cpp",
+  "class": "AwFlutter2",
+  "header": "AwFlutter2.h",
+  "sources": [],
+  "prefix": "awfl2",
+  "inputs": 2,
+  "outputs": 2,
+  "params": [
+    {
+      "id": "flutter",
+      "label": "Pleurage",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "speed",
+      "label": "Vitesse",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "dry_wet",
+      "label": "Mélange",
+      "min": 0,
+      "max": 1,
+      "def": 1,
+      "step": 0.01
+    }
+  ],
+  "provenance": {
+    "tool": "cpp",
+    "origin": "upstream",
+    "upstream": "https://github.com/airwindows/airwindows",
+    "upstreamModule": "Flutter2",
+    "commit": "3db867bb543dc19a334e77736873a3010e7ffa97",
+    "license": "mit",
+    "author": "Chris Johnson",
+    "notes": "Ported by AIRWINDOWS_CATALOGUE §3: float, no fpd dither, the rate the card's. Its new speed at each turn of the sweep, upstream drawn from its dither state, is a xorshift of the state."
+  }
+}
