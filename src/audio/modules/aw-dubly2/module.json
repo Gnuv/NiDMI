@@ -1,0 +1,82 @@
+{
+  "id": "aw-dubly2",
+  "label": "Dubly 2",
+  "role": "fx",
+  "family": "distortion",
+  "external": true,
+  "kind": "cpp",
+  "class": "AwDubly2",
+  "header": "AwDubly2.h",
+  "sources": [],
+  "prefix": "awdb2",
+  "inputs": 2,
+  "outputs": 2,
+  "params": [
+    {
+      "id": "enc_amt",
+      "label": "Encodage",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "enc_freq",
+      "label": "Fréq. encodage",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "tape_drv",
+      "label": "Bande",
+      "min": 0,
+      "max": 1,
+      "def": 0,
+      "step": 0.01
+    },
+    {
+      "id": "dec_amt",
+      "label": "Décodage",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "dec_freq",
+      "label": "Fréq. décodage",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "out_pad",
+      "label": "Atténuation",
+      "min": 0,
+      "max": 1,
+      "def": 0,
+      "step": 0.01
+    },
+    {
+      "id": "dry_wet",
+      "label": "Mélange",
+      "min": 0,
+      "max": 1,
+      "def": 1,
+      "step": 0.01
+    }
+  ],
+  "provenance": {
+    "tool": "cpp",
+    "origin": "upstream",
+    "upstream": "https://github.com/airwindows/airwindows",
+    "upstreamModule": "Dubly2",
+    "commit": "3db867bb543dc19a334e77736873a3010e7ffa97",
+    "license": "mit",
+    "author": "Chris Johnson",
+    "notes": "Ported by AIRWINDOWS_CATALOGUE §3: float, no fpd dither, the rate the card's."
+  }
+}
