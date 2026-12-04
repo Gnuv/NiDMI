@@ -1,0 +1,35 @@
+{
+  "id": "aw-balanced",
+  "label": "Symétrique",
+  "role": "fx",
+  "family": "utility",
+  "external": true,
+  "kind": "cpp",
+  "class": "AwBalanced",
+  "header": "AwBalanced.h",
+  "sources": [],
+  "prefix": "awbal",
+  "inputs": 2,
+  "outputs": 2,
+  "params": [
+    {
+      "id": "bitshift",
+      "label": "Décalage",
+      "min": 0,
+      "max": 6,
+      "def": 0,
+      "step": 1,
+      "unit": "bits"
+    }
+  ],
+  "provenance": {
+    "tool": "cpp",
+    "origin": "upstream",
+    "upstream": "https://github.com/airwindows/airwindows",
+    "upstreamModule": "Balanced",
+    "commit": "3db867bb543dc19a334e77736873a3010e7ffa97",
+    "license": "mit",
+    "author": "Chris Johnson",
+    "notes": "Ported by AIRWINDOWS_CATALOGUE §3: float, no fpd dither, the rate the card's. Bounded at 6 bits (×32, +30 dB): upstream goes to 8 (×128), past the +36 dB the bench allows."
+  }
+}
