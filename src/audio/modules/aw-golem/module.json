@@ -1,0 +1,58 @@
+{
+  "id": "aw-golem",
+  "label": "Golem",
+  "role": "fx",
+  "family": "utility",
+  "external": true,
+  "kind": "cpp",
+  "class": "AwGolem",
+  "header": "AwGolem.h",
+  "sources": [],
+  "prefix": "awgol",
+  "inputs": 2,
+  "outputs": 2,
+  "params": [
+    {
+      "id": "balance",
+      "label": "Balance",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "offset",
+      "label": "Décalage",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "phase",
+      "label": "Phase",
+      "min": 0,
+      "max": 5,
+      "def": 0,
+      "step": 1,
+      "options": [
+        "Normale",
+        "G inversée",
+        "Large",
+        "Large, G inversée",
+        "Sans décalage",
+        "Mono"
+      ]
+    }
+  ],
+  "provenance": {
+    "tool": "cpp",
+    "origin": "upstream",
+    "upstream": "https://github.com/airwindows/airwindows",
+    "upstreamModule": "Golem",
+    "commit": "3db867bb543dc19a334e77736873a3010e7ffa97",
+    "license": "mit",
+    "author": "Chris Johnson",
+    "notes": "Ported by AIRWINDOWS_CATALOGUE §3: float, no fpd dither, the rate the card's."
+  }
+}
