@@ -1,0 +1,58 @@
+{
+  "id": "aw-every-slew",
+  "label": "Toutes les pentes",
+  "role": "fx",
+  "family": "filter",
+  "external": true,
+  "kind": "cpp",
+  "class": "AwEverySlew",
+  "header": "AwEverySlew.h",
+  "sources": [],
+  "prefix": "awesl",
+  "inputs": 2,
+  "outputs": 2,
+  "params": [
+    {
+      "id": "slew",
+      "label": "Pente",
+      "min": 0,
+      "max": 1,
+      "def": 0,
+      "step": 0.01
+    },
+    {
+      "id": "depth",
+      "label": "Profondeur",
+      "min": 0,
+      "max": 1,
+      "def": 1,
+      "step": 0.01
+    },
+    {
+      "id": "halo",
+      "label": "Halo",
+      "min": 0,
+      "max": 1,
+      "def": 0.16,
+      "step": 0.01
+    },
+    {
+      "id": "inv_wet",
+      "label": "Inv/Mélange",
+      "min": -1,
+      "max": 1,
+      "def": 1,
+      "step": 0.01
+    }
+  ],
+  "provenance": {
+    "tool": "cpp",
+    "origin": "upstream",
+    "upstream": "https://github.com/airwindows/airwindows",
+    "upstreamModule": "EverySlew",
+    "commit": "3db867bb543dc19a334e77736873a3010e7ffa97",
+    "license": "mit",
+    "author": "Chris Johnson",
+    "notes": "Ported by AIRWINDOWS_CATALOGUE §3: float, no fpd dither, the rate the card's. Its last knob says −1 (inverted: a highpass) to 1 (upstream: 0-1, ×2 − 1)."
+  }
+}
