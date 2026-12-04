@@ -1,0 +1,34 @@
+{
+  "id": "aw-bit-shift-gain",
+  "label": "Gain par décalage de bits",
+  "role": "fx",
+  "family": "gain-vca",
+  "external": true,
+  "kind": "cpp",
+  "class": "AwBitShiftGain",
+  "header": "AwBitShiftGain.h",
+  "sources": [],
+  "prefix": "awbsg",
+  "inputs": 2,
+  "outputs": 2,
+  "params": [
+    {
+      "id": "bits",
+      "label": "Gain (bits)",
+      "min": -16,
+      "max": 4,
+      "def": 0,
+      "step": 1
+    }
+  ],
+  "provenance": {
+    "tool": "cpp",
+    "origin": "upstream",
+    "upstream": "https://github.com/airwindows/airwindows",
+    "upstreamModule": "BitShiftGain",
+    "commit": "3db867bb543dc19a334e77736873a3010e7ffa97",
+    "license": "mit",
+    "author": "Chris Johnson",
+    "notes": "Ported by AIRWINDOWS_CATALOGUE §3: float, no fpd dither, the rate the card's. Gain bounded to +4 bits (+24 dB): the plugin's +16 (×65 536) only clips on a card."
+  }
+}
