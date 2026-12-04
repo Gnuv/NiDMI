@@ -1,0 +1,42 @@
+{
+  "id": "aw-air3",
+  "label": "Air 3",
+  "role": "fx",
+  "family": "filter",
+  "external": true,
+  "kind": "cpp",
+  "class": "AwAir3",
+  "header": "AwAir3.h",
+  "sources": [],
+  "prefix": "awai3",
+  "inputs": 2,
+  "outputs": 2,
+  "params": [
+    {
+      "id": "air",
+      "label": "Air",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "gnd",
+      "label": "Sol",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    }
+  ],
+  "provenance": {
+    "tool": "cpp",
+    "origin": "upstream",
+    "upstream": "https://github.com/airwindows/airwindows",
+    "upstreamModule": "Air3",
+    "commit": "3db867bb543dc19a334e77736873a3010e7ffa97",
+    "license": "mit",
+    "author": "Chris Johnson",
+    "notes": "Ported by AIRWINDOWS_CATALOGUE §3: float, no fpd dither, the rate the card's."
+  }
+}
