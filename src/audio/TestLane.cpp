@@ -35,7 +35,10 @@ int8_t kind = -1;              // what plays (−1: nothing)
 void* dsp = nullptr;
 uint32_t left = 0;             // frames before it stops by itself
 float gain = 0, target = 0;
-float zl[256], zr[256], ol[256], orr[256];
+constexpr size_t CHUNK = 256;
+/* Its scratch, 4 × 256 floats, in PSRAM (4 Ko of .bss in internal RAM are paid at the largest block):
+   allocated by the first start(), before the request that the audio task adopts. */
+float* volatile scratch = nullptr;
 
 // What the status says (written by the audio task, read anywhere).
 volatile int8_t playing = -1;
@@ -52,6 +55,10 @@ bool start(const char* id, const float* values, uint8_t count, float seconds, St
     if (Modules::FX[i] && !strcmp(Modules::FX[i]->id, id)) { k = (int8_t)i; break; }
   if (k < 0) { reason = String("« ") + id + " » n'est pas un module du firmware"; return false; }
   const Modules::Module* m = Modules::FX[k];
+  if (!scratch) {
+    scratch = (float*)heap_caps_calloc(4 * CHUNK, sizeof(float), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!scratch) { reason = "pas de place en PSRAM"; return false; }
+  }
   if (!mem[k]) {
     mem[k] = heap_caps_calloc(1, m->bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     if (!mem[k]) { reason = "pas de place en PSRAM"; return false; }
@@ -130,11 +137,12 @@ void mix(int16_t* out, size_t frames, uint32_t sr) {
       target = dsp ? 1 : 0;
     }
   }
-  if (kind < 0 || !dsp) return;
+  if (kind < 0 || !dsp || !scratch) return;
+  float* const zl = scratch, * const zr = scratch + CHUNK, * const ol = scratch + 2 * CHUNK, * const orr = scratch + 3 * CHUNK;
   const Modules::Module* m = Modules::FX[kind];
   const float step = 1.0f / (FADE_S * (float)sr);
   for (size_t done = 0; done < frames;) {
-    const size_t n = (frames - done) < 256 ? (frames - done) : 256;
+    const size_t n = (frames - done) < CHUNK ? (frames - done) : CHUNK;
     memset(zl, 0, n * sizeof(float)); memset(zr, 0, n * sizeof(float));
     float* in[2] = {zl, zr};
     float* o[2] = {ol, orr};
