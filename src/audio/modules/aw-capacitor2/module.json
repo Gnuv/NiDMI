@@ -1,0 +1,58 @@
+{
+  "id": "aw-capacitor2",
+  "label": "Condensateur 2",
+  "role": "fx",
+  "family": "filter",
+  "external": true,
+  "kind": "cpp",
+  "class": "AwCapacitor2",
+  "header": "AwCapacitor2.h",
+  "sources": [],
+  "prefix": "awca2",
+  "inputs": 2,
+  "outputs": 2,
+  "params": [
+    {
+      "id": "lowpass",
+      "label": "Passe-bas",
+      "min": 0,
+      "max": 1,
+      "def": 1,
+      "step": 0.01
+    },
+    {
+      "id": "highpass",
+      "label": "Passe-haut",
+      "min": 0,
+      "max": 1,
+      "def": 0,
+      "step": 0.01
+    },
+    {
+      "id": "nonlin",
+      "label": "Non-linéarité",
+      "min": 0,
+      "max": 1,
+      "def": 0,
+      "step": 0.01
+    },
+    {
+      "id": "dry_wet",
+      "label": "Mélange",
+      "min": 0,
+      "max": 1,
+      "def": 1,
+      "step": 0.01
+    }
+  ],
+  "provenance": {
+    "tool": "cpp",
+    "origin": "upstream",
+    "upstream": "https://github.com/airwindows/airwindows",
+    "upstreamModule": "Capacitor2",
+    "commit": "3db867bb543dc19a334e77736873a3010e7ffa97",
+    "license": "mit",
+    "author": "Chris Johnson",
+    "notes": "Ported by AIRWINDOWS_CATALOGUE §3: float, no fpd dither, the rate the card's. cbrt is not among the externals’ imports: powf(x, 1/3)."
+  }
+}
