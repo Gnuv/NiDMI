@@ -1,0 +1,46 @@
+{
+  "id": "aw-lr-convolve3",
+  "label": "Convolution G×D 3",
+  "role": "fx",
+  "family": "modulation",
+  "external": true,
+  "kind": "cpp",
+  "class": "AwLRConvolve3",
+  "header": "AwLRConvolve3.h",
+  "sources": [],
+  "prefix": "awlrc",
+  "inputs": 2,
+  "outputs": 2,
+  "params": [
+    {
+      "id": "smooth",
+      "label": "Lissage",
+      "min": 0,
+      "max": 1,
+      "def": 0,
+      "step": 0.01
+    },
+    {
+      "id": "channel",
+      "label": "Porteuse",
+      "min": 0,
+      "max": 1,
+      "def": 0,
+      "step": 1,
+      "options": [
+        "Gauche",
+        "Droite"
+      ]
+    }
+  ],
+  "provenance": {
+    "tool": "cpp",
+    "origin": "upstream",
+    "upstream": "https://github.com/airwindows/airwindows",
+    "upstreamModule": "LRConvolve3",
+    "commit": "3db867bb543dc19a334e77736873a3010e7ffa97",
+    "license": "mit",
+    "author": "Chris Johnson",
+    "notes": "Ported by AIRWINDOWS_CATALOGUE §3: float, no fpd dither, the rate the card's. As upstream, its peak memory never falls back (« Lissage » mixes in the loudest level heard so far)."
+  }
+}
