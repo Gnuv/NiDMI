@@ -1,0 +1,42 @@
+{
+  "id": "aw-baxandall2",
+  "label": "Baxandall 2",
+  "role": "fx",
+  "family": "filter",
+  "external": true,
+  "kind": "cpp",
+  "class": "AwBaxandall2",
+  "header": "AwBaxandall2.h",
+  "sources": [],
+  "prefix": "awbax2",
+  "inputs": 2,
+  "outputs": 2,
+  "params": [
+    {
+      "id": "treble",
+      "label": "Aigus",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "bass",
+      "label": "Graves",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    }
+  ],
+  "provenance": {
+    "tool": "cpp",
+    "origin": "upstream",
+    "upstream": "https://github.com/airwindows/airwindows",
+    "upstreamModule": "Baxandall2",
+    "commit": "3db867bb543dc19a334e77736873a3010e7ffa97",
+    "license": "mit",
+    "author": "Chris Johnson",
+    "notes": "Ported by AIRWINDOWS_CATALOGUE §3: float, no fpd dither, the rate the card's. Its gains glide over each block and its frequencies by a factor of 1.1 at most per block: jumped, the\n * interleaved biquads overshot to +44 dB."
+  }
+}
