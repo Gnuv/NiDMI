@@ -47,6 +47,7 @@ HARNESS = r'''
 #include <cstdlib>
 #include <cstring>
 #include <new>
+#include <initializer_list>   // the harness iterates over {outL, outR}: a module may include nothing that brings it (talk, MESURES §410)
 #include "Module.h"
 #include "FaustModule.h"
 #include "@ID@/@HEADER@"
@@ -200,7 +201,9 @@ int main() {
 STATIC_MAX = 1024
 SIZES = {"float": 4, "int": 4, "double": 8, "char": 1, "short": 2, "int32_t": 4, "uint32_t": 4,
          "int16_t": 2, "uint16_t": 2, "int8_t": 1, "uint8_t": 1, "long": 8}
-STATIC_RE = re.compile(r"^\s*static\s+(?:const\s+)?(\w+)\s+(\w+)((?:\[\d+\])+)\s*(?:=|;)", re.M)
+STATIC_RE = re.compile(r"^\s*static\s+(?!const\b|constexpr\b)(\w+)\s+(\w+)((?:\[\d+\])+)\s*(?:=|;)", re.M)
+# A CONST table (static const, constexpr) stays in the flash, read through the cache: no RAM taken (talk's word
+# bank, MESURES §410). Only a writable static table costs the card's internal RAM.
 
 
 def static_tables(header):
