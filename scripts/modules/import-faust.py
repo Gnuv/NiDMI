@@ -180,6 +180,10 @@ def main():
         "outputs": fj.get("outputs"),
         "params": params,
     }
+    # EVERY NEW MODULE IS AN EXTERNAL (Gaël 04/12, MESURES §418): built apart, loaded from storage; a module already in the
+    # firmware stays there until someone moves it. Kept on --again (it was dropped).
+    if old.get("external", not old):
+        m["external"] = True
     if role == "inst":
         v = old.get("voices") or {"def": 4, "max": ml.VOICES_MAX}
         if o.voices:

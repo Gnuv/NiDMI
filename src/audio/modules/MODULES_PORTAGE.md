@@ -4,6 +4,11 @@
 > INSTRUMENT (rôle `inst`, §378 : une voix, jouée N fois) que la carte fait tourner sur son cœur audio. Ce guide dit quoi écrire ; le **banc de conformité** dit si
 > c'est juste. Un module n'est fini que lorsque le banc est VERT.
 
+> **Tout module neuf est un EXTERNAL** (règle de Gaël, 04/12, MESURES §418) : `"external": true` dans son `module.json`
+> (`import-faust.py` le pose d'office pour un module neuf), construit à part par `bash scripts/externals/build.sh <id>
+> <sortie>.external`, téléversé dans `storage` — jamais dans une recette ni dans l'image. Un external n'appelle que les
+> fonctions d'`Imports.cpp`. Ce qui est déjà dans le firmware y reste jusqu'à décision.
+
 ## 1. Le plus court chemin : Faust
 
 Écrire un `.dsp` dont le `process` a **deux entrées et deux sorties**, puis :
