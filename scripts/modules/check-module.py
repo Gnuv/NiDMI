@@ -348,8 +348,9 @@ def main():
         E.append("create() prend %d fois au tas : sur la carte, la RAM interne — tout l'état dans la mémoire qu'il reçoit" % r["create_news"])
     else:
         res["bytes"] = r["bytes"]
-        if r["bytes"] > 512 * 1024:
-            E.append("%d octets : plus de 512 Ko de PSRAM pour un module" % r["bytes"])
+        # 1 MB: Beads' buffers are its hardware's, 768 KB (§415); the PSRAM is shared with kits and streams.
+        if r["bytes"] > 1024 * 1024:
+            E.append("%d octets : plus de 1 Mo de PSRAM pour un module" % r["bytes"])
         elif r["bytes"] > 32 * 1024:
             W.append("%d octets : au-delà de 32 Ko, l'état ne tient plus dans le cache de la carte (la leçon de freeverb, §209)" % r["bytes"])
         for phase, label in (("sweep", "balayage des paramètres"), ("jumps", "sauts min <-> max")):
