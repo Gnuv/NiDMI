@@ -1,0 +1,42 @@
+{
+  "id": "aw-res-eq2",
+  "label": "EQ résonant 2",
+  "role": "fx",
+  "family": "resonator",
+  "external": true,
+  "kind": "cpp",
+  "class": "AwResEQ2",
+  "header": "AwResEQ2.h",
+  "sources": [],
+  "prefix": "awreq2",
+  "inputs": 2,
+  "outputs": 2,
+  "params": [
+    {
+      "id": "m_sweep",
+      "label": "Balayage",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "m_boost",
+      "label": "Accent",
+      "min": 0,
+      "max": 1,
+      "def": 0,
+      "step": 0.01
+    }
+  ],
+  "provenance": {
+    "tool": "cpp",
+    "origin": "upstream",
+    "upstream": "https://github.com/airwindows/airwindows",
+    "upstreamModule": "ResEQ2",
+    "commit": "3db867bb543dc19a334e77736873a3010e7ffa97",
+    "license": "mit",
+    "author": "Chris Johnson",
+    "notes": "Ported by AIRWINDOWS_CATALOGUE §3: float, no fpd dither, the rate the card's. Heavy: up to 64 taps per sample and side (× the rate over 44.1 kHz)."
+  }
+}
