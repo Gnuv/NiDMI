@@ -1,0 +1,42 @@
+{
+  "id": "aw-tube2",
+  "label": "Lampe 2",
+  "role": "fx",
+  "family": "distortion",
+  "external": true,
+  "kind": "cpp",
+  "class": "AwTube2",
+  "header": "AwTube2.h",
+  "sources": [],
+  "prefix": "awtub2",
+  "inputs": 2,
+  "outputs": 2,
+  "params": [
+    {
+      "id": "input",
+      "label": "Entrée",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "tube",
+      "label": "Tube",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    }
+  ],
+  "provenance": {
+    "tool": "cpp",
+    "origin": "upstream",
+    "upstream": "https://github.com/airwindows/airwindows",
+    "upstreamModule": "Tube2",
+    "commit": "3db867bb543dc19a334e77736873a3010e7ffa97",
+    "license": "mit",
+    "author": "Chris Johnson",
+    "notes": "Ported by AIRWINDOWS_CATALOGUE §3: float, no fpd dither, the rate the card's."
+  }
+}
