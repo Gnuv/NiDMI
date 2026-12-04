@@ -30,7 +30,7 @@ volatile uint32_t reqSeq = 0;  // read by the audio task without the lock: anyth
 void* mem[Modules::FX_COUNT > 0 ? Modules::FX_COUNT : 1] = {};   // each module's state, allocated once
 
 // The audio task's.
-uint32_t seenSeq = 0;
+volatile uint32_t seenSeq = 0;   // read by status(): a request not adopted yet is what the status says
 int8_t kind = -1;              // what plays (−1: nothing)
 void* dsp = nullptr;
 uint32_t left = 0;             // frames before it stops by itself
@@ -81,13 +81,20 @@ void stop() {
 }
 
 String status() {
-  const int8_t k = playing;
+  int8_t k = playing;
+  uint32_t ms = leftMs;
+  portENTER_CRITICAL(&mux);
+  if (req.seq != seenSeq) {                       // asked, adopted at the next block (2.5 ms): say what was asked
+    k = req.kind;
+    ms = (uint32_t)(req.seconds * 1000.0f);
+  }
+  portEXIT_CRITICAL(&mux);
   String j = "{\"active\":";
   j += k >= 0 ? "true" : "false";
   j += ",\"module\":\"";
   if (k >= 0) j += Modules::FX[k]->id;
   j += "\",\"remaining_s\":";
-  j += String(k >= 0 ? leftMs / 1000.0f : 0.0f, 1);
+  j += String(k >= 0 ? ms / 1000.0f : 0.0f, 1);
   j += ",\"max_s\":";
   j += String((int)MAX_SECONDS);
   j += "}";
