@@ -1,0 +1,57 @@
+{
+  "id": "aw-channel9",
+  "label": "Tranche 9",
+  "role": "fx",
+  "family": "distortion",
+  "external": true,
+  "kind": "cpp",
+  "class": "AwChannel9",
+  "header": "AwChannel9.h",
+  "sources": [],
+  "prefix": "awch9",
+  "inputs": 2,
+  "outputs": 2,
+  "params": [
+    {
+      "id": "console",
+      "label": "Console",
+      "min": 0,
+      "max": 4,
+      "def": 0,
+      "step": 1,
+      "options": [
+        "Neve",
+        "API",
+        "SSL",
+        "Teac",
+        "Mackie"
+      ]
+    },
+    {
+      "id": "drive",
+      "label": "Drive",
+      "min": 0,
+      "max": 1,
+      "def": 0,
+      "step": 0.01
+    },
+    {
+      "id": "output",
+      "label": "Sortie",
+      "min": 0,
+      "max": 1,
+      "def": 1,
+      "step": 0.01
+    }
+  ],
+  "provenance": {
+    "tool": "cpp",
+    "origin": "upstream",
+    "upstream": "https://github.com/airwindows/airwindows",
+    "upstreamModule": "Channel9",
+    "commit": "3db867bb543dc19a334e77736873a3010e7ffa97",
+    "license": "mit",
+    "author": "Chris Johnson",
+    "notes": "Ported by AIRWINDOWS_CATALOGUE §3: float, no fpd dither, the rate the card's."
+  }
+}
