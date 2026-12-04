@@ -1,0 +1,93 @@
+{
+  "id": "test",
+  "label": "Test",
+  "role": "fx",
+  "family": "utility",
+  "kind": "faust",
+  "source": "test.dsp",
+  "class": "FaustTest",
+  "header": "FaustTest.h",
+  "prefix": "tst",
+  "inputs": 2,
+  "outputs": 2,
+  "params": [
+    {
+      "id": "signal",
+      "zone": "signal",
+      "label": "Signal",
+      "min": 0,
+      "max": 2,
+      "def": 0,
+      "step": 1,
+      "options": [
+        "Sinus",
+        "Bruit blanc",
+        "Bruit rose"
+      ]
+    },
+    {
+      "id": "freq",
+      "zone": "freq",
+      "label": "Fréquence (Hz)",
+      "min": 20,
+      "max": 11000,
+      "def": 1000,
+      "step": 1,
+      "unit": "Hz",
+      "scale": "log"
+    },
+    {
+      "id": "level",
+      "zone": "level",
+      "label": "Niveau (dBFS)",
+      "min": -80,
+      "max": 0,
+      "def": -18,
+      "step": 0.1,
+      "unit": "dB"
+    },
+    {
+      "id": "side",
+      "zone": "side",
+      "label": "Côté",
+      "min": 0,
+      "max": 3,
+      "def": 0,
+      "step": 1,
+      "options": [
+        "Les deux",
+        "Gauche",
+        "Droite",
+        "Alterné"
+      ]
+    }
+  ],
+  "ui": {
+    "sections": [
+      {
+        "label": "Signal",
+        "params": [
+          "signal",
+          "freq"
+        ]
+      },
+      {
+        "label": "Sortie",
+        "params": [
+          "level",
+          "side",
+          "volume"
+        ]
+      }
+    ]
+  },
+  "provenance": {
+    "tool": "faust",
+    "origin": "own",
+    "license": "proprietary",
+    "author": "NiDMI",
+    "compiler": "FAUST Version 2.88.0",
+    "notes": "Signal de test de la carte : sinus, bruit blanc ou rose, à gauche, à droite, des deux côtés ou alterné (une seconde chacun). Il sonne dès que sa cue joue, sans note : un effet qui AJOUTE son signal à ce qui entre. Le numéro dit à voix haute viendra ensuite. Un module de la base (§409)."
+  },
+  "generator": true
+}
