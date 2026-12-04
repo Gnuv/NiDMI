@@ -1,0 +1,51 @@
+{
+  "id": "beads",
+  "label": "Beads",
+  "role": "fx",
+  "family": "granular",
+  "external": true,
+  "kind": "cpp",
+  "class": "BeadsModule",
+  "header": "BeadsModule.h",
+  "sources": [
+    "beads/resources.cc",
+    "beads/dsp/*.cc"
+  ],
+  "stmlib": true,
+  "background": true,
+  "prefix": "bd",
+  "inputs": 2,
+  "outputs": 2,
+  "params": [
+    { "id": "time",       "label": "Temps",         "min": 0, "max": 1, "def": 0.3, "step": 0.01 },
+    { "id": "size",       "label": "Taille",        "min": 0, "max": 1, "def": 0.5, "step": 0.01 },
+    { "id": "shape",      "label": "Forme",         "min": 0, "max": 1, "def": 0.5, "step": 0.01 },
+    { "id": "pitch",      "label": "Hauteur",       "min": -24, "max": 24, "def": 0, "step": 0.1 },
+    { "id": "time_rnd",   "label": "Aléa du temps", "min": -1, "max": 1, "def": 0, "step": 0.01 },
+    { "id": "size_rnd",   "label": "Aléa de la taille", "min": -1, "max": 1, "def": 0, "step": 0.01 },
+    { "id": "shape_rnd",  "label": "Aléa de la forme",  "min": -1, "max": 1, "def": 0, "step": 0.01 },
+    { "id": "pitch_rnd",  "label": "Aléa de la hauteur", "min": -1, "max": 1, "def": 0, "step": 0.01 },
+    { "id": "density",    "label": "Densité",       "min": 0, "max": 1, "def": 0.75, "step": 0.01 },
+    { "id": "feedback",   "label": "Réinjection",   "min": 0, "max": 1, "def": 0, "step": 0.01 },
+    { "id": "dry_wet",    "label": "Mélange",       "min": 0, "max": 1, "def": 0.5, "step": 0.01 },
+    { "id": "reverb",     "label": "Réverbe",       "min": 0, "max": 1, "def": 0, "step": 0.01 },
+    { "id": "freeze",     "label": "Gel",           "min": 0, "max": 1, "def": 0, "step": 1,
+      "options": ["Non", "Oui"] },
+    { "id": "seed",       "label": "Graine",        "min": 0, "max": 1, "def": 1, "step": 1,
+      "options": ["Arrêtée", "Tenue"] },
+    { "id": "media",      "label": "Support",       "min": 0, "max": 3, "def": 3, "step": 1,
+      "options": ["Bande sale", "Bande propre", "Numérique d'époque", "Numérique"] },
+    { "id": "mono",       "label": "Canaux",        "min": 0, "max": 1, "def": 0, "step": 1,
+      "options": ["Stéréo", "Mono"] }
+  ],
+  "provenance": {
+    "tool": "cpp",
+    "origin": "upstream",
+    "upstream": "https://github.com/pichenettes/eurorack",
+    "upstreamModule": "Beads",
+    "commit": "d8f473915232af74347762b6365202bfd26f73f6",
+    "license": "mit",
+    "author": "Émilie Gillet",
+    "notes": "beads/dsp and beads/resources untouched; its synth mode (no input: wavetables) left out."
+  }
+}
