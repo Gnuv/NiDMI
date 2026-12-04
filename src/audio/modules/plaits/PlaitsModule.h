@@ -10,7 +10,9 @@
  *
  * What the voice does, as the synth voice of the card did (§209-214):
  *   - monophonic, a note retriggers it (the card plays `voices` of them, 1 or 2 taking turns);
- *   - the LPG makes the release: a gate 0 does nothing;
+ *   - the TRIG input is the note's GATE, as a sequencer's (§416): high while the note is held. The LPG and the
+ *     internal envelopes start on its rising edge and make the release; only the 6-op FM banks read it held
+ *     (a DX7's envelope: its release at the note-off) — given one block, as before, they were all but silent;
  *   - no velocity by default (Plaits' LEVEL input is not patched): every note at the same level. The « Vélocité »
  *     option sets the level of the whole voice from the note's velocity, from the sample where Plaits starts the
  *     note (it delays its trigger by kTriggerDelay blocks: 60 samples);
@@ -40,7 +42,8 @@ struct PlaitsModule {
     plaits::Voice::Frame frames[BLOCK];
     float p[P_COUNT];
     float tune;                    // semitones: 12·log2(48000 / rate)
-    bool  trigger;                 // a note arrived: trigger at the next piece
+    bool  gate;                    // the note's gate: the TRIG input, held
+    bool  retrigger;               // a note on a gate already high: low for one piece, then high
     float level, levelNext;        // the velocity's level, now and from the note's start
     int   until;                   // samples before levelNext takes over (-1: none pending)
   };
@@ -81,7 +84,7 @@ struct PlaitsModule {
     s->patch.note = 60.0f + s->tune;
     s->mod = plaits::Modulations{};
     s->mod.trigger_patched = true;   // the note triggers it: the LPG makes the envelope
-    s->trigger = false;
+    s->gate = s->retrigger = false;
     s->level = s->levelNext = 1.0f;
     s->until = -1;
     apply(s);
@@ -96,9 +99,11 @@ struct PlaitsModule {
 
   static void note(void* h, float freq, float gate, float gain) {
     State* s = static_cast<State*>(h);
-    if (gate <= 0.0f || !(freq > 0.0f)) return;            // the LPG makes the release
+    if (gate <= 0.0f) { s->gate = false; return; }         // the release: the LPG's, or a 6-op's envelope
+    if (!(freq > 0.0f)) return;
     s->patch.note = 69.0f + 12.0f * log2f(freq / 440.0f) + s->tune;
-    s->trigger = true;
+    if (s->gate) s->retrigger = true;
+    s->gate = true;
     s->levelNext = s->p[P_VELOCITY] >= 0.5f ? unit(gain) : 1.0f;
     s->until = TRIGGER_AT;
   }
@@ -109,8 +114,8 @@ struct PlaitsModule {
     const int which = (int)lrintf(s->p[P_OUTPUT]);        // 0 main, 1 aux, 2 their mix
     for (int at = 0; at < frames; at += BLOCK) {
       const int n = frames - at < BLOCK ? frames - at : BLOCK;
-      s->mod.trigger = s->trigger ? 1.0f : 0.0f;
-      s->trigger = false;
+      s->mod.trigger = s->gate && !s->retrigger ? 1.0f : 0.0f;
+      s->retrigger = false;
       s->voice.Render(s->patch, s->mod, s->frames, (size_t)n);
       for (int i = 0; i < n; i++) {
         if (s->until >= 0 && s->until-- == 0) s->level = s->levelNext;
