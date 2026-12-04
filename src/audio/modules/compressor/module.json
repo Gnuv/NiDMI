@@ -1,0 +1,119 @@
+{
+  "id": "compressor",
+  "label": "Compresseur",
+  "role": "fx",
+  "family": "dynamics",
+  "kind": "faust",
+  "source": "compressor.dsp",
+  "class": "FaustCompressor",
+  "header": "FaustCompressor.h",
+  "prefix": "cmp",
+  "inputs": 2,
+  "outputs": 2,
+  "params": [
+    {
+      "id": "threshold",
+      "zone": "threshold",
+      "label": "Seuil (dB)",
+      "min": -60,
+      "max": 0,
+      "def": -18,
+      "step": 0.1,
+      "unit": "dB"
+    },
+    {
+      "id": "ratio",
+      "zone": "ratio",
+      "label": "Taux",
+      "min": 1,
+      "max": 20,
+      "def": 4,
+      "step": 0.1
+    },
+    {
+      "id": "attack",
+      "zone": "attack",
+      "label": "Attaque",
+      "min": 0.0005,
+      "max": 0.2,
+      "def": 0.01,
+      "step": 0.0001,
+      "unit": "s",
+      "scale": "log"
+    },
+    {
+      "id": "release",
+      "zone": "release",
+      "label": "Relâchement",
+      "min": 0.01,
+      "max": 2,
+      "def": 0.15,
+      "step": 0.001,
+      "unit": "s",
+      "scale": "log"
+    },
+    {
+      "id": "knee",
+      "zone": "knee",
+      "label": "Genou (dB)",
+      "min": 0,
+      "max": 18,
+      "def": 6,
+      "step": 0.1,
+      "unit": "dB"
+    },
+    {
+      "id": "makeup",
+      "zone": "makeup",
+      "label": "Gain (dB)",
+      "min": 0,
+      "max": 24,
+      "def": 0,
+      "step": 0.1,
+      "unit": "dB"
+    }
+  ],
+  "bus": [
+    {
+      "id": "reduction",
+      "zone": "reduction",
+      "min": 0,
+      "max": 60,
+      "label": "Réduction (dB)"
+    }
+  ],
+  "ui": {
+    "sections": [
+      {
+        "label": "Détection",
+        "params": [
+          "threshold",
+          "ratio",
+          "knee"
+        ]
+      },
+      {
+        "label": "Temps",
+        "params": [
+          "attack",
+          "release"
+        ]
+      },
+      {
+        "label": "Sortie",
+        "params": [
+          "makeup",
+          "volume"
+        ]
+      }
+    ]
+  },
+  "provenance": {
+    "tool": "faust",
+    "origin": "own",
+    "license": "proprietary",
+    "author": "NiDMI",
+    "compiler": "FAUST Version 2.88.0",
+    "notes": "Compresseur stéréo lié (un détecteur, le plus fort des deux côtés), genou doux ; la réduction est dite aux scripts : r(\"compressor.reduction\"), en dB. Un module de la base (§409)."
+  }
+}
