@@ -15,8 +15,11 @@
  * that it sounds in tune; its time constants (decays, reverb) stretch by the same ratio — said, not
  * corrected.
  *
- * No velocity (as Plaits: the strum has no level); gate 0 does nothing — a resonator rings out by its
- * damping. The state (the Part, ~110 KB, and its reverb's 64 KB) lives in the PSRAM create() is given. */
+ * The strum has no level (its pulse is fixed): the velocity goes where a player patches it on the hardware,
+ * the BRIGHTNESS CV (§416) — « Vélocité → brillance », an attenuator: brightness − amount × (1 − velocity),
+ * taken at the note (a CV sampled at the strum). A soft note is darker, its exciter low-passed lower; as on
+ * the hardware the brightness is the Part's, the notes still ringing follow it. Gate 0 does nothing — a
+ * resonator rings out by its damping. The state (the Part, ~110 KB, and its reverb's 64 KB) lives in the PSRAM create() is given. */
 #include <math.h>
 #include <new>
 #include <stdint.h>
@@ -26,7 +29,7 @@
 
 struct RingsModule {
   static constexpr int BLOCK = (int)rings::kMaxBlockSize;
-  enum { P_STRUCTURE, P_BRIGHTNESS, P_DAMPING, P_POSITION, P_MODEL, P_POLYPHONY, P_COUNT };
+  enum { P_STRUCTURE, P_BRIGHTNESS, P_DAMPING, P_POSITION, P_MODEL, P_POLYPHONY, P_VELOCITY, P_COUNT };
 
   struct State {
     rings::Part part;
@@ -38,6 +41,7 @@ struct RingsModule {
     float tune;                    // semitones: 12·log2(48000 / rate)
     float note;                    // the MIDI note it plays, tuned
     bool  strum;                   // a note arrived: strum at the next piece
+    float velocity;                // the last note's, 0..1
     float in[BLOCK], out[BLOCK], aux[BLOCK];
   };
 
@@ -45,7 +49,8 @@ struct RingsModule {
 
   static void apply(State* s) {
     s->patch.structure  = s->p[P_STRUCTURE];
-    s->patch.brightness = s->p[P_BRIGHTNESS];
+    const float b = s->p[P_BRIGHTNESS] - s->p[P_VELOCITY] * (1.0f - s->velocity);
+    s->patch.brightness = b < 0.0f ? 0.0f : (b > 1.0f ? 1.0f : b);
     s->patch.damping    = s->p[P_DAMPING];
     s->patch.position   = s->p[P_POSITION];
     int model = (int)lrintf(s->p[P_MODEL]);
@@ -79,6 +84,7 @@ struct RingsModule {
     s->perf.tonic = 0.0f;
     s->note = 60.0f + s->tune;
     s->strum = false;
+    s->velocity = 1.0f;
     memset(s->in, 0, sizeof s->in);
     apply(s);
   }
@@ -90,10 +96,12 @@ struct RingsModule {
     apply(s);
   }
 
-  static void note(void* h, float freq, float gate, float /*gain: no velocity*/) {
+  static void note(void* h, float freq, float gate, float gain) {
     State* s = static_cast<State*>(h);
     if (gate <= 0.0f || !(freq > 0.0f)) return;      // a resonator rings out by its damping
     s->note = 69.0f + 12.0f * log2f(freq / 440.0f) + s->tune;
+    s->velocity = gain < 0.0f ? 0.0f : (gain > 1.0f ? 1.0f : gain);
+    apply(s);
     s->strum = true;
   }
 

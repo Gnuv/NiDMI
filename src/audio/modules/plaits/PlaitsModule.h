@@ -14,8 +14,14 @@
  *     internal envelopes start on its rising edge and make the release; only the 6-op FM banks read it held
  *     (a DX7's envelope: its release at the note-off) — given one block, as before, they were all but silent;
  *   - no velocity by default (Plaits' LEVEL input is not patched): every note at the same level. The « Vélocité »
- *     option sets the level of the whole voice from the note's velocity, from the sample where Plaits starts the
- *     note (it delays its trigger by kTriggerDelay blocks: 60 samples);
+ *     option plays it (§416), from the sample where Plaits starts the note (it delays its trigger by kTriggerDelay
+ *     blocks: 60 samples), as a cable in the LEVEL input would where Plaits allows it:
+ *       · the engines that make their own envelope — the three 6-op FM banks, the string, the modal, the three
+ *         drums (voice.cc registers them `already_enveloped`; they alone read the accent) — get LEVEL patched
+ *         at the velocity: their ACCENT (1.3·v / (0.3 + v)), which sets their level AND their timbre (a soft
+ *         kick is duller, a 6-op patch its velocity sensitivity). Their LPG is bypassed anyway: never a drone;
+ *       · the others keep the LPG's ping — LEVEL patched would hold their LPG open at the velocity, a drone — and
+ *         the velocity sets the level of the whole voice, as before;
  *   - « Sortie »: Plaits' main output, its auxiliary one, or their mix — mono, both sides.
  * Plaits is written for 48 kHz: at another rate (the AMYboard runs at 44.1 kHz) the note is moved by
  * 12·log2(48000/rate) semitones, so that it sounds in tune; its time constants stretch by the same ratio — said, not
@@ -44,7 +50,8 @@ struct PlaitsModule {
     float tune;                    // semitones: 12·log2(48000 / rate)
     bool  gate;                    // the note's gate: the TRIG input, held
     bool  retrigger;               // a note on a gate already high: low for one piece, then high
-    float level, levelNext;        // the velocity's level, now and from the note's start
+    float level, levelNext;        // the velocity's gain, now and from the note's start
+    float accent;                  // the velocity into LEVEL (the accent): read by the engine at its trigger
     int   until;                   // samples before levelNext takes over (-1: none pending)
   };
 
@@ -60,6 +67,14 @@ struct PlaitsModule {
     s->patch.morph      = unit(s->p[P_MORPH]);
     s->patch.decay      = unit(s->p[P_DECAY]);
     s->patch.lpg_colour = unit(s->p[P_LPG_COLOUR]);
+  }
+
+  /* The engines that envelope themselves and read the accent (voice.cc's registry, already_enveloped: true). */
+  static bool accented(const State* s) {
+    switch (s->patch.engine) {
+      case 2: case 3: case 4: case 19: case 20: case 21: case 22: case 23: return true;
+      default: return false;
+    }
   }
 
   static void* create(void* mem, int sampleRate, const Modules::Module& self) {
@@ -86,6 +101,7 @@ struct PlaitsModule {
     s->mod.trigger_patched = true;   // the note triggers it: the LPG makes the envelope
     s->gate = s->retrigger = false;
     s->level = s->levelNext = 1.0f;
+    s->accent = 1.0f;
     s->until = -1;
     apply(s);
   }
@@ -104,7 +120,8 @@ struct PlaitsModule {
     s->patch.note = 69.0f + 12.0f * log2f(freq / 440.0f) + s->tune;
     if (s->gate) s->retrigger = true;
     s->gate = true;
-    s->levelNext = s->p[P_VELOCITY] >= 0.5f ? unit(gain) : 1.0f;
+    s->accent = unit(gain);           // Plaits delays the trigger, not LEVEL: the engine reads it then
+    s->levelNext = s->p[P_VELOCITY] >= 0.5f && !accented(s) ? unit(gain) : 1.0f;
     s->until = TRIGGER_AT;
   }
 
@@ -116,6 +133,8 @@ struct PlaitsModule {
       const int n = frames - at < BLOCK ? frames - at : BLOCK;
       s->mod.trigger = s->gate && !s->retrigger ? 1.0f : 0.0f;
       s->retrigger = false;
+      s->mod.level_patched = s->p[P_VELOCITY] >= 0.5f && accented(s);
+      s->mod.level = s->accent;
       s->voice.Render(s->patch, s->mod, s->frames, (size_t)n);
       for (int i = 0; i < n; i++) {
         if (s->until >= 0 && s->until-- == 0) s->level = s->levelNext;
