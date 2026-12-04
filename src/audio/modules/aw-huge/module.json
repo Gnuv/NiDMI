@@ -1,0 +1,42 @@
+{
+  "id": "aw-huge",
+  "label": "Énorme",
+  "role": "fx",
+  "family": "distortion",
+  "external": true,
+  "kind": "cpp",
+  "class": "AwHuge",
+  "header": "AwHuge.h",
+  "sources": [],
+  "prefix": "awhug",
+  "inputs": 2,
+  "outputs": 2,
+  "params": [
+    {
+      "id": "huge",
+      "label": "Huge",
+      "min": 0,
+      "max": 1,
+      "def": 0.2,
+      "step": 0.01
+    },
+    {
+      "id": "nasty",
+      "label": "Méchant",
+      "min": 0,
+      "max": 1,
+      "def": 0.2,
+      "step": 0.01
+    }
+  ],
+  "provenance": {
+    "tool": "cpp",
+    "origin": "upstream",
+    "upstream": "https://github.com/airwindows/airwindows",
+    "upstreamModule": "Huge",
+    "commit": "3db867bb543dc19a334e77736873a3010e7ffa97",
+    "license": "mit",
+    "author": "Chris Johnson",
+    "notes": "Ported by AIRWINDOWS_CATALOGUE §3: float, no fpd dither, the rate the card's."
+  }
+}
