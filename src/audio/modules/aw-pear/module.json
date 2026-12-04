@@ -1,0 +1,50 @@
+{
+  "id": "aw-pear",
+  "label": "Poire",
+  "role": "fx",
+  "family": "filter",
+  "external": true,
+  "kind": "cpp",
+  "class": "AwPear",
+  "header": "AwPear.h",
+  "sources": [],
+  "prefix": "awpea",
+  "inputs": 2,
+  "outputs": 2,
+  "params": [
+    {
+      "id": "bit_freq",
+      "label": "Fréquence",
+      "min": 0,
+      "max": 1,
+      "def": 1,
+      "step": 0.01
+    },
+    {
+      "id": "poles",
+      "label": "Pôles",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "inv_wet",
+      "label": "Inv/Mélange",
+      "min": -1,
+      "max": 1,
+      "def": 1,
+      "step": 0.01
+    }
+  ],
+  "provenance": {
+    "tool": "cpp",
+    "origin": "upstream",
+    "upstream": "https://github.com/airwindows/airwindows",
+    "upstreamModule": "Pear",
+    "commit": "3db867bb543dc19a334e77736873a3010e7ffa97",
+    "license": "mit",
+    "author": "Chris Johnson",
+    "notes": "Ported by AIRWINDOWS_CATALOGUE §3: float, no fpd dither, the rate the card's. Its last knob says −1 to 1 directly (upstream: 0-1, ×2 − 1)."
+  }
+}
