@@ -1,0 +1,73 @@
+{
+  "id": "aw-ad-clip9",
+  "label": "Écrêteur AD 9",
+  "role": "fx",
+  "family": "dynamics",
+  "external": true,
+  "kind": "cpp",
+  "class": "AwADClip9",
+  "header": "AwADClip9.h",
+  "sources": [],
+  "prefix": "awad9",
+  "inputs": 2,
+  "outputs": 2,
+  "params": [
+    {
+      "id": "boost",
+      "label": "Gain",
+      "min": 0,
+      "max": 18,
+      "def": 0,
+      "step": 0.1,
+      "unit": "dB"
+    },
+    {
+      "id": "match",
+      "label": "Compensation",
+      "min": 0,
+      "max": 18,
+      "def": 0,
+      "step": 0.1,
+      "unit": "dB"
+    },
+    {
+      "id": "noise",
+      "label": "Bruit",
+      "min": 0,
+      "max": 1,
+      "def": 0.7,
+      "step": 0.01
+    },
+    {
+      "id": "ceiling",
+      "label": "Plafond",
+      "min": 0,
+      "max": 1,
+      "def": 0.75,
+      "step": 0.01
+    },
+    {
+      "id": "kind",
+      "label": "Mode",
+      "min": 0,
+      "max": 2,
+      "def": 0,
+      "step": 1,
+      "options": [
+        "Gain",
+        "Compensé",
+        "Clip seul"
+      ]
+    }
+  ],
+  "provenance": {
+    "tool": "cpp",
+    "origin": "upstream",
+    "upstream": "https://github.com/airwindows/airwindows",
+    "upstreamModule": "ADClip9",
+    "commit": "3db867bb543dc19a334e77736873a3010e7ffa97",
+    "license": "mit",
+    "author": "Chris Johnson",
+    "notes": "Ported by AIRWINDOWS_CATALOGUE §3: float, no fpd dither, the rate the card's. Its gains say dB directly (upstream: 0-1, ×18). Its noise, upstream drawn from the dither state, is a xorshift of the state."
+  }
+}
