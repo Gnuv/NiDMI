@@ -1,0 +1,74 @@
+{
+  "id": "aw-pitch-nasty",
+  "label": "Hauteur vilaine",
+  "role": "fx",
+  "family": "pitch-time",
+  "external": true,
+  "kind": "cpp",
+  "class": "AwPitchNasty",
+  "header": "AwPitchNasty.h",
+  "sources": [],
+  "prefix": "awpn",
+  "inputs": 2,
+  "outputs": 2,
+  "params": [
+    {
+      "id": "note",
+      "label": "Note (demi-tons)",
+      "min": -12,
+      "max": 12,
+      "def": -12,
+      "step": 1
+    },
+    {
+      "id": "bend",
+      "label": "Inflexion",
+      "min": -12,
+      "max": 12,
+      "def": -12,
+      "step": 0.01
+    },
+    {
+      "id": "grind",
+      "label": "Grain (demi-tons)",
+      "min": -36,
+      "max": 36,
+      "def": -18,
+      "step": 1
+    },
+    {
+      "id": "feedback",
+      "label": "Réinjection",
+      "min": 0,
+      "max": 1,
+      "def": 0,
+      "step": 0.01
+    },
+    {
+      "id": "output",
+      "label": "Sortie",
+      "min": 0,
+      "max": 1,
+      "def": 1,
+      "step": 0.01
+    },
+    {
+      "id": "dry_wet",
+      "label": "Mélange",
+      "min": 0,
+      "max": 1,
+      "def": 1,
+      "step": 0.01
+    }
+  ],
+  "provenance": {
+    "tool": "cpp",
+    "origin": "upstream",
+    "upstream": "https://github.com/airwindows/airwindows",
+    "upstreamModule": "PitchNasty",
+    "commit": "3db867bb543dc19a334e77736873a3010e7ffa97",
+    "license": "mit",
+    "author": "Chris Johnson",
+    "notes": "Ported by AIRWINDOWS_CATALOGUE §3: float, no fpd dither, the rate the card's."
+  }
+}
