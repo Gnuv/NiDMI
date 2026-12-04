@@ -140,9 +140,12 @@ def check(m, folder=None):
             if p.get("scale") == "log" and lo <= 0:
                 e.append("« %s » : une échelle log exige min > 0" % pid)
             if "options" in p:      # named values (§384): one name per integer from min to max
-                o = p["options"]
+                o = p["options"]    # a name, or { "label", "family" }: its family groups the menu (§414)
                 if not isinstance(o, list) or len(o) != int(hi - lo) + 1 or lo != int(lo) or p.get("step") != 1:
                     e.append("« %s » : options = un nom par entier de min à max, step 1" % pid)
+                elif not all(isinstance(x, str) and x or isinstance(x, dict) and isinstance(x.get("label"), str)
+                             and x["label"] and isinstance(x.get("family", ""), str) for x in o):
+                    e.append("« %s » : une option est un nom, ou { \"label\": …, \"family\": … }" % pid)
         except (KeyError, TypeError, ValueError):
             e.append("« %s » : min, max et def numériques" % pid)
         if m.get("kind") == "faust" and not p.get("zone"):
