@@ -19,7 +19,7 @@
 #include <new>
 #include <math.h>
 #include <string.h>
-#include "Module.h"
+#include "../Module.h"
 #include "TalkBank.h"
 
 struct TalkModule {
