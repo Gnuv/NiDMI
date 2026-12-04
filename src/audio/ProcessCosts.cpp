@@ -25,8 +25,7 @@ constexpr uint32_t SAMPLE_RATE  = AudioEngine::SAMPLE_RATE;
 constexpr uint8_t  STAGE        = 32;     // a block's measurements: 8 voices × 2 slots, 2 kits, 8 effects
 constexpr uint32_t POST_MS      = 60000;
 
-/* One kind's meter. Each has ONE writer — core 1's kinds the audio task, the Plaits engines the
- * synth task —, read by the loop and the web: 32-bit aligned fields, never torn. */
+/* One kind's meter. ONE writer — the audio task —, read by the loop and the web: 32-bit aligned fields, never torn. */
 struct Meter {
   uint32_t n = 0;          // measurements folded in
   float    mean = 0.0f;    // cycles per sample
@@ -133,11 +132,6 @@ void endBlock() {
   staged = 0;
 }
 
-void noteSynth(int engine, uint32_t cycles, uint32_t frames) {
-  if (!meters || engine < 0 || engine >= 24 || !frames) return;
-  fold(meters[PLAITS + engine], (float)cycles / (float)frames);
-}
-
 void loop() {
   static uint32_t last = 0;
   if (!meters || millis() - last < POST_MS) return;
@@ -179,17 +173,7 @@ String json() {
       if (s.kind == PLAY_LIST) { j += ",\"stream\":{"; meterJson(j, meters[PLAY_LIST_STREAM]); j += "}"; }
       j += "},";
     }
-    j += "\"plaits\":{\"core\":0,\"per\":\"voice\",\"engines\":{";
-    bool first = true;
-    for (uint8_t e = 0; e < 24; e++) {
-      if (!meters[PLAITS + e].n) continue;
-      if (!first) j += ",";
-      first = false;
-      j += "\""; j += String(e); j += "\":{";
-      meterJson(j, meters[PLAITS + e]);
-      j += "}";
-    }
-    j += "}}";
+    if (j.endsWith(",")) j.remove(j.length() - 1);
   }
   j += "}}";
   return j;

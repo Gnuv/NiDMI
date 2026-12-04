@@ -14,8 +14,6 @@ String nidmi_sections_json();            // NiDMI.cpp: where the loop spends its
 #include <stdio.h>
 #include "../audio/AudioEngine.h"
 #include "../audio/SfzStore.h"
-#include "../audio/DspBench.h"
-#include "../audio/SynthVoice.h"    // the synth voice beside the sampler (§210)
 #include "../audio/Effects.h"       // the effects of the card (§210)
 #include "../audio/Instruments.h"   // its instrument modules (§378)
 #include "../audio/modules/Module.h" // the modules this firmware carries (§284)
@@ -73,10 +71,8 @@ static bool compositionAttendue(AsyncWebServerRequest* r) {
  * API audio — pilotage et MÉTROLOGIE.
  *
  * /api/audio/status est autant un outil de diagnostic qu'un état : il expose le
- * tas interne libre et surtout LE PLUS GROS BLOC CONTIGU. C'est ce dernier qui
- * décide si Plaits est portable ici — il lui faut 16 ko d'un seul tenant
- * (shared_buffer[16384]). Question restée ouverte au §12.7 de
- * CONVERGENCE_NIDMI.md faute d'une mesure sur S3 avec WiFi et serveur debout.
+ * tas interne libre et surtout LE PLUS GROS BLOC CONTIGU, le seul chiffre de
+ * la RAM interne qui decide (RESSOURCES_CARTE.md).
  */
 void setupAudioAPI(AsyncWebServer& server) {
 
@@ -96,10 +92,7 @@ void setupAudioAPI(AsyncWebServer& server) {
         json += "\"underruns_ecritures\":" + String(m.retardsEcritures) + ",";
         // Les notes que la file vers le son n'a pas prises : 0 attendu (§170).
         json += "\"notes_perdues\":"     + String(AudioEngine::notesPerdues()) + ",";
-        // Plaits demande 16 ko contigus, plus sa marge de manœuvre.
         json += "\"engine\":"             + String(m.moteur) + ",";
-        json += "\"plaits_ready\":"       + String(m.plaitsPret ? "true" : "false") + ",";
-        json += "\"plaits_bytes\":"       + String(m.plaitsOctets) + ",";
         json += "\"cycles_per_sample\":"  + String(m.cyclesParEch) + ",";
         // 5000 cycles/echantillon disponibles a 240 MHz et 48 kHz (MESURES.md).
         json += "\"load_percent\":" + String(m.cyclesParEch * 100.0f / 5000.0f, 1) + ",";
@@ -143,17 +136,11 @@ void setupAudioAPI(AsyncWebServer& server) {
         json += "\"verrouillee\":"       + String(Live::verrouille() ? "true" : "false") + ",";
         json += "\"niveau\":"            + String(m.niveau) + ",";
         json += "\"derniere_note\":"     + String(m.derniereNote) + ",";
-        /* CE QUE CETTE CARTE SAIT FAIRE — l'app demande, elle ne suppose pas.
-         * `false` ici veut dire : les blocs de synthese ne sonneront pas sur
-         * elle ; les echantillons, si. */
-        json += "\"synthese\":" + String(AudioEngine::syntheseLourdeDisponible() ? "true" : "false") + ",";
         /* LES MOTEURS QUE CETTE IMAGE JOUE (CONVERGENCE §9.7, MESURES §190) : un
          * fichier de composition les compare aux siens avant d'arriver. Dits par
-         * la carte, pas devines par l'app. Plaits always: the synth voice (SynthVoice, MESURES §210)
-         * is in every image and plays it beside the sampler. Tied to the old exclusive engine
-         * (syntheseLourdeDisponible), every composition with a Plaits block was said to need an
-         * engine « this card does not have » on opening (MESURES §366). */
-        json += String("\"moteurs\":[\"play-sf\",\"play-list\",\"play-sfz\",\"midi-script\",\"plaits\"],");
+         * la carte, pas devines par l'app. Its modules, instruments and effects, are said by
+         * /api/audio/modules; Plaits is one of them, an external (§414). */
+        json += String("\"moteurs\":[\"play-sf\",\"play-list\",\"play-sfz\",\"midi-script\"],");
         /* LES PLAY LIST ARMEES (§196) : le clip que chacune joue — 0 aucun — et
          * son nombre de clips. L'app l'apprend par l'annonce NIDMI_LISTE ; ceci
          * pour les bancs et pour qui arrive. */
@@ -179,17 +166,11 @@ void setupAudioAPI(AsyncWebServer& server) {
         /* L'INSTRUMENT SFZ (§207) : ce qui joue — chemin, regions, samples,
            PCM tenu en PSRAM, voix actives — et le DERNIER REFUS, pour que
            l'app le dise AVANT le concert. gen bouge a chaque changement. */
-        /* THE SYNTH VOICE AND THE EFFECTS (§210): what plays, what the guard
-           stopped, how late the core 0 task was. */
-        /* THE CUE THAT PLAYS (§212): its synth voice, its effects, its kits (the first under `sfz`,
+        /* THE CUE THAT PLAYS (§212): its effects, its instruments, its kits (the first under `sfz`,
            whose `voix` counts every engine's; the second under `sfz2`, §234) — and the two
            slots, with what each one plays (`slots`, `current`, `leaving`). */
         const uint8_t ici = (AudioEngine::slotCourant() >= 0) ? (uint8_t)AudioEngine::slotCourant() : 0;
-        const int8_t voixIci = AudioEngine::synthDuSlot(ici);
         const uint8_t kitIci = (AudioEngine::kitDuSlot(ici) >= 0) ? (uint8_t)AudioEngine::kitDuSlot(ici) : 0;
-        json += "\"synth\":" + SynthVoice::status(voixIci >= 0 ? (uint8_t)voixIci : 0) + ",";
-        const int8_t voix2Ici = AudioEngine::synth2DuSlot(ici);   // its second voice (§214), or null
-        json += "\"synth2\":" + (voix2Ici >= 0 ? SynthVoice::status((uint8_t)voix2Ici) : String("null")) + ",";
         json += "\"fx\":" + Effects::status(ici) + ",";
         json += "\"inst\":" + Instruments::status(ici) + ",";
         json += "\"slots\":" + AudioEngine::etatSlots() + ",";
@@ -231,12 +212,7 @@ void setupAudioAPI(AsyncWebServer& server) {
             json += "\"voices_max\":" + String(SfzStore::maxVoices(m)) + ",";
             json += "\"arme\":" + String(SfzStore::notesArmees(m) ? "true" : "false") + "},";
         }
-        json += "\"engines_substitues\":\"" + String(AudioEngine::moteursSubstitues()) + "\",";
-        // Le firmware expose SON seuil : l'UI ne doit pas en coder un en dur,
-        // sinon le bouton promet ce que la carte refuse (le seuil dépend de la
-        // taille du pool, donc de l'image — allégée ou complète).
-        json += "\"switch_threshold\":" + String(m.seuilBascule) + ",";
-        json += "\"plaits_fits\":" + String(m.heapPlusGrosBloc >= m.seuilBascule ? "true" : "false");
+        json.remove(json.length() - 1);   // the last field's comma
         json += "}";
         request->send(200, "application/json", json);
     });
@@ -260,89 +236,6 @@ void setupAudioAPI(AsyncWebServer& server) {
         AudioEngine::testTone(hz, ms);
         request->send(200, "application/json",
             "{\"status\":\"ok\",\"freq\":" + String(hz, 1) + ",\"ms\":" + String(ms) + "}");
-    });
-
-    /* Choix du moteur : -1 = sinus interne, 0..15 = moteur Plaits.
-     * L'allocation de Plaits (~24 ko de tas interne) est faite ici, pas au
-     * boot : si elle echoue on reste au sinus et la carte ne bronche pas. */
-    server.on("/api/audio/engine", HTTP_POST, [](AsyncWebServerRequest *request){
-        if (!request->hasParam("engine", true)) {
-            request->send(400, "application/json",
-                "{\"status\":\"error\",\"message\":\"engine parameter required (-1..23)\"}");
-            return;
-        }
-        const int n = request->getParam("engine", true)->value().toInt();
-        /* DIRE LA VRAIE RAISON.
-         *
-         * ensureStarted() refuse de demarrer quand une broche du bus audio
-         * porte un composant, mais setEngine() ne rend qu'un echec generique :
-         * l'API repondait « Plaits indisponible (tas insuffisant ?) » pour une
-         * broche occupee. Un message faux coute plus cher qu'une absence de
-         * message — on verifie donc ici, avant, pour pouvoir nommer la cause. */
-        /* PAS DE SYNTHESE SUR UNE CARTE SEULE — et on dit POURQUOI, avec ce
-         * qui reste. Un refus sans alternative envoie chercher une panne qui
-         * n'existe pas. */
-        /* -2 N'EST PAS UN MOTEUR DE CETTE ROUTE, et le dire vaut mieux que
-         * laisser l'echec retomber dans le 507 generique.
-         *
-         * setEngine() rejette -2 en PREMIERE ligne (« passer par setSampler »).
-         * La route repondait alors « Plaits indisponible (tas insuffisant ?) ».
-         * Faux deux fois : il n'etait pas question de Plaits, et le tas n'y
-         * etait pour rien. Vecu — en voulant rearmer le garde-fou de boot apres
-         * une coupure, cette reponse a envoye chercher un probleme de memoire
-         * qui n'existait pas, pendant que le rearmement, lui, n'avait PAS eu
-         * lieu. Le commentaire juste en dessous le dit deja : « un message faux
-         * coute plus cher qu'une absence de message ». Il valait aussi pour
-         * celui-la. */
-        if (n == -2) {
-            request->send(409, "application/json",
-                "{\"status\":\"error\",\"message\":"
-                "\"L'echantillonneur ne se choisit pas ici : POST /api/audio/sampler "
-                "avec name=<fichier.wav> (name vide pour l'arreter). Cette route ne "
-                "prend que -1 (aucun moteur) et 0..23 (synthese).\"}");
-            return;
-        }
-        if (n >= 0 && !AudioEngine::syntheseLourdeDisponible()) {
-            request->send(409, "application/json",
-                "{\"status\":\"error\",\"synthese\":false,\"message\":"
-                "\"Cette carte ne fait pas de synthese. Mesure : un moteur lourd "
-                "resident ne laisse que 7 668 o de memoire d'un seul tenant, et "
-                "recharger l'interface coince alors la carte (MESURES §122-126). "
-                "Ce qui marche ici : capteurs, MIDI, OSC, sequenceur, scripts .nms "
-                "et ECHANTILLONS (play-sf). La synthese commence a deux cartes.\"}");
-            return;
-        }
-        if (n >= 0 && !Occupations::audioDeclare()) {
-            request->send(409, "application/json",
-                "{\"status\":\"error\",\"message\":\"Aucun DAC declare : le son est desactive. "
-                "Declarer « DAC audio (I2S) » sur la broche D0 dans la zone I/O.\"}");
-            return;
-        }
-        /* Plus de garde « une broche audio porte un composant » ici : une fois le
-         * DAC declare, /api/pins/set refuse tout autre composant sur ses trois
-         * broches, donc le seul composant qui peut s'y trouver est le DAC
-         * lui-meme — et la garde se declenchait justement sur lui. La
-         * declaration ci-dessus est la condition, et elle suffit. */
-        const bool applique = AudioEngine::setEngine(n);
-        if (applique || AudioEngine::derniereBascule() == AudioEngine::Bascule::Armee)
-            AudioEngine::rearmerGardeFou();                  // un choix humain
-        if (applique) {
-            request->send(200, "application/json",
-                "{\"status\":\"ok\",\"engine\":" + String(AudioEngine::engine()) + "}");
-        } else if (AudioEngine::derniereBascule() == AudioEngine::Bascule::Armee) {
-            // 202 : la demande est acceptée mais pas appliquée maintenant. Le
-            // prochain démarrage chargera le moteur sur un tas vierge — le seul
-            // ordre d'allocation mesuré comme sûr —, s'il le trouve dans les
-            // cues de la composition ouverte : rien d'autre n'est mémorisé (§187).
-            request->send(202, "application/json",
-                "{\"status\":\"armed\",\"engine\":" + String(n)
-                + ",\"redemarrage_requis\":true,\"message\":"
-                "\"tas trop fragmente pour basculer a chaud — le moteur viendra au "
-                "prochain demarrage, si les cues de la composition ouverte l'emploient\"}");
-        } else {
-            request->send(507, "application/json",
-                "{\"status\":\"error\",\"message\":\"Plaits indisponible (tas insuffisant ?) — sinus conserve\"}");
-        }
     });
 
     /* THE CAPTURE OF WHAT GOES TO THE DAC (§210, diagnostics): `?ms=N` arms N ms
@@ -409,7 +302,7 @@ void setupAudioAPI(AsyncWebServer& server) {
 
     /* WHAT EACH BLOCK HOLDS IN MEMORY (§235), for the blocks of the grid: each sound in PSRAM
      * (a streamed one holds 0: its clips' heads are counted apart, `heads`), each kit held, what
-     * one effect and one synth voice hold once allocated. The app reads it when it connects and
+     * one effect and one instrument voice hold once allocated. The app reads it when it connects and
      * when NIDMI_MEM changes — never polled. Single words of the stores: nothing walked on the SD. */
     server.on("/api/audio/memory", HTTP_GET, [](AsyncWebServerRequest *request){
         String j = String("{\"sounds\":") + SampleStore::memoryJson() + ",\"kits\":" + SfzStore::memoryJson()
@@ -427,8 +320,7 @@ void setupAudioAPI(AsyncWebServer& server) {
                 j += String(first ? "" : ",") + "\"" + m->id + "\":" + String((unsigned)m->bytes);
                 first = false;
             }
-        j += String("},\"synth_voice\":") + String((unsigned)SynthVoice::bytesPerVoice())
-                 + ",\"heads\":" + String((unsigned)SdStream::headsBytes()) + "}";
+        j += String("},\"heads\":") + String((unsigned)SdStream::headsBytes()) + "}";
         request->send(200, "application/json", j);
     });
 
@@ -485,103 +377,19 @@ void setupAudioAPI(AsyncWebServer& server) {
         request->send(200, "application/json", Instruments::status(ici));
     });
 
-    /* Réglages Plaits — la charge d'une CUE. Occasionnelle et courte, donc dans
-     * la classe de requêtes qui ne creuse pas le tas (MESURES.md §10). Tous les
-     * paramètres sont optionnels : on ne change que ce qui est envoyé.
-     * Mêmes noms et mêmes plages que engines/core/plaits/web/index.js. */
+    /* THE POLYPHONY OF A BLOCK and the output VOLUME, live — the charge of a CUE, short and rare, so
+     * in the class of requests that do not dig the heap (MESURES §10). Both are game gestures.
+     * `voices` with its `bloc` (§220): the play-sf keyboard or the SFZ kit of the cue that plays,
+     * whichever is that block's. Plaits is an external module (§414): its params go by
+     * /api/audio/inst like any instrument's. */
     server.on("/api/audio/params", HTTP_POST, [](AsyncWebServerRequest *request){
-        /* VERROUILLEE (§197) : les paramètres continus et le volume sont des
-         * gestes de jeu, ils passent ; CHANGER DE MOTEUR est de la structure —
-         * l'allocation remet le patch a ses defauts —, il ne se fait pas en
-         * jeu. Redire le moteur qui est deja le bon n'est pas un changement :
-         * l'app joint `engine` a chaque lot de paramètres, et un bouton de
-         * synthese doit continuer de tourner. Une requete refusee l'est en entier :
-         * la moitie appliquee serait pire. */
-        if (request->hasParam("engine", true)
-            && request->getParam("engine", true)->value().toInt() != AudioEngine::engine()
-            && Live::refuse(request, "le moteur ne change pas en jeu : la carte est verrouillee")) return;
-        bool _redemarrageRequis = false;
-        // ORDRE IMPORTANT : le moteur D'ABORD. setEngine() peut déclencher
-        // l'allocation de Plaits, dont l'initialisation repose le patch sur ses
-        // valeurs par défaut — appliquer les continus avant, c'est les perdre.
-        if (request->hasParam("engine", true)) {
-            const int n = request->getParam("engine", true)->value().toInt();
-            /* Une cue qui demande un moteur de synthese sur une carte qui n'en
-             * fait pas : on NE casse PAS la cue — les continus qui suivent et
-             * le reste du spectacle continuent. On laisse simplement setEngine
-             * refuser, et `engine` rendu plus bas dira la verite. */
-            // Chemin des CUES (js/device/audio-board.js). Un refus de bascule
-            // n'est PAS un échec de la cue : les continus qui suivent
-            // s'appliquent au process résident, et le spectacle continue. On ne
-            // renvoie une erreur que si l'engine a vraiment cassé.
-            if (!AudioEngine::setEngine(n)
-                && AudioEngine::derniereBascule() != AudioEngine::Bascule::Armee) {
-                request->send(507, "application/json",
-                    "{\"status\":\"error\",\"message\":\"moteur indisponible (tas insuffisant ?)\"}");
-                return;
-            }
-            /* ET SI C'ETAIT ARME, ON LE DIT. Le cas passait ici en SILENCE :
-             * 200, « engine » rendu a sa valeur reelle, et personne pour
-             * remarquer qu'elle n'etait pas celle demandee. L'app demandait
-             * Plaits, recevait un succes, et n'avait pas Plaits — le mensonge
-             * d'etat que tout ce chantier supprime. Le champ dit ce qui manque :
-             * un redemarrage, et rien d'autre. */
-            _redemarrageRequis = (AudioEngine::derniereBascule()
-                                  == AudioEngine::Bascule::Armee);
-        }
-
-        /* THE SYNTH VOICE'S ENGINE (§210): a write, nothing allocated — unlike
-         * `engine` above (the exclusive Plaits, refused on this card), it is a
-         * game gesture, allowed under the live lock. */
-        if (request->hasParam("synth_engine", true)) {
-            const int8_t sc = AudioEngine::slotCourant();
-            const int e = request->getParam("synth_engine", true)->value().toInt();
-            if (sc >= 0)                                                                 // the cue that plays (§212), both its voices (§214)
-                for (const int8_t sv : {AudioEngine::synthDuSlot((uint8_t)sc), AudioEngine::synth2DuSlot((uint8_t)sc)})
-                    if (sv >= 0) SynthVoice::setEngine((uint8_t)sv, e);
-        }
-        /* THE VELOCITY GAIN of the synth voice (§214), live, for the cue that plays (0/1: each
-         * note's velocity sets the voice's level; off, every note alike). */
-        if (request->hasParam("velocity", true))
-            Cues::setVelocityGain(request->getParam("velocity", true)->value().toInt() != 0);
-        /* THE POLYPHONY OF A BLOCK (§220), live: `voices` with its `bloc` — the play-sf keyboard,
-         * the SFZ kit or the synth voice (two taking turns, the second a clone of the first) of
-         * the cue that plays, whichever is that block's. */
         if (request->hasParam("voices", true) && request->hasParam("bloc", true))
             Cues::setBlockVoices((uint32_t)request->getParam("bloc", true)->value().toInt(),
                                  request->getParam("voices", true)->value().toInt());
-        AudioEngine::Params p = AudioEngine::params();
-        auto lire = [&](const char* nom, float& dest){
-            if (request->hasParam(nom, true))
-                dest = request->getParam(nom, true)->value().toFloat();
-        };
-        lire("harmonics",  p.harmonics);
-        lire("timbre",     p.timbre);
-        lire("morph",      p.morph);
-        lire("decay",      p.decay);
-        lire("lpg_colour", p.lpgColour);
-        lire("drone",      p.drone);
-        AudioEngine::setParams(p);
-        /* Le VOLUME ne vit pas dans Params : c'est un gain de sortie, pas un
-         * parametre de Plaits. Il voyage sur la meme route parce qu'il change
-         * pour les memes raisons — une cue qui rappelle son etat. */
         if (request->hasParam("volume", true))
             AudioEngine::setVolume(request->getParam("volume", true)->value().toFloat());
-        const AudioEngine::Params a = AudioEngine::params();
-        String json = "{\"status\":\"ok\",\"engine\":" + String(AudioEngine::engine());
-        json += ",\"harmonics\":"  + String(a.harmonics, 3);
-        json += ",\"timbre\":"     + String(a.timbre, 3);
-        json += ",\"morph\":"      + String(a.morph, 3);
-        json += ",\"decay\":"      + String(a.decay, 3);
-        json += ",\"lpg_colour\":" + String(a.lpgColour, 3);
-        json += ",\"drone\":"      + String(a.drone >= 0.5f ? 1 : 0);
-        json += ",\"volume\":"     + String(AudioEngine::volume(), 3);
-        /* Le seul geste qui appliquerait ce qui vient d'etre demande. La carte
-         * ne redemarre PAS d'elle-meme : elle dit ce qu'il faudrait. Decider de
-         * couper le son revient a qui tient la salle, pas au firmware. */
-        json += ",\"redemarrage_requis\":" + String(_redemarrageRequis ? "true" : "false");
-        json += "}";
-        request->send(200, "application/json", json);
+        request->send(200, "application/json",
+            "{\"status\":\"ok\",\"volume\":" + String(AudioEngine::volume(), 3) + "}");
     });
 
     /* ── Échantillons ────────────────────────────────────────────────────
@@ -1772,60 +1580,6 @@ server.on("/api/midi/scripts", HTTP_GET, [lieuDe](AsyncWebServerRequest *request
         request->send(200, "application/json", json);
     });
 
-#if NIDMI_DSP_BENCH
-    /* THE DSP BENCH (measurement images only, DspBench.h). GET: what each stage
-     * costs the audio task, per sample, since the last reset (`?reset=1` opens a
-     * clean window: reset, load, then read). POST: the configuration — plaits
-     * (0..2), engines ("8,16"), plaits_where (internal|psram), plaits_core (1|0),
-     * worker_prio, lowpass, reverb (none|freeverb|ambience), reverb_where,
-     * audible (0/1), note_ms, gain, cutoff, q, wet, room, damp (freeverb),
-     * decay, adamp, awet (ambience). A POST is not a game gesture: refused
-     * under the live lock. */
-    server.on("/api/diag/dsp", HTTP_GET, [](AsyncWebServerRequest *request){
-        if (request->hasParam("reset")) DspBench::resetCounters();
-        request->send(200, "application/json", DspBench::report());
-    });
-    server.on("/api/diag/dsp", HTTP_POST, [](AsyncWebServerRequest *request){
-        auto has = [&](const char* k) { return request->hasParam(k, true); };
-        auto val = [&](const char* k) { return request->getParam(k, true)->value(); };
-        DspBench::Config c;
-        if (has("plaits")) c.plaitsVoices = (uint8_t)val("plaits").toInt();
-        if (has("engines")) {
-            const String e = val("engines");
-            const int comma = e.indexOf(',');
-            c.engines[0] = (uint8_t)e.toInt();
-            c.engines[1] = comma >= 0 ? (uint8_t)e.substring(comma + 1).toInt() : c.engines[0];
-        }
-        if (has("plaits_where")) c.plaitsPsram = val("plaits_where") == "psram";
-        if (has("plaits_core")) c.plaitsCore = val("plaits_core").toInt() == 0 ? 0 : 1;
-        if (has("worker_prio")) c.workerPriority = (uint8_t)constrain(val("worker_prio").toInt(), 1, 22);
-        if (has("lowpass")) c.lowpass = val("lowpass").toInt() != 0;
-        if (has("reverb")) {
-            const String r = val("reverb");
-            c.reverb = (r == "freeverb" || r == "1") ? DspBench::REVERB_FREEVERB
-                     : (r == "ambience" || r == "2") ? DspBench::REVERB_AMBIENCE : DspBench::REVERB_NONE;
-        }
-        if (has("reverb_where")) c.reverbPsram = val("reverb_where") != "internal";
-        if (has("audible")) c.audible = val("audible").toInt() != 0;
-        if (has("note_ms")) c.notePeriodMs = (uint16_t)val("note_ms").toInt();
-        if (has("gain")) c.plaitsGain = val("gain").toFloat();
-        if (has("cutoff")) c.cutoff = val("cutoff").toFloat();
-        if (has("q")) c.q = val("q").toFloat();
-        if (has("wet")) c.wet = val("wet").toFloat();
-        if (has("room")) c.room = val("room").toFloat();
-        if (has("damp")) c.damp = val("damp").toFloat();
-        if (has("decay")) c.decay = val("decay").toFloat();
-        if (has("adamp")) c.adamp = val("adamp").toFloat();
-        if (has("awet")) c.awet = val("awet").toFloat();
-        String reason;
-        if (!DspBench::configure(c, reason)) {
-            request->send(507, "application/json", "{\"status\":\"error\",\"message\":\"" + reason + "\"}");
-            return;
-        }
-        request->send(200, "application/json", DspBench::report());
-    });
-#endif
-
     /* ── OU PASSE LE TEMPS DE CALCUL : TACHE PAR TACHE, COEUR PAR COEUR ─────
      * Compteurs de FreeRTOS (horloge esp_timer, µs, 32 bits : ils repassent par
      * zero toutes les 71 min — ne comparer que des ecarts courts). Le client lit
@@ -2571,7 +2325,7 @@ server.on("/api/midi/scripts", HTTP_GET, [lieuDe](AsyncWebServerRequest *request
             request->send(200, "application/json", "{\"status\":\"ok\",\"arme\":\"\"}");
             return;
         }
-        // Bornes de la cible. Un parametre continu de Plaits vit dans 0..1, un
+        // Bornes de la cible. Un parametre continu de moteur vit dans 0..1, un
         // parametre de script dans ce que declare son r("param",…) — c'est
         // l'app qui sait, elle les envoie. Sans elles on etalerait tout dans
         // 0..1 et « semitones » ne bougerait jamais que d'un demi-ton.
@@ -2732,9 +2486,9 @@ server.on("/api/midi/scripts", HTTP_GET, [lieuDe](AsyncWebServerRequest *request
         request->send(200, "application/json", String("{\"gain\":") + String(AudioEngine::outputGain(), 4) + "}");
     });
     server.on("/api/audio/stop", HTTP_POST, [](AsyncWebServerRequest *request){
-        // couperSon() ferme la porte de silence : Plaits rend en continu et
-        // ignore le note-off (son LPG gere l'extinction), donc les note-off
-        // ci-dessous ne le taisent pas — la porte, si. Elle rouvre a la note
+        // couperSon() ferme la porte de silence : un instrument qui ignore le
+        // note-off (le LPG de Plaits gere l'extinction) ne se tait pas par les
+        // note-off ci-dessous — la porte, si. Elle rouvre a la note
         // suivante (jeu live apres un STOP).
         AudioEngine::couperSon();
         g_midiRouter.fixerTransport(false);  // et l'horloge des scripts s'arrete

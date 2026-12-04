@@ -37,7 +37,7 @@ Releve releverEtRaz();
 
 /** The cycles the flash operations have held since boot — each one's wait for the other core
  *  included —, never reset (it wraps: take differences). Both cores are stopped meanwhile: a
- *  measure of what a task costs takes them out of the time it took (the synth voices, §214). */
+ *  measure of what a task costs takes them out of the time it took (§214). */
 uint32_t cyclesSinceBoot();
 
 /** From now on, a burst launched from core 1 is caught (the audio has started). */

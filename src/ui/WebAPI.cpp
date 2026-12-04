@@ -335,7 +335,7 @@ void onWsEvent(AsyncWebSocket *server, AsyncWebSocketClient *client, AwsEventTyp
 /* validerAuBout : poser la preuve de vie du garde-fou de boot QUAND LE DERNIER
    OCTET DU CORPS a été remis à la pile TCP — pas à l'arrivée de la requête.
    La distinction n'est pas théorique : mesuré le 2026-09-03, une carte avec
-   Plaits résident ACCEPTE la connexion et parse la requête, puis n'arrive
+   un moteur lourd résident ACCEPTE la connexion et parse la requête, puis n'arrive
    jamais à écouler les 17 933 o (60 s, zéro octet reçu). Valider à l'entrée du
    gestionnaire déclarait donc saine une config qui ne sert rien — le garde-fou
    ne protégeait de rien. */
@@ -476,7 +476,7 @@ static const char SECOURS_HTML[] =
     "<script>\n"
     "const E=document.getElementById('e');\n"
     "async function etat(){try{const d=await(await fetch('/api/audio/status',{cache:'no-store'})).json();\n"
-    "E.textContent='moteur '+d.engine+(d.plaits_ready?' (Plaits charge)':'')\n"
+    "E.textContent='moteur '+d.engine\n"
     "+'\\nplus gros bloc libre : '+d.heap_largest_block+' o'\n"
     "+(d.heap_largest_block<8192?'\\n\\nEN DESSOUS DE 8192 : l interface complete ne se sert pas.':'\\n\\nAssez pour servir l interface complete.')\n"
     "+(d.verrouillee?'\\n\\nVERROUILLEE (en jeu) : elle refuse de redemarrer.':'')\n"
@@ -597,7 +597,7 @@ void setupWebAPI(AsyncWebServer& server, AsyncWebSocket& ws) {
     });
 
     /* ── LA PORTE DE SORTIE ────────────────────────────────────────────────
-     * Charger un moteur comme Plaits fait tomber le plus gros bloc contigu a
+     * Charger un moteur lourd (l'ancien Plaits, §122) faisait tomber le plus gros bloc contigu a
      * ~7 700 o : sous ~16 000, AsyncTCP n'obtient plus de tampon et l'interface
      * complete ne part plus (MESURES §122, §123). L'API, elle, repond encore —
      * quelques centaines d'octets tiennent dans les miettes.

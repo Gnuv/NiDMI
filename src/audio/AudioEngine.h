@@ -70,16 +70,15 @@ bool arreter();
 //
 // Conséquence structurante : les engines se chargent AU BOOT, une fois, et ne
 // changent plus de la session. Une cue fait varier les PARAMÈTRES d'un process
-// résident (y compris les 24 moteurs de Plaits, qui ne réallouent rien), jamais
-// le process lui-même. Changer de process demande un redémarrage.
+// résident, jamais le process lui-même. Changer de process demande un redémarrage.
 //
 // À appeler UNE FOIS à la fin de nidmi_setup() : après serverCore.begin(), donc
 // WiFi et serveur déjà installés, et avant qu'aucune page n'ait été servie.
 //
 // Le moteur à charger est celui que la COMPOSITION OUVERTE emploie, déduit de
 // ses cues par l'appelant (Cues::moteurEmploye, MESURES §187) : -2 le lecteur
-// d'échantillons et `son`, le premier qu'elle nomme ; 0..23 un moteur de
-// synthèse ; -1 aucun — la carte démarre sans son.
+// d'échantillons et `son`, le premier qu'elle nomme ; -1 aucun — la carte
+// démarre sans son.
 void restaurerAuBoot(int moteur, const char* son);
 
 // Une autre composition s'ouvre : le moteur qu'elle emploie se prépare comme au
@@ -109,7 +108,7 @@ void freezeForBench();
 /* `canal`: the MIDI channel the note came on, 1..16, 0 when none is said (the
  * test tone, the app's socket). Each instrument listens to its track's channel —
  * the lists (`lch`), the SFZ kit (`sfzch`), the play-sf keyboard (`keych`), the
- * synth voice (`synthch`), 0 = all — as in the browser (MESURES §210). */
+ * instrument modules (`inst=`), 0 = all — as in the browser (MESURES §210). */
 /* WHICH CUE A NOTE IS FOR (§212): the scripts of the cue that plays feed ITS instruments, the
  * scripts of the cue in its Release feed ITS own — each slot's instruments hear their own
  * branch of the chain. Everything else (the permanent links of MAIN, the sensors, the app)
@@ -140,9 +139,6 @@ uint8_t masqueSlots(Pour pour);
  * `group` (§222): a kit a slot plays only when its block is in that group; a kit no slot
  * plays (held for the next cue) takes every CC. */
 void controleKits(uint8_t cc, uint8_t valeur, Pour pour, uint8_t group = GROUP_ALL);
-/* One synth parameter (harmonics, timbre, morph, decay, lpg_colour, drone), for the voices of
- * the cue `pour` — the CC table (CcMap), §212. */
-void fixerParamSynth(const char* nom, float valeur, Pour pour);
 /* The channels of the play-sf keyboard and of the SFZ kits of the cue that plays (0 = all):
  * `kits` holds KITS_PER_SLOT of them, in the cue's order. */
 void fixerCanaux(uint8_t clavier, const uint8_t* kits);
@@ -157,7 +153,7 @@ void fixerCanaux(uint8_t clavier, const uint8_t* kits);
  *                play, their output falls with it;
  *   couperSlot   10 ms to silence (CUTTING): a Release of 0, a third jump;
  * then the audio task DRAINS the slot (its voices stopped, its effects cleared); the loop
- * disarms the rest (nettoyer: synth voice, kit, keyboard) and frees it (libererSlot). */
+ * disarms the rest (nettoyer: kit, keyboard) and frees it (libererSlot). */
 enum EtatSlot : uint8_t { SLOT_LIBRE = 0, SLOT_COURANT, SLOT_SORTANT, SLOT_COUPE, SLOT_VIDE };
 uint8_t etatSlot(uint8_t slot);
 int8_t  slotCourant();                // -1: no cue has played yet (or STOP freed it)
@@ -170,12 +166,11 @@ void holdSlot(uint8_t slot, float holdS);
 void couperSlot(uint8_t slot);
 void libererSlot(uint8_t slot);
 /* WHAT GOES ON FROM THE LEAVING CUE (§212, MESURES §238): its instruments of a block the arriving
- * cue plays too — a kit (the same kit for the same block), the synth voice (the same block), a
- * play list (the same block) — with their ringing voices. */
+ * cue plays too — a kit (the same kit for the same block), a play list (the same block) — with
+ * their ringing voices. */
 struct HandOver {
   int8_t   kit[KITS_PER_SLOT] = {-1, -1};   // by the arriving cue's position: the engine it takes, -1 none
   uint8_t  kitChannel[KITS_PER_SLOT] = {};  // that kit's channel in the arriving cue (0: all)
-  bool     synth = false;                    // the leaving slot's synth voice, or its two
   uint32_t lists[LISTES_MAX] = {};           // the blocks of the play lists that go on, 0: none
 };
 /* THE ENVELOPE OF A BLOCK (MESURES §272) — the app's DASDR of a block, cue key
@@ -183,7 +178,7 @@ struct HandOver {
  * not neutral. It follows the TRANSITION, as in the browser (`loadCase`): a block that ENTERS
  * waits its Delay and rises in its Attack to its Sustain; one that GOES ON (the same block in the
  * cue that played) is untouched; one that LEAVES falls in its Release, from where it is. An
- * instrument's envelope is its volume (sample voices, play lists, keyboard, kits, synth voice); an
+ * instrument's envelope is its volume (sample voices, play lists, keyboard, kits, modules); an
  * effect's is its wet/dry mix at constant power (wet e, dry √(1 − e²)) — a Delay is the dry signal.
  * It multiplies the faders and the case's envelope (on the slot's output): three stages. */
 constexpr uint8_t BLOCK_ENVS = 16;           // per slot; beyond, a block has no envelope (said)
@@ -223,27 +218,17 @@ void retargetBlockEnvs(const BlockEnvSpec* specs, uint8_t n);
 void switchSlots(int8_t from, uint8_t to, const HandOver& h, float releaseS,
                  float delayS, float attackS, float sustain,
                  const BlockEnvSpec* envs = nullptr, uint8_t nEnvs = 0, float capS = 0.0f);
-/* The slot's SFZ engines (its kit `i` < KITS_PER_SLOT) and synth voice (-1: none) — the cue
- * picks them (a kit or a voice that goes on from the leaving cue is handed over: switchSlots). */
+/* The slot's SFZ engines (its kit `i` < KITS_PER_SLOT, -1: none) — the cue picks them (a kit that
+ * goes on from the leaving cue is handed over: switchSlots). */
 int8_t kitDuSlot(uint8_t slot, uint8_t i = 0);
-int8_t synthDuSlot(uint8_t slot);
 void   fixerKitSlot(uint8_t slot, uint8_t i, int8_t moteur);
 /* An SFZ engine no slot holds, -1 if none (there are two per slot: never, unless the API asks
  * for more). */
 int8_t moteurKitLibre();
-void   fixerSynthSlot(uint8_t slot, int8_t voix);
-/* THE SECOND VOICE of a cue in two voices (§214): the two take turns on the notes. */
-int8_t synth2DuSlot(uint8_t slot);
-void   fixerSynth2Slot(uint8_t slot, int8_t voix);
 /* THE SLOT'S AUDIO INPUT (AudioIn.h): the block that plays it (0: none), its gain (its fader:
  * fixerGainBloc), which of the input's sides — cue keys `ain=<block>;aingain=<g>;ainsrc=<0..3>`. */
 enum : uint8_t { INPUT_STEREO = 0, INPUT_LEFT = 1, INPUT_RIGHT = 2, INPUT_MONO = 3 };
 void   setSlotInput(uint8_t slot, uint32_t bloc, float gain, uint8_t src);
-int8_t voixSynthLibre();              // a voice no slot holds, -1 none
-/* How many voices the slot's cue asks for (1 or 2, cue key `synthpoly`), and the slot brought to it:
- * a second voice taken (a clone of the first) if one is free, or given back. True if it changed. */
-void fixerVoixVoulues(uint8_t slot, uint8_t n);
-bool ajusterVoix(uint8_t slot);
 /* The slots, for /api/audio/status: state, envelope level and target, what is armed. */
 String etatSlots();
 /* THE CAPTURE OF WHAT GOES TO THE DAC (diagnostics, §210): `frames` stereo frames
@@ -255,11 +240,8 @@ bool capture(const int16_t*& data, uint32_t& frames, bool& finie);
 // Bip de test : fréquence en Hz, durée en ms. 0 Hz = silence immédiat.
 void testTone(float hz, uint32_t ms);
 
-// Coupe le son IMMÉDIATEMENT : porte de silence sur la sortie I2S. Plaits rend
-// en continu et ignore le note-off (son LPG gère l'extinction) — donc un
-// simple note-off ne le fait pas taire, et le moteur « dronait » sans jamais
-// s'arrêter au STOP du transport. La porte zère la sortie jusqu'à la prochaine
-// note, qui la rouvre (jeu live au clavier après un STOP). Voir le .cpp.
+// Coupe le son IMMÉDIATEMENT : porte de silence sur la sortie I2S — un
+// instrument qui ignore le note-off (une voix à LPG) se tait aussi. Voir le .cpp.
 void couperSon();
 
 // PLAY : ouvre la porte. Le moteur reste charge — « silence, mais moteur prêt ».
@@ -270,86 +252,18 @@ void ouvrirSon();
 void setOutputGain(float g);
 float outputGain();
 
-/* ── SYNTHÈSE LOURDE : DÉSACTIVÉE SUR UNE CARTE SEULE ──────────────────────
- *
- * Décision prise sur mesure (MESURES.md §122 à §126) : faire cohabiter le
- * serveur web et Plaits sur ce 8 Mo n'est PAS robuste. Plaits résident laisse
- * 7 668 o de bloc contigu ; une page déjà ouverte tient très bien (101 allers-
- * retours, zéro échec), mais tenter de la RECHARGER coince la carte une à deux
- * minutes — « elle répond, elle ne sert plus » (§15).
- *
- * La carte seule fait donc : capteurs, MIDI, OSC, séquenceur, scripts .nms et
- * ÉCHANTILLONS. L'échantillonneur, lui, cohabite sans problème — son PCM vit en
- * PSRAM et il ne coûte que 1 536 o de bloc contigu (§123).
- *
- * LA SYNTHÈSE COMMENCE À DEUX CARTES. Le build d'un worker de ferme définira
- * NIDMI_SYNTH_LOURDE ; il n'a pas de serveur web à nourrir, donc pas ce conflit.
- *
- * Ce n'est pas une restriction « au cas où » : c'est ce que la mesure impose. */
-#ifndef NIDMI_SYNTH_LOURDE
-#define NIDMI_SYNTH_LOURDE 0
-#endif
-// true si cette image accepte les moteurs de synthèse (0..23).
-bool syntheseLourdeDisponible();
 int moteurActif();              // le diagnostic de la porte des notes (§208)
 
-// Indices des moteurs Plaits SUBSTITUÉS dans cette image (liste "2,3,4,..."),
-// chaîne vide si l'image est complète. Sous -DPLAITS_LEGER, sept emplacements
-// jouent virtual-analog à la place de leur moteur d'origine : les indices sont
-// préservés (compatibilité navigateur ↔ carte) mais l'étiquette ment. L'UI a
-// besoin de le savoir pour ne pas proposer un son qu'elle n'obtiendra pas.
-const char* moteursSubstitues();
-
-// Moteur : -1 = sinus interne (toujours disponible), 0..23 = moteur Plaits.
-// 24 moteurs : les 8 de engine2/ puis les 16 classiques — même plage que le
-// moteur WASM du navigateur (engines/core/plaits/web/index.js), pour qu'un même
-// bloc de composition sonne pareil des deux côtés.
-// Le passage à Plaits alloue paresseusement ses ~24 ko sur le TAS INTERNE — si
-// l'allocation échoue, on reste au sinus et on le dit. Le son ne doit jamais
-// pouvoir emporter le reste du boîtier.
-// RIEN N'EST MÉMORISÉ ICI (MESURES §187) : le moteur que la carte charge au
-// démarrage se déduit des cues de la composition ouverte.
-// GARDE D'ALLOCATION À CHAUD. Prendre 16 ko d'un seul tenant sur un tas déjà
-// haché par un chargement de page prend le dernier gros bloc, et AsyncTCP ne
-// s'en relève pas : la carte répond au ping sans plus servir de HTTP (constaté
-// le 2026-09-03). setEngine() refuse donc d'allouer sous le seuil (« armée ») —
-// le prochain démarrage le chargera sur un tas vierge, si la composition
-// l'emploie.
-// Deux cas ne sont JAMAIS refusés, parce qu'ils n'allouent rien :
-//   - Plaits déjà résident : changer parmi ses 24 moteurs écrit un entier ;
-//   - moteur = -1 : libère.
-// C'est ce qui permet à une cue de piloter le son sans jamais risquer la carte.
-enum class Bascule : uint8_t { Appliquee, Armee, Echec };
-Bascule derniereBascule();
-
+/* Moteur : -1 = le sinus interne (le bip de test, les notes sans lecteur), -2 = le lecteur et ses
+ * instruments (setSampler). Plaits est un external (MESURES §414), un instrument comme un autre.
+ * setEngine(-1) arrête ce qui joue ; aucun autre moteur. RIEN N'EST MÉMORISÉ ICI (MESURES §187) : le
+ * moteur que la carte charge au démarrage se déduit des cues de la composition ouverte. */
 bool setEngine(int moteur);
-// engine = -1 LIBÈRE Plaits (et ne fait pas que le désélectionner) : sans ça la
-// carte ne peut plus servir sa propre interface. Voir le .cpp.
-void libererPlaits();
 int  engine();
 
-// Les cinq continus de Plaits, 0..1 — mêmes identifiants et mêmes plages que le
-// moteur web. C'est ce qui permet à une cue de piloter indifféremment le WASM
-// du navigateur ou le DSP de la carte.
-/* `drone` : 0 = GACHETTE (defaut), 1 = CONTINU.
- *
- * Sur Plaits, « trigger patched » veut dire qu'une gachette est branchee : toute
- * note devient une attaque suivie d'une decroissance de LPG, et RIEN NE TIENT
- * JAMAIS — ni pendant une pause, ni ailleurs. Le drapeau etait pose en dur a
- * l'allocation, avec pour seul commentaire « sans ca les moteurs jouent en
- * continu ». C'est precisement ce qu'on veut pouvoir choisir : debranchee, la
- * gachette laisse le moteur sonner en continu, ce qui est un bourdon — un mode
- * musical a part entiere, et accessoirement le seul son qui permette d'entendre
- * qu'une pause ne coupe pas le son (MESURES.md §121.3).
- *
- * Flottant comme les autres pour que Params reste uniforme et voyage par les
- * memes chemins (cue, /api/audio/params) ; lu comme un booleen au seuil 0,5. */
-struct Params { float harmonics, timbre, morph, decay, lpgColour, drone; };
-
-// Lecteur d'échantillons — l'équivalent embarqué de play-sf. Bien moins cher
-// que Plaits en RAM interne (quelques centaines d'octets contre 26 632), parce
-// que l'échantillon vit en PSRAM : il cohabite donc avec le service de
-// l'interface sans le dégrader. Voir SampleStore.
+// Lecteur d'échantillons — l'équivalent embarqué de play-sf : l'échantillon vit
+// en PSRAM, il cohabite donc avec le service de l'interface sans le dégrader.
+// Voir SampleStore.
 bool setSampler(const char* nom, String& raison);
 // setEngine() appelle cette fonction en interne quand on quitte le mode
 // échantillon — y compris depuis le chemin des cues.
@@ -482,12 +396,9 @@ void     setKeyboardPoly(uint8_t n);
 uint8_t  keyboardPoly();
 uint32_t keyboardBlock();             // the block the keyboard of the cue that plays is (0: none)
 const char* samplerNom();
-void setParams(const Params& p);
-Params params();
 
 /* ── VOLUME DE SORTIE, 0..1 ────────────────────────────────────────────────
- * La carte n'en avait aucun : `Params` ne portait que les cinq continus de
- * Plaits. Le volume de piste vivait donc uniquement dans le navigateur, et une
+ * La carte n'en avait aucun. Le volume de piste vivait donc uniquement dans le navigateur, et une
  * composition qui baisse un fader sonnait a plein sur la carte — autrement dit
  * le fader n'etait qu'un reglage de repetition (MESURES §96.4).
  *
@@ -557,28 +468,24 @@ void ecritureFlashFin();
 
 // Métrologie — répond à la question §12.7 de CONVERGENCE_NIDMI.md : combien de
 // tas reste-t-il réellement une fois WiFi + serveur async + app embarquée en
-// place ? Le plus gros bloc contigu compte autant que le total : Plaits demande
-// 16 ko d'un seul tenant.
+// place ? Le plus gros bloc contigu compte autant que le total.
 struct Metriques {
   bool     demarre;
   uint32_t heapAvantInit;      // 0 tant que le moteur n'a jamais démarré
   uint32_t heapApresInit;
   uint32_t heapLibre;          // interne, à l'instant de l'appel
-  uint32_t heapPlusGrosBloc;   // interne contigu — le chiffre qui décide de Plaits
+  uint32_t heapPlusGrosBloc;   // interne contigu
   uint32_t psramLibre;
   uint32_t sampleRateReel;     // ce que l'I2S a vraiment obtenu (pas d'APLL sur S3)
   uint32_t blocsRendus;
   uint32_t sousAlimentations;  // blocs rendus en retard (indicateur de craquement)
   uint32_t retardsEcritures;   // dont : pendant une ecriture flash volontaire, en silence
-  int      moteur;             // -1 sinus, 0..15 Plaits
-  bool     plaitsPret;
-  uint32_t plaitsOctets;       // ce que Plaits a réellement pris sur le tas
+  int      moteur;             // -1 sinus, -2 le lecteur
   uint32_t cyclesParEch;       // coût mesuré du rendu, en cycles/échantillon
   uint32_t heapMiniJamais;     // plancher du tas depuis le boot — LE chiffre qui
                                // dit si l'on est mort d'épuisement mémoire
   int      causeReset;         // esp_reset_reason() : panique ? chien de garde ?
   const char* causeResetTexte;
-  uint32_t seuilBascule;       // plus gros bloc requis pour basculer à chaud
   uint8_t  bootEssais;         // plantages consécutifs après restauration (RTC)
   bool     bootCoupe;          // restauration coupée : garde-fou atteint
   bool     silence;            // porte de silence fermée (STOP)

@@ -7,7 +7,7 @@
  *
  * The sources in mi/ are Rings' own (eurorack 08460a6, rings/dsp and rings/resources), the includes
  * flattened, the headers prefixed (rings_*.h: a local string.h would shadow the system one) and the .cc
- * named .inc (compiled -O3 by RingsSources.cpp, one unit), nothing else changed; stmlib is PlaitsDSP's, which the firmware already carries (-DTEST: its portable C).
+ * named .inc (compiled -O3 by RingsSources.cpp, one unit), nothing else changed; stmlib is the firmware's own (src/stmlib, -DTEST: its portable C).
  *
  * Rings is written for 48 kHz and blocks of 24 samples (kMaxBlockSize). The block of the host is never
  * assumed (MODULES_PORTAGE §4 quater): compute() slices whatever it is given into 24-sample pieces. At

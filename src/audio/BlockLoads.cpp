@@ -5,7 +5,7 @@
 namespace BlockLoads {
 namespace {
 
-constexpr uint8_t SIZE[2] = {4, 24};     // core 0: the synth voices; core 1: voices, kits, effects
+constexpr uint8_t SIZE[2] = {0, 24};     // core 0: no writer since Plaits left the firmware (§414); core 1: all
 
 /* One table per core. `block`, `cycles` and `seq` are written by the core's writer only, read by
  * the loop: 32-bit aligned, never torn. `cycles` adds up and wraps — the loop takes differences

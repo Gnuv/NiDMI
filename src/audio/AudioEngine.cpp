@@ -15,12 +15,9 @@
 #include <freertos/queue.h>
 #include <math.h>
 #include <new>
-#include <PlaitsDSP.h>
 #include "SampleStore.h"
 #include "SdStream.h"
 #include "SfzStore.h"
-#include "DspBench.h"
-#include "SynthVoice.h"
 #include "Effects.h"
 #include "Instruments.h"
 #include "ProcessCosts.h"
@@ -40,7 +37,7 @@
 namespace AudioEngine {
 namespace {
 
-constexpr size_t FRAMES     = 120;          // 2,5 ms = 10 x plaits::kBlockSize (12).
+constexpr size_t FRAMES     = 120;          // 2,5 ms
                                             // La classe I2S garde en
                                             // plus 6 × 240 trames de DMA (~30 ms),
                                             // c'est la marge contre la gigue WiFi.
@@ -162,7 +159,7 @@ float             bipPhase = 0.0f;
 int16_t entrelace[FRAMES * 2];
 /* THE MIX, IN FLOAT (§210, §230): `mix` the slot's, `bus` the sum of one group whose FX are its
  * own, the groups in turn (Effects.h). Full scale = 1.0. */
-float mixL[FRAMES], mixR[FRAMES], busL[FRAMES], busR[FRAMES], synthMono[FRAMES];
+float mixL[FRAMES], mixR[FRAMES], busL[FRAMES], busR[FRAMES];
 /* THE CAPTURE OF WHAT GOES TO THE DAC (§210, diagnostics): a PSRAM buffer the web
  * arms, the audio task fills block by block just before I2sOut::write — the samples
  * the DAC receives, after the volume and the gate. Read back as WAV. */
@@ -170,93 +167,14 @@ int16_t*          captureBuf = nullptr;
 volatile uint32_t captureFrames = 0, captureFilled = 0;
 volatile bool     captureArmed = false;
 
-// ---- Plaits ---------------------------------------------------------------
-// Tout est alloué à la demande sur le TAS INTERNE (jamais la PSRAM : trop lente
-// pour de l'audio, cf. MESURES.md §4). Mesuré sur cette carte : 31,7 ko d'un
-// seul tenant disponibles, contre ~24 ko nécessaires.
-plaits::Voice*       plaitsVoix   = nullptr;
-char*                plaitsMem    = nullptr;      // shared_buffer[16384] de plaits.cc
 volatile float       gVolume      = 1.0f;         // 0..1, cf. AudioEngine.h
-plaits::Patch        plaitsPatch;
-plaits::Modulations  plaitsMod;
-plaits::Voice::Frame plaitsTrames[FRAMES];
-int                  moteurCourant = -1;          // -1 = sinus
-volatile uint32_t    plaitsOctets  = 0;
+int                  moteurCourant = -1;          // -1 = rien (le bip de test), -2 = le lecteur et ses instruments
 volatile uint32_t    cyclesEch     = 0;
-volatile bool        plaitsTrigger = false;
 volatile bool    gSilence      = true;    // MUET au demarrage : rien ne sort tant que PLAY n'a pas ouvert
 volatile uint16_t niveauCrete  = 0;      // crete du DERNIER bloc reellement envoye
 volatile uint32_t dernierSonMs = 0;      // debut du dernier bloc AUDIBLE envoye (> SEUIL_AUDIBLE)
 constexpr uint16_t SEUIL_AUDIBLE = 32;   // ≈ −60 dBFS : en dessous, un bloc est du silence
 volatile uint8_t  derniereNote  = 255;   // 255 = aucune ; temoin du MIDI reellement joue
-
-// Taille du scratch stmlib. Plaits remet l'allocateur a zero avant CHAQUE
-// moteur (« All engines will share the same RAM space », voice.cpp) : le pool
-// doit donc valoir la taille du moteur LE PLUS GOURMAND du registre, pas leur
-// somme. Mesure par moteur, MESURES.md §17 :
-//
-//   registre complet : Particle 16 384 · String 15 520 · Speech 14 656  -> 16 384
-//   image allegee    : les sept lourds sont substitues, le max devient
-//                      Swarm a 512 o                                    ->  1 024
-//                      (2x de marge sur une mesure exacte, pas estimee)
-#ifdef PLAITS_LEGER
-constexpr size_t POOL_PLAITS = 1024;
-#else
-constexpr size_t POOL_PLAITS = 16384;
-#endif
-
-/* Ce que l'utilisateur a demande, independamment de l'existence de Plaits : le
- * reglage arrive parfois AVANT l'allocation (une cue pose ses params sur un
- * moteur pas encore resident). */
-bool droneVoulu = false;
-
-bool plaitsAlloue() {
-  if (plaitsVoix) return true;
-  const uint32_t avant = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
-
-  plaitsMem = (char*)heap_caps_malloc(POOL_PLAITS, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
-  if (!plaitsMem) {
-    Serial.printf("[audio] Plaits : %u o contigus indisponibles pour le scratch\n",
-                  (unsigned)POOL_PLAITS);
-    return false;
-  }
-
-  void* brut = heap_caps_malloc(sizeof(plaits::Voice), MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
-  if (!brut) {
-    Serial.printf("[audio] Plaits : %u o pour Voice indisponibles\n", (unsigned)sizeof(plaits::Voice));
-    heap_caps_free(plaitsMem); plaitsMem = nullptr;
-    return false;
-  }
-  plaitsVoix = new (brut) plaits::Voice();
-
-  stmlib::BufferAllocator allocateur(plaitsMem, POOL_PLAITS);
-  plaitsVoix->Init(&allocateur);
-
-  plaitsPatch.note = 48.0f;
-  plaitsPatch.harmonics = 0.5f; plaitsPatch.timbre = 0.5f; plaitsPatch.morph = 0.5f;
-  plaitsPatch.frequency_modulation_amount = 0.0f;
-  plaitsPatch.timbre_modulation_amount    = 0.0f;
-  plaitsPatch.morph_modulation_amount     = 0.0f;
-  plaitsPatch.decay = 0.5f; plaitsPatch.lpg_colour = 0.5f; plaitsPatch.engine = 0;
-
-  plaitsMod = plaits::Modulations{};
-  /* On REPOSE le choix courant, on ne le force pas a « gachette ».
-   * Cette ligne valait `= true` en dur : une reallocation de Plaits — un
-   * changement de moteur, une cue — ramenait un bloc en bourdon a la gachette,
-   * en silence. Un reglage qui se perd a l'allocation n'est pas un reglage. */
-  plaitsMod.trigger_patched = !droneVoulu;
-
-  plaitsOctets = avant - heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
-  Serial.printf("[audio] Plaits alloue : %lu o (Voice %u + pool %u)%s\n",
-                (unsigned long)plaitsOctets, (unsigned)sizeof(plaits::Voice),
-                (unsigned)POOL_PLAITS,
-#ifdef PLAITS_LEGER
-                " — IMAGE ALLEGEE, 7 emplacements substitues");
-#else
-                "");
-#endif
-  return true;
-}
 
 // ---- lecteur d'échantillons ----------------------------------------------
 // Monophonique, à la manière de play-sf : un déclenchement repart de zéro.
@@ -352,7 +270,7 @@ uint32_t voixHorloge = 0;
  * Gael: "the departure case and the arrival case must be active at the same time during the
  * fade; only two; a jump while a release is not over cuts the sound with a very brief
  * fade-out". A cue plays in a SLOT: its play-sf keyboard, its play lists (tagged with the
- * slot), its SFZ engine, its synth voice, its effects (Effects.h), its envelope — on the
+ * slot), its SFZ engine, its instrument modules (Instruments.h), its effects (Effects.h), its envelope — on the
  * slot's OUTPUT, after its effects, as the browser puts a case's envelope on its mix (§13):
  * a reverb tail falls with the Release.
  *
@@ -361,7 +279,7 @@ uint32_t voixHorloge = 0;
  *   LEAVING   the cue that left, in its Release — still played by its MIDI;
  *   CUTTING   10 ms to silence (a Release of 0, a third jump, STOP);
  *   DRAINED   silent: the audio task stopped its voices and cleared its effects; the loop
- *             disarms the rest (synth voice, kit, scripts) and frees it.
+ *             disarms the rest (kit, scripts) and frees it.
  *
  * The cue (loopTask) posts a request per slot; the audio task applies it at the start of its
  * next block — before it adopts the cue's lists and before any of its sounds is rendered (the
@@ -386,10 +304,6 @@ struct CueSlot {
   Clavier           clavier;                // the play-sf keyboard (nom "": none)
   volatile int8_t   kit[KITS_PER_SLOT] = {-1, -1};   // its SfzStore engines, -1 none (§234: two kits)
   volatile uint8_t  kitCanal[KITS_PER_SLOT] = {};    // each kit's channel, its track's (0: all) — §210
-  volatile int8_t   synth = -1;             // its SynthVoice voice, -1 none
-  volatile int8_t   synth2 = -1;            // its second voice, the cue in two voices (§214), -1 none
-  uint8_t           prochaine = 0;          // audio task: which of the two takes the next note
-  volatile uint8_t  voixVoulues = 1;        // what its cue asks: 1, or 2 voices (§214)
   /* The group of each of its instrument blocks (§221), written by the cue like its channels:
    * the count dropped first, the entries, then the count. */
   struct BlockGroup { uint32_t bloc; uint8_t group; } groups[GROUPS_PER_SLOT];
@@ -416,12 +330,12 @@ static inline bool _forGroup(uint8_t group, const CueSlot& c, uint32_t bloc) {
   return group == GROUP_ALL || _groupOf(c, bloc) == group;
 }
 /* THE METERS OF THE OTHER INSTRUMENTS (MESURES §220): the SFZ kits (one meter per engine: one slot
- * holds it at a time, §234) and the synth voice of each slot,
+ * holds it at a time, §234) and the audio input of each slot,
  * their peak since the last reading, after their gain — as a sample voice's (picG/picD), in int16
  * units. Written by the audio task, read and reset by releverCretes, without a lock: a peak can be
  * lost there, a meter does not notice. */
 struct PeakBlock { uint32_t bloc = 0; uint16_t g = 0, d = 0; };
-PeakBlock kitPeak[SfzStore::MOTEURS], synthPeak[CUE_SLOTS], inputPeak[CUE_SLOTS];
+PeakBlock kitPeak[SfzStore::MOTEURS], inputPeak[CUE_SLOTS];
 PeakBlock instPeak[CUE_SLOTS * Instruments::PER_SLOT];   // the instrument modules (§378)
 volatile int8_t   slotCurrent = -1;         // the cue that plays (loopTask writes, anyone reads)
 volatile int8_t   slotLeaving = -1;         // the one in its Release, -1 none
@@ -1007,8 +921,8 @@ float* inputL = nullptr;
 float* inputR = nullptr;
 bool   inputLive = false;
 
-/* A block's peak over one audio block, after its gain `k` (§220): the meter of a kit or a synth
- * voice. Float in, full scale 1.0; kept in int16 units, as a sample voice's, up to 65 535. */
+/* A block's peak over one audio block, after its gain `k` (§220): the meter of a kit or of the
+ * audio input. Float in, full scale 1.0; kept in int16 units, as a sample voice's, up to 65 535. */
 void _notePeak(PeakBlock& p, uint32_t bloc, const float* l, const float* r, float k) {
   float mg = 0.0f, md = 0.0f;
   for (size_t i = 0; i < FRAMES; i++) {
@@ -1109,7 +1023,7 @@ static void _mixVoice(uint8_t v, float* l, float* r, uint8_t& underruns, bool me
   }
 }
 
-/* ONE CUE SLOT'S BLOCK (§212): its voices, its kit, its synth voice, summed as in the web version
+/* ONE CUE SLOT'S BLOCK (§212): its voices, its kits, its instrument modules, summed as in the web version
  * (§230) — each group whose FX tracks are its own apart, through them, then into the slot's mix
  * with the instruments of the other groups; the MIX zone's FX on that mix — then its envelope
  * (and a cut's fade) into the master. A slot whose envelope fell to silence, or whose cut ended,
@@ -1146,20 +1060,6 @@ void rendreSlot(uint8_t s, uint8_t& underruns) {
     kitK[k] = (kitM[k] >= 0) ? SfzStore::gainLisse((uint8_t)kitM[k]) : 0.0f;   // the block's fader, glided (§208)
     kitLane[k] = (kitM[k] >= 0) ? laneOf(SfzStore::blocId((uint8_t)kitM[k])) : DIRECT;
   }
-  /* THE SLOT'S SYNTH VOICE, or its two (rendered ahead on core 0; the same block, the same
-   * routing — §214). */
-  const int8_t sv = c.synth, sv2 = c.synth2;
-  memset(synthMono, 0, sizeof(synthMono));
-  bool synthSonne = false;
-  if (sv >= 0)  synthSonne |= SynthVoice::take((uint8_t)sv, synthMono, FRAMES);
-  if (sv2 >= 0) synthSonne |= SynthVoice::take((uint8_t)sv2, synthMono, FRAMES);
-  uint8_t synthLane = DIRECT;
-  uint32_t synthBloc = 0;
-  if (synthSonne) {
-    synthBloc = SynthVoice::bloc((uint8_t)(sv >= 0 ? sv : sv2));
-    synthLane = laneOf(synthBloc);
-    if (mesurer) _notePeak(synthPeak[s], synthBloc, synthMono, synthMono, 1.0f);   // its meter (§220)
-  }
   /* THE SLOT'S AUDIO INPUT (AudioIn.h): in its block's lane, like an instrument. A block that goes
    * on from the leaving cue plays in the arriving one only: the leaving slot leaves it out. */
   uint32_t ainBloc = (inputLive && c.ainBloc) ? (uint32_t)c.ainBloc : 0;
@@ -1179,7 +1079,7 @@ void rendreSlot(uint8_t s, uint8_t& underruns) {
     instBloc[k] = Instruments::bloc(s, k);
     instLane[k] = instBloc[k] ? laneOf(instBloc[k]) : DIRECT;
   }
-  /* One sum: the voices of that lane, and the kits and the synth voice when they are in it. */
+  /* One sum: the voices of that lane, and the kits, the instrument modules and the input when they are in it. */
   auto sum = [&](uint8_t want, float* l, float* r) {
     memset(l, 0, FRAMES * sizeof(float));
     memset(r, 0, FRAMES * sizeof(float));
@@ -1223,12 +1123,6 @@ void rendreSlot(uint8_t s, uint8_t& underruns) {
         if (v > p.g) p.g = v;
         if (v > p.d) p.d = v;
       }
-    }
-    if (synthSonne && synthLane == want) {
-      float e, de, pl, pr;
-      blockRamp(s, synthBloc, e, de);
-      blockPan(s, synthBloc, pl, pr);
-      for (size_t i = 0; i < FRAMES; i++, e += de) { const float m = synthMono[i] * e; l[i] += m * pl; r[i] += m * pr; }
     }
     if (ainBloc && ainLane == want) {
       const uint32_t t = ESP.getCycleCount();
@@ -1304,32 +1198,18 @@ void _finirLeMelange() {
   g_outNow = k;
 }
 
-void rendrePlaits() {
-  for (size_t i = 0; i < FRAMES; i += plaits::kBlockSize) {
-    plaitsVoix->Render(plaitsPatch, plaitsMod, &plaitsTrames[i], plaits::kBlockSize);
-    plaitsMod.trigger = 0.0f;   // une impulsion d'un bloc, pas un niveau tenu
-  }
-  for (size_t i = 0; i < FRAMES; i++) {
-    entrelace[i * 2]     = plaitsTrames[i].out;
-    entrelace[i * 2 + 1] = plaitsTrames[i].aux;
-  }
-}
-
 float frequenceDeNote(uint8_t note) {
-  // 440 Hz au la3 (note 69). On divise par la fréquence RÉELLE de l'I2S, pas
-  // par 48000 : sans APLL, le S3 ne tombe pas juste, et Plaits fait la même
-  // correction dans dsp.h (kCorrectedSampleRate).
+  // 440 Hz au la3 (note 69).
   return 440.0f * powf(2.0f, (float(note) - 69.0f) / 12.0f);
 }
 
 /* THE READER IS READY: engine -2 with something to play — a sound of storage or
- * the SD, an SFZ kit, or the synth voice (§210). A board whose kits all live in /sfz has no sound in
+ * the SD, an SFZ kit, or an instrument module (§378). A board whose kits all live in /sfz has no sound in
  * storage: the reader used to count as not ready, and the kit rendered nothing.
  * actif(), not charge(): voices still draining after an unload must be rendered
  * too (the frozen-voice defect, through another door). */
 bool lecteurPret() {
   return moteurCourant == -2 && (SampleStore::nombreCharges() > 0 || SfzStore::actif()
-                                 || SynthVoice::active(0) || SynthVoice::active(1)
                                  || Instruments::armed(0) || Instruments::armed(1));
 }
 
@@ -1340,7 +1220,7 @@ void appliquer(const Evenement& e) {
   if (e.sorte == SORTE_CLIP) { _clipDemande(e.bloc, e.clip); return; }   // §196
   if (lecteurPret()) {
     /* EACH INSTRUMENT ON ITS TRACK'S CHANNEL (§210), as in the browser: the
-     * lists (a note picks the clip of each armed list), the synth voice, the
+     * lists (a note picks the clip of each armed list), the instrument modules, the
      * SFZ kit, the play-sf keyboard — every one whose channel matches plays it.
      * (The SFZ kit used to take the keyboard; channels say it better.)
      * IN EACH CUE SLOT THE NOTE IS FOR (§212): the cue that plays, the one in its Release. */
@@ -1349,19 +1229,6 @@ void appliquer(const Evenement& e) {
       CueSlot& c = slots[s];
       if (e.velo != 0) _notePourLesListes(e.note, e.canal, s, e.group);
       Instruments::note(s, e.group, e.canal, e.note, e.velo);   // the instrument modules (§378)
-      /* One voice: it takes every note. Two (§214): they take turns — a voice the guard
-       * stopped is skipped, the other takes them all. The voice of another group's track
-       * takes none (§221). */
-      int8_t sv = c.synth;
-      const int8_t sv2 = c.synth2;
-      const int8_t svb = (sv >= 0) ? sv : sv2;
-      const bool synthIci = svb >= 0 && _forGroup(e.group, c, SynthVoice::bloc((uint8_t)svb));
-      if (synthIci && sv2 >= 0 && e.velo != 0) {
-        const bool a = sv >= 0 && SynthVoice::active((uint8_t)sv), b = SynthVoice::active((uint8_t)sv2);
-        if (a && b) { if (c.prochaine) sv = sv2; c.prochaine ^= 1; }
-        else if (b) sv = sv2;
-      }
-      if (synthIci && sv >= 0) SynthVoice::noteOn((uint8_t)sv, e.canal, e.note, e.velo);
       for (uint8_t k = 0; k < KITS_PER_SLOT; k++) {   // each kit of the slot (§234), on its channel and group
         const int8_t kit = c.kit[k];
         if (!(kit >= 0 && SfzStore::notesArmees((uint8_t)kit) && _ecoute(c.kitCanal[k], e.canal)
@@ -1387,15 +1254,6 @@ void appliquer(const Evenement& e) {
     return;
   }
   if (e.velo != 0) derniereNote = e.note;   // temoin : la note REELLEMENT jouee
-  if (moteurCourant >= 0 && plaitsVoix) {
-    // Le LPG de Plaits gere l'extinction : son decay EST le relachement, et il
-    // doit rester audible. (J'avais tente de fermer la porte au relachement de
-    // la derniere touche : ca coupait net et supprimait le decay — regression.)
-    if (e.velo == 0) return;
-    plaitsPatch.note = float(e.note);
-    plaitsTrigger = true;
-    return;
-  }
   if (e.velo == 0) {
     for (auto& v : voix) if (v.active && v.note == e.note) v.cible = 0.0f;
     return;
@@ -1574,12 +1432,7 @@ void boucleAudio(void*) {
        * would hold its place for good (§212). */
       for (uint8_t s = 0; s < CUE_SLOTS; s++)
         if (slots[s].state == SLOT_LEAVING || slots[s].state == SLOT_CUTTING) _drainSlot(s);
-      if (moteurCourant >= 0 && plaitsVoix) {
-        if (plaitsTrigger) { plaitsMod.trigger = 1.0f; plaitsTrigger = false; }
-        rendrePlaits();
-      } else {
-        rendre();
-      }
+      rendre();
     }
     const uint32_t renderCycles = ESP.getCycleCount() - c0;
     ProcessCosts::endBlock();
@@ -1610,9 +1463,6 @@ void boucleAudio(void*) {
       }
     }
     SfzStore::costBlock(cyclesEch * FRAMES);          // what the SFZ blocks cost, kernel and whole (§208)
-#if NIDMI_DSP_BENCH
-    DspBench::process(entrelace, FRAMES, renderCycles);   // measurement images only (DspBench.h)
-#endif
     _suivreLesListes();                 // le clip qui joue, depuis les voix (§196)
     /* VOLUME. Avant la porte, donc avant la mesure de crete : ce qu'on mesure
      * reste ce qui part vraiment. A 1.0 on ne touche a rien — le cas courant ne
@@ -1628,7 +1478,7 @@ void boucleAudio(void*) {
         }
       }
     }
-    // Porte de silence (STOP) : Plaits rend en continu et ignore le note-off.
+    // Porte de silence (STOP) : un instrument a LPG ignore le note-off.
     /* It closes in a 10 ms fade, then the voices of before the STOP stop behind it (§211). Opened
      * again before it closed (a PLAY right after), they stop all the same: STOP stops them. */
     if (gSilence) {
@@ -1710,7 +1560,7 @@ int moteurActif() { return moteurCourant; }
 // ── Le moteur de la composition, et le garde-fou ────────────────────────────
 // LE MOTEUR N'EST PLUS MEMORISE : il se DEDUIT de la composition ouverte
 // (Cues::moteurEmploye, MESURES §187). Il vivait en NVS, commun a toute la
-// carte — ""/"-1" sinus, "p:<n>" Plaits, "s:<nom>" echantillon —, pose en
+// carte — ""/"-1" sinus, "s:<nom>" echantillon —, pose en
 // passant par chaque son ecoute dans l'inspecteur : la derniere ecoute, dans
 // n'importe quelle composition, decidait de ce que la carte chargerait au
 // demarrage. Une composition dont les cues jouent des sons pouvait demarrer
@@ -1736,20 +1586,6 @@ constexpr const char* NVS_CLES_RETIREES[] = { "bootess", "moteur" };
 RTC_NOINIT_ATTR uint32_t rtcMagie;
 RTC_NOINIT_ATTR uint8_t  rtcPlantages;
 constexpr uint32_t MAGIE_RTC = 0x4E694433;   // « NiD3 »
-// Réserve de bloc contigu à laisser au serveur après l'allocation de Plaits.
-// Mesuré (MESURES.md §11, §16, §19) : la carte sert sa page en 0,05 s avec
-// 16 372 o de plus gros bloc, et n'y arrive JAMAIS à 7 668. On garde 12 000.
-constexpr uint32_t RESERVE_SERVICE = 12000;
-
-// Le seuil de bascule à chaud se DÉDUIT du besoin, il n'est pas une constante :
-// une image allégée (POOL_PLAITS = 1 024) doit pouvoir basculer là où l'image
-// complète (16 384) ne le doit pas. Un seuil figé se trompait forcément dans
-// l'un des deux cas.
-static inline uint32_t seuilBasculeChaud() {
-  return (uint32_t)POOL_PLAITS + (uint32_t)sizeof(plaits::Voice) + RESERVE_SERVICE;
-}
-Bascule derniereBasc = Bascule::Appliquee;
-
 uint8_t  essaisAuBoot      = 0;        // plantages consecutifs comptes a ce demarrage
 bool     restaurationCoupee = false;
 
@@ -1758,7 +1594,6 @@ String decrire(int moteur, const char* son) {
   if (moteur == -2) return (son && *son)
                          ? String("le lecteur d'echantillons (clavier sur ") + son + ")"
                          : String("le lecteur d'echantillons (des play list, sans clavier)");
-  if (moteur >= 0)  return String("le moteur de synthese n°") + moteur;
   return String("aucun moteur");
 }
 
@@ -1776,20 +1611,6 @@ void restaurer(int moteur, const char* son) {
     strncpy(k.nom, son ? son : "", sizeof(k.nom) - 1);
     Serial.printf("[audio] lecteur d'echantillons arme — %u en PSRAM, clavier sur %s\n",
                   (unsigned)n, k.nom);
-  } else if (moteur >= 0) {
-    if (!syntheseLourdeDisponible()) {
-      /* Une composition ecrite pour une image qui accepte la synthese, ouverte
-       * sur une image qui ne l'accepte pas. On l'ignore, et on le DIT — un
-       * reglage qui disparait en silence est un piege. */
-      Serial.println("[audio] la composition emploie un moteur de synthese : IGNORE, "
-                     "cette image n'en accepte pas (carte seule). Voir MESURES.md §126.");
-      return;
-    }
-    if (moteur <= 23 && plaitsAlloue()) {
-      plaitsPatch.engine = moteur;
-      moteurCourant = moteur;
-      Serial.printf("[audio] moteur Plaits restaure : %d\n", moteur);
-    }
   }
 }
 }  // namespace
@@ -1971,7 +1792,7 @@ void gardeElection(void*) {
  * block counter every WATCH_PERIOD_MS while the audio runs. The time the flash held both cores
  * (an erase: ~45 ms, §155; an upload: 25 to 35 ms per 4 KB) is taken out. No block for
  * WATCH_STALL_MS: a deliberate crash, and the board comes back on its cue. Above everything that
- * plays on core 0 (sensors 20, MIDI 19, synth voice 17): a few microseconds every 100 ms. */
+ * plays on core 0 (sensors 20, MIDI 19): a few microseconds every 100 ms. */
 constexpr UBaseType_t WATCH_PRIORITY   = 21;
 constexpr uint32_t    WATCH_PERIOD_MS  = 100;
 constexpr uint32_t    WATCH_STALL_MS   = 1500;
@@ -2121,30 +1942,8 @@ bool ensureStarted() {
   return true;
 }
 
-// Doit rester d'accord avec les NIDMI_LOURD de plaits/dsp/voice.cpp
-// (hardware/bench/plaits-instrumentation.patch) : six_op x3 (2,3,4),
-// string_machine (6), speech (15), particle (18), string (19).
-bool syntheseLourdeDisponible() { return NIDMI_SYNTH_LOURDE != 0; }
-
-const char* moteursSubstitues() {
-#ifdef PLAITS_LEGER
-  return "2,3,4,6,15,18,19";
-#else
-  return "";
-#endif
-}
-
 // PLAY : la porte s'ouvre. Le moteur reste charge (aucune reallocation), on ne
 // fait que laisser passer le son.
-//
-// ⚠️ PORTEE DE CE CHOIX — il ne vaut QUE pour la carte unique.
-// Ici le process est FIGE : sur 8 Mo avec l'interface embarquee, on ne peut pas
-// changer de famille de moteur en cours de session (MESURES.md §15, l'ordre
-// d'allocation). Garder Plaits charge au STOP est donc gratuit, et evite une
-// reallocation risquee.
-// En architecture MULTI-CARTES (V2, ETUDE_V2_FERME.md), la regle S'INVERSE : le
-// principe meme est de CHANGER de process selon les cues, donc le STOP doit
-// DECHARGER pour liberer le worker. Ne pas transposer ce comportement tel quel.
 void ouvrirSon() {
   gSilence = false;
 }
@@ -2225,29 +2024,6 @@ void controleKits(uint8_t cc, uint8_t valeur, Pour pour, uint8_t group) {
   }
 }
 
-void fixerParamSynth(const char* nom, float v, Pour pour) {
-  auto poser = [&](Params& p) {
-    if      (!strcmp(nom, "harmonics"))  p.harmonics = v;
-    else if (!strcmp(nom, "timbre"))     p.timbre    = v;
-    else if (!strcmp(nom, "morph"))      p.morph     = v;
-    else if (!strcmp(nom, "decay"))      p.decay     = v;
-    else if (!strcmp(nom, "lpg_colour")) p.lpgColour = v;
-    else if (!strcmp(nom, "drone"))      p.drone     = v;
-  };
-  const uint8_t m = _masque(pour);
-  const int8_t sc = slotCurrent;
-  /* The cue that plays, through setParams: its voice and the engine's own copy (what
-   * /api/audio/params reads) — also before any cue. */
-  if (pour != Pour::SORTANTE && (sc < 0 || (m & (1u << sc)))) { Params p = params(); poser(p); setParams(p); }
-  for (uint8_t s = 0; s < CUE_SLOTS; s++) {
-    if (!(m & (1u << s)) || (int8_t)s == sc) continue;
-    for (const int8_t sv : {slots[s].synth, slots[s].synth2}) {
-      if (sv < 0) continue;
-      Params p = SynthVoice::params((uint8_t)sv); poser(p); SynthVoice::setParams((uint8_t)sv, p);
-    }
-  }
-}
-
 void noteOn(uint8_t canal, uint8_t note, uint8_t velocity, Pour pour, uint8_t group) {
   if (!demarre) return;
   deposerEvenement(Evenement{note, velocity, SORTE_NOTE, 0, 0, canal, _masque(pour), group});
@@ -2276,9 +2052,7 @@ uint32_t instrumentGroups() {
     if (!(vivants & (1u << s))) continue;
     const CueSlot& c = slots[s];
     if (c.clavier.nom[0]) m |= 1u << _groupOf(c, c.clavier.bloc);
-    const int8_t sv = c.synth;
     for (const int8_t kit : c.kit) if (kit >= 0) m |= 1u << _groupOf(c, SfzStore::blocId((uint8_t)kit));
-    if (sv >= 0)  m |= 1u << _groupOf(c, SynthVoice::bloc((uint8_t)sv));
     m |= Instruments::groups(s);                                        // §378
     if (banques) {
       const Banque& b = banques[banqueActive];
@@ -2369,7 +2143,7 @@ void couperSlot(uint8_t slot) {
 }
 
 /* What goes on passes from `from` to `to` (§238): the kits, to the arriving cue's positions; the
- * synth voices; the play lists of those blocks, with their voices (one fading out has left its
+ * the play lists of those blocks, with their voices (one fading out has left its
  * list: it stays). Plain writes — switchSlots holds the audio task off meanwhile, so its active
  * bank is not rewritten under it. */
 static void _handOver(uint8_t from, uint8_t to, const HandOver& h) {
@@ -2381,10 +2155,6 @@ static void _handOver(uint8_t from, uint8_t to, const HandOver& h) {
     for (uint8_t j = 0; j < KITS_PER_SLOT; j++) if (a.kit[j] == m) { a.kit[j] = -1; break; }
     n.kit[i] = m;
     n.kitCanal[i] = h.kitChannel[i] > 16 ? 0 : h.kitChannel[i];
-  }
-  if (h.synth) {
-    n.synth = a.synth; n.synth2 = a.synth2; n.voixVoulues = a.voixVoulues;
-    a.synth = -1; a.synth2 = -1;
   }
   if (!banques) return;
   Banque& b = banques[banqueActive];
@@ -2626,7 +2396,6 @@ void libererSlot(uint8_t slot) {
   CueSlot& c = slots[slot];
   c.clavier = Clavier{};
   for (uint8_t k = 0; k < KITS_PER_SLOT; k++) { c.kit[k] = -1; c.kitCanal[k] = 0; }
-  c.synth = -1; c.synth2 = -1;
   c.nGroups = 0;
   c.ainBloc = 0;
   __sync_synchronize();
@@ -2635,8 +2404,6 @@ void libererSlot(uint8_t slot) {
 }
 
 int8_t kitDuSlot(uint8_t slot, uint8_t i) { return (slot < CUE_SLOTS && i < KITS_PER_SLOT) ? slots[slot].kit[i] : -1; }
-int8_t synthDuSlot(uint8_t slot) { return slot < CUE_SLOTS ? slots[slot].synth : -1; }
-int8_t synth2DuSlot(uint8_t slot) { return slot < CUE_SLOTS ? slots[slot].synth2 : -1; }
 void setSlotInput(uint8_t slot, uint32_t bloc, float gain, uint8_t src) {
   if (slot >= CUE_SLOTS) return;
   CueSlot& c = slots[slot];
@@ -2644,38 +2411,6 @@ void setSlotInput(uint8_t slot, uint32_t bloc, float gain, uint8_t src) {
   c.ainSrc = src <= INPUT_MONO ? src : INPUT_STEREO;
   __sync_synchronize();                  // its gain and source before its block
   c.ainBloc = bloc;
-}
-void   fixerSynth2Slot(uint8_t slot, int8_t voix) { if (slot < CUE_SLOTS) slots[slot].synth2 = voix; }
-void fixerVoixVoulues(uint8_t slot, uint8_t n) { if (slot < CUE_SLOTS) slots[slot].voixVoulues = (n >= 2) ? 2 : 1; }
-
-bool ajusterVoix(uint8_t slot) {
-  if (slot >= CUE_SLOTS) return false;
-  CueSlot& c = slots[slot];
-  const int8_t v1 = c.synth, v2 = c.synth2;
-  if (c.voixVoulues >= 2 && v1 >= 0 && v2 < 0) {
-    const int8_t libre = voixSynthLibre();
-    if (libre < 0) return false;            // the other cue holds it: when it lets it go
-    String r;
-    c.synth2 = libre;
-    if (!SynthVoice::clone((uint8_t)v1, (uint8_t)libre, r)) { c.synth2 = -1; return false; }
-    return true;
-  }
-  if ((c.voixVoulues < 2 || v1 < 0) && v2 >= 0) {
-    c.synth2 = -1;
-    String r;
-    SynthVoice::configure((uint8_t)v2, -1, 0, 0, 1.0f, r);
-    return true;
-  }
-  return false;
-}
-
-int8_t voixSynthLibre() {
-  for (uint8_t v = 0; v < SynthVoice::VOICES; v++) {
-    bool tenue = false;
-    for (const CueSlot& c : slots) tenue = tenue || c.synth == (int8_t)v || c.synth2 == (int8_t)v;
-    if (!tenue) return (int8_t)v;
-  }
-  return -1;
 }
 void   fixerKitSlot(uint8_t slot, uint8_t i, int8_t moteur) { if (slot < CUE_SLOTS && i < KITS_PER_SLOT) slots[slot].kit[i] = moteur; }
 int8_t moteurKitLibre() {
@@ -2686,7 +2421,6 @@ int8_t moteurKitLibre() {
   }
   return -1;
 }
-void   fixerSynthSlot(uint8_t slot, int8_t voix) { if (slot < CUE_SLOTS) slots[slot].synth = voix; }
 
 String etatSlots() {
   static const char* const NOMS[] = {"free", "current", "leaving", "cutting", "drained"};
@@ -2700,11 +2434,10 @@ String etatSlots() {
     char t[400];
     snprintf(t, sizeof t, "%s{\"slot\":%u,\"state\":\"%s\",\"level\":%.3f,\"target\":%.3f,\"cut\":%.3f,"
                           "\"voices\":%u,\"lists\":%u,\"keyboard\":\"%s\",\"keyboard_ch\":%u,\"keyboard_poly\":%u,\"kit\":%d,\"kit2\":%d,"
-                          "\"synth\":%d,\"synth_on\":%s,\"synth2\":%d,\"gen\":%lu}",
+                          "\"gen\":%lu}",
              s ? "," : "", (unsigned)s, NOMS[c.state < 5 ? c.state : 0], c.env.now, c.env.target, c.cut,
              (unsigned)voix, (unsigned)listes, c.clavier.surCue ? "" : c.clavier.nom, (unsigned)c.clavier.canal,
-             (unsigned)c.clavier.poly, (int)c.kit[0], (int)c.kit[1], (int)c.synth, (c.synth >= 0 && SynthVoice::active((uint8_t)c.synth)) ? "true" : "false",
-             (int)c.synth2, (unsigned long)c.gen);
+             (unsigned)c.clavier.poly, (int)c.kit[0], (int)c.kit[1], (unsigned long)c.gen);
     j += t;
     /* Its instrument blocks' groups (§221): "bloc:group,…". */
     j.remove(j.length() - 1);
@@ -2752,28 +2485,6 @@ void testTone(float hz, uint32_t ms) {
   bipHz = hz;
   bipPhase = 0.0f;
   bipBlocsRestants = hz > 0.0f ? (ms * srReel) / (1000UL * FRAMES) : 0;
-}
-
-// Rend les ~26,6 ko de Plaits au tas. INDISPENSABLE et pas cosmétique : avec
-// Plaits résident il ne reste que 7,7 ko de plus gros bloc, et AsyncTCP n'a
-// alors plus de quoi constituer ses tampons — la page ne se sert plus (mesuré :
-// au-delà de 120 s pour /). Les deux pics ne doivent pas coïncider : on charge
-// l'app moteur libéré, puis on alloue. Voir hardware/bench/MESURES.md §10.
-void libererPlaits() {
-  if (!plaitsVoix) return;
-  // La tâche audio (cœur 1, prio 11) doit cesser de lire l'objet avant qu'on le
-  // détruise. Elle repasse au sinus dès son bloc suivant (2,5 ms) ; on lui en
-  // laisse huit. L'appelant est le gestionnaire HTTP, de priorité INFÉRIEURE :
-  // le vTaskDelay lui rend donc bien la main.
-  moteurCourant = -1;
-  vTaskDelay(pdMS_TO_TICKS(20));
-  plaitsVoix->~Voice();
-  heap_caps_free(plaitsVoix); plaitsVoix = nullptr;
-  heap_caps_free(plaitsMem);  plaitsMem  = nullptr;
-  plaitsOctets = 0;
-  Serial.printf("[audio] Plaits libere — tas interne %lu o, plus gros bloc %lu o\n",
-                (unsigned long)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
-                (unsigned long)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL));
 }
 
 /* DECLENCHER SANS NOTE, a la hauteur du fichier. C'est ce que fait `play-sf`
@@ -2836,17 +2547,14 @@ uint8_t fixerGainBloc(uint32_t bloc, float gain, int8_t slot, bool instant) {
    * stays the sampler's own — the kit answers through SfzStore. */
   if (tous) {
     SfzStore::fixerGainBloc(bloc, gain);
-    SynthVoice::setBlockGain(bloc, gain);    // the synth voice is one block's too (§210)
     Instruments::setBlockGain(bloc, gain);   // and an instrument module (§378)
   } else if (bloc) {
     Instruments::setBlockGain(bloc, gain, slot);
-    /* One slot's (§274): its kits and its synth voices, by what they are. */
+    /* One slot's (§274): its kits, by what they are. */
     for (uint8_t i = 0; i < KITS_PER_SLOT; i++) {
       const int8_t k = slots[slot].kit[i];
       if (k >= 0 && SfzStore::blocId((uint8_t)k) == bloc) SfzStore::fixerGainMoteur((uint8_t)k, gain);
     }
-    for (const int8_t sv : {slots[slot].synth, slots[slot].synth2})
-      if (sv >= 0 && SynthVoice::bloc((uint8_t)sv) == bloc) SynthVoice::setVoiceGain((uint8_t)sv, gain);
   }
   /* The audio input is one block's too (AudioIn.h). */
   if (bloc)
@@ -2906,13 +2614,12 @@ uint8_t releverCretes(uint32_t* blocs, uint16_t* cretesG, uint16_t* cretesD, uin
     if (g > cretesG[k]) cretesG[k] = g;
     if (d > cretesD[k]) cretesD[k] = d;
   }
-  /* The kits (one per engine) and the synth voices (one per slot), §220: each its block, beside
-   * the sample voices. */
-  for (uint8_t t = 0; t < SfzStore::MOTEURS + 2 * CUE_SLOTS + CUE_SLOTS * Instruments::PER_SLOT; t++) {
+  /* The kits (one per engine), the audio inputs (one per slot), the instrument modules, §220: each its
+   * block, beside the sample voices. */
+  for (uint8_t t = 0; t < SfzStore::MOTEURS + CUE_SLOTS + CUE_SLOTS * Instruments::PER_SLOT; t++) {
     PeakBlock& p = (t < SfzStore::MOTEURS) ? kitPeak[t]
-                 : (t < SfzStore::MOTEURS + CUE_SLOTS) ? synthPeak[t - SfzStore::MOTEURS]
-                 : (t < SfzStore::MOTEURS + 2 * CUE_SLOTS) ? inputPeak[t - SfzStore::MOTEURS - CUE_SLOTS]   // the audio input (AudioIn.h)
-                 : instPeak[t - SfzStore::MOTEURS - 2 * CUE_SLOTS];                                        // §378
+                 : (t < SfzStore::MOTEURS + CUE_SLOTS) ? inputPeak[t - SfzStore::MOTEURS]   // the audio input (AudioIn.h)
+                 : instPeak[t - SfzStore::MOTEURS - CUE_SLOTS];                            // §378
     const uint16_t pg = p.g, pd = p.d;
     if (!pg && !pd) continue;
     p.g = 0; p.d = 0;
@@ -3419,7 +3126,6 @@ uint32_t keyboardBlock() { return slots[_slotIci()].clavier.bloc; }
  * nomment le leur a chaque declenchement. */
 bool setSampler(const char* nom, String& raison) {
   if (!ensureStarted()) { raison = "audio indisponible"; return false; }
-  libererPlaits();                       // on ne tient jamais les deux à la fois
   SampleStore::chargerTout();            // la premiere fois ; ensuite, rien a relire
   if (nom && *nom && SampleStore::indexDe(nom) < 0) {
     raison = "echantillon « " + String(nom) + " » absent de storage";
@@ -3480,50 +3186,17 @@ void echantillonParti(const char* nom) {
   _reresoudre();                      // ses clips ne le jouent plus (§196)
 }
 
+/* -1: what plays stops (the sounds of the reader; its sounds stay in PSRAM). The reader itself is armed by
+ * setSampler (-2). No other engine: Plaits is an external (MESURES §414). */
 bool setEngine(int moteur) {
-  if (moteur == -2) return false;        // passer par setSampler
-  if (moteur < 0) {
-    arreterEchantillon(); libererPlaits();
-    derniereBasc = Bascule::Appliquee;
-    return true;
-  }
-  if (moteur > 23) { derniereBasc = Bascule::Echec; return false; }
-  /* PAS DE SYNTHÈSE SUR UNE CARTE SEULE. Refus net, pas d'armement : il n'y a
-   * rien à charger au prochain démarrage. L'échantillonneur (moteur -2) passe
-   * au-dessus de cette garde — c'est lui qui reste. */
-  if (!syntheseLourdeDisponible()) { derniereBasc = Bascule::Echec; return false; }
-  if (!ensureStarted()) { derniereBasc = Bascule::Echec; return false; }
-
-  // Garde d'allocation à chaud — voir l'en-tête. Si Plaits est déjà résident,
-  // plaitsAlloue() sort immédiatement et rien n'est pris au tas : on ne teste
-  // donc le seuil que dans le cas où il y a vraiment 16 ko à trouver.
-  // ELLE PASSE AVANT arreterSampler() : un refus doit laisser le boîtier
-  // EXACTEMENT dans l'état où il était. Couper l'échantillon puis refuser
-  // d'allouer Plaits, ce serait rendre la carte muette jusqu'au redémarrage.
-  if (!plaitsVoix) {
-    const uint32_t bloc = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL);
-    if (bloc < seuilBasculeChaud()) {
-      /* ARMEE : le prochain demarrage l'allouera sur un tas vierge — si la
-       * composition ouverte l'emploie, puisqu'il s'en deduit (§187). */
-      derniereBasc = Bascule::Armee;
-      Serial.printf("[audio] bascule REFUSEE a chaud : plus gros bloc %lu o < %lu.\n"
-                    "        Le moteur %d viendra au prochain demarrage, si la composition l'emploie.\n",
-                    (unsigned long)bloc, (unsigned long)seuilBasculeChaud(), moteur);
-      return false;
-    }
-  }
-  if (moteurCourant == -2) arreterSampler();
-  if (!plaitsAlloue()) { derniereBasc = Bascule::Echec; return false; }
-  derniereBasc = Bascule::Appliquee;
-  plaitsPatch.engine = moteur;
-  moteurCourant = moteur;
+  if (moteur != -1) return false;
+  arreterEchantillon();
   return true;
 }
 
 /* UNE AUTRE COMPOSITION S'OUVRE (§186, §187) : comme au demarrage, le moteur
- * qu'elle emploie se prepare — ses sons en memoire, le clavier sur le premier ;
- * son moteur de synthese, si le tas le permet (sinon il viendra au prochain
- * demarrage, deduit de ses cues). RIEN NE SE DEMOLIT : l'I2S reste ouvert, un
+ * qu'elle emploie se prepare — ses sons en memoire, le clavier sur le premier.
+ * RIEN NE SE DEMOLIT : l'I2S reste ouvert, un
  * moteur resident le reste — liberer puis reallouer a chaque changement, c'est
  * hacher le tas qu'un spectacle entier doit garder. Ce qui jouait se tait, et
  * le clavier revient « sur cue », comme a l'allumage : une cue l'armera. */
@@ -3535,40 +3208,11 @@ void preparer(int moteur, const char* son) {
     String raison;
     if (!setSampler(son, raison))
       Serial.printf("[audio] composition ouverte : lecteur non arme — %s\n", raison.c_str());
-  } else if (moteur >= 0) {
-    setEngine(moteur);
   }
   Serial.printf("[audio] composition ouverte : elle emploie %s\n", decrire(moteur, son).c_str());
 }
 
 int engine() { return moteurCourant; }
-Bascule derniereBascule() { return derniereBasc; }
-
-void setParams(const Params& p) {
-  /* The synth voice of the cue that plays (§210, §212). */
-  const int8_t sv = slots[_slotIci()].synth, sv2 = slots[_slotIci()].synth2;
-  if (sv >= 0) SynthVoice::setParams((uint8_t)sv, p);
-  if (sv2 >= 0) SynthVoice::setParams((uint8_t)sv2, p);   // its second voice (§214)
-  // Écriture directe : ce sont des float alignés, lus par la tâche audio au
-  // bloc suivant. Un verrou coûterait plus cher que le pire cas — un bloc rendu
-  // avec un mélange de l'ancien et du nouveau réglage, soit 2,5 ms.
-  plaitsPatch.harmonics  = constrain(p.harmonics, 0.0f, 1.0f);
-  plaitsPatch.timbre     = constrain(p.timbre,    0.0f, 1.0f);
-  plaitsPatch.morph      = constrain(p.morph,     0.0f, 1.0f);
-  plaitsPatch.decay      = constrain(p.decay,     0.0f, 1.0f);
-  plaitsPatch.lpg_colour = constrain(p.lpgColour, 0.0f, 1.0f);
-  /* BOURDON. Ecriture directe elle aussi : `trigger_patched` est un bool lu par
-   * la tache audio au bloc suivant, meme regle que les continus ci-dessus. Le
-   * voulu est garde a part pour survivre a une reallocation. */
-  droneVoulu = (p.drone >= 0.5f);
-  plaitsMod.trigger_patched = !droneVoulu;
-}
-
-Params params() {
-  return Params{ plaitsPatch.harmonics, plaitsPatch.timbre, plaitsPatch.morph,
-                 plaitsPatch.decay, plaitsPatch.lpg_colour,
-                 droneVoulu ? 1.0f : 0.0f };
-}
 
 /* Volume de sortie, 0..1 — voir AudioEngine.h. Borne ici et nulle part ailleurs :
  * une valeur hors plage venue du reseau ne doit pas atteindre la boucle audio. */
@@ -3631,8 +3275,6 @@ uint32_t silenceDepuisMs() {
 Metriques metriques() {
   Metriques m{};
   m.moteur       = moteurCourant;
-  m.plaitsPret   = (plaitsVoix != nullptr);
-  m.plaitsOctets = plaitsOctets;
   m.cyclesParEch = cyclesEch;
   m.demarre           = demarre;
   m.heapAvantInit     = heapAvant;
@@ -3647,7 +3289,6 @@ Metriques metriques() {
   // Plancher historique : si ce chiffre frôle zéro, le crash est un épuisement
   // du tas, pas un chien de garde. C'est la mesure qui départage.
   m.heapMiniJamais    = heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL);
-  m.seuilBascule      = seuilBasculeChaud();
   m.bootEssais        = essaisAuBoot;
   m.bootCoupe         = restaurationCoupee;
   m.silence           = gSilence;

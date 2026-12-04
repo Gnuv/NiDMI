@@ -6,7 +6,7 @@
  * tables run from PSRAM: all 24 engines, never the light image the firmware once carried (-DPLAITS_LEGER, gone with it).
  *
  * The sources in plaits/ are Plaits' own (eurorack 08460a6, plaits/dsp and plaits/resources), untouched, but for
- * user_data.h's printf (the -DTEST mocks call it without including it); stmlib is PlaitsDSP's (-DTEST: its portable C).
+ * user_data.h's printf (the -DTEST mocks call it without including it); stmlib is the firmware's (src/stmlib, -DTEST: its portable C).
  *
  * What the voice does, as the synth voice of the card did (§209-214):
  *   - monophonic, a note retriggers it (the card plays `voices` of them, 1 or 2 taking turns);

@@ -5,7 +5,7 @@
  *
  * The sources in mi/ are Clouds' own (eurorack 08460a6: clouds/dsp, dsp/fx, dsp/pvoc, resources), the
  * includes flattened, the headers prefixed, the .cc named .inc (CloudsSources.cpp, one unit at -O3),
- * the debug pin's include removed; and stmlib's shy_fft.h (PlaitsDSP's stmlib has no fft/). One fix: in
+ * the debug pin's include removed; and stmlib's shy_fft.h (the firmware's src/stmlib has no fft/). One fix: in
  * clouds_window.h, Window::Start() arms the window (done_ = false) — as written, the stretch mode was silent.
  *
  * Clouds RUNS AT ITS OWN 32 kHz, as Elements (§386): what comes in is low-passed at 14 kHz (two biquads,

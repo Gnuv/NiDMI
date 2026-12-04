@@ -1,12 +1,12 @@
 #pragma once
 /* WHAT EACH BLOCK LOADS, LIVE (MESURES §235). The app shows, on each block of the grid, the share
- * of its core the block took over the last second — a sample voice's sound, a play list, a kit, a
- * Plaits voice, an effect — beside the two cores' load of the menu bar (NIDMI_CPU).
+ * of its core the block took over the last second — a sample voice's sound, a play list, a kit, an
+ * instrument module, an effect — beside the two cores' load of the menu bar (NIDMI_CPU).
  *
  * The cycles are the ones ProcessCosts already counts (§231): no clock read is added. They are
  * summed by block id (the composition's block, the head of its chain: the `bloc=`, `lbloc=`,
- * `sfzbloc=`, `synthbloc=` of the cue line, an effect's block of `fx=`), each core in its own
- * table, ONE writer each — the audio task on core 1, the synth task on core 0 —, read by the loop
+ * `sfzbloc=` of the cue line, an instrument's of `inst=`, an effect's of `fx=`), each core in its
+ * own table, ONE writer each — today the audio task on core 1 alone —, read by the loop
  * once a second. Measured only while a tab follows the load (CPU_LOAD:1): otherwise a writer
  * returns at its first instruction.
  *
@@ -17,7 +17,7 @@
 
 namespace BlockLoads {
 
-constexpr uint8_t MAX = 28;              // both tables: 24 entries on core 1, 4 on core 0
+constexpr uint8_t MAX = 24;              // both tables: 24 entries on core 1, none on core 0
 
 struct Load {
   uint32_t block;
@@ -36,7 +36,7 @@ bool enabled();
 /* Each block that played since the last call, and its share of its core over `elapsedUs`. */
 uint8_t take(Load* out, uint8_t max, uint32_t elapsedUs);
 
-// ── Audio task (core 1), synth task (core 0) ─────────────────────────────────
+// ── Audio task (core 1) ──────────────────────────────────────────────────────
 /* `block` took `cycles` of `core` (0 or 1). Each core's only writer calls it; block 0 is none. */
 void add(uint8_t core, uint32_t block, uint32_t cycles);
 

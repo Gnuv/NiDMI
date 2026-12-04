@@ -321,7 +321,7 @@ def main():
         with open(cpp, "w") as f:
             f.write(src)
         extra = ml.sources(m, folder)
-        inc = ["-I", ml.PLAITSDSP_SRC, "-DTEST"] if m.get("stmlib") else []
+        inc = ["-I", folder, "-I", ml.STMLIB_ROOT, "-DTEST"] if m.get("stmlib") else []   # its own tree too
         cc = subprocess.run(["c++", "-std=c++17", "-O2", "-Wall", "-Wno-unused-function", "-I", ml.MODULES_DIR]
                             + inc + ["-o", exe, cpp] + extra, capture_output=True, text=True)
         if cc.returncode:

@@ -6,7 +6,6 @@
 #include "../Globals.h"
 #include "../audio/AudioEngine.h"
 #include "../audio/SfzStore.h"
-#include "../audio/SynthVoice.h"   // the synth voice beside the sampler (§210)
 #include "../audio/Effects.h"      // the low-pass and the reverb (§210)
 #include "../audio/Instruments.h"  // the instrument modules (§378)
 #include "../audio/AudioIn.h"      // the AMYboard's audio input (MESURES §348)
@@ -156,14 +155,14 @@ String _valeurDe(const String& params, const char* cle) {
  * Reechantillonnees par l'app (voir CueStore.h), donc ici : un tableau de
  * nombres par parametre, et une interpolation lineaire sur la duree de la cue.
  * Borne, and in PSRAM (§271): the card's internal RAM is the scarce resource, and only the loop
- * reads them, every 20 ms. Plaits' continuous params and volume, then a block's: "gain@<block>"
- * (a player's, a list's, a kit's volume) and an effect's "lp_cutoff@<block>"… */
+ * reads them, every 20 ms. The output volume, then a block's: "gain@<block>" (a player's, a list's,
+ * a kit's, a module's volume) and a module's parameter "lp_cutoff@<block>"… */
 namespace {
   constexpr uint8_t kMaxCourbes = 12;
   constexpr uint8_t kMaxPoints  = 128;   // one every 0.25 s, the app sends 32 to 128 (§274)
   struct Courbe {
     char     param[12] = {0};
-    uint32_t bloc = 0;                   // after "@": the block it drives, 0 = Plaits' own names
+    uint32_t bloc = 0;                   // after "@": the block it drives, 0 = the card's own (volume)
     uint8_t  n = 0;
     float    v[kMaxPoints] = {0};
   };
@@ -196,7 +195,7 @@ namespace {
     if (_slotSortantes < 0 || _dureeSortantes <= 0.0f) _nSortantes = 0;
   }
 
-  /* "harmonics:0.1,0.2;volume:1.0,0.9" — analyse a l'ACTIVATION de la cue,
+  /* "lp_cutoff@12:0.1,0.2;volume:1.0,0.9" — analyse a l'ACTIVATION de la cue,
    * jamais dans la boucle : un changement de cue est rare, la boucle ne l'est
    * pas. */
   void _analyserCourbes(const String& spec) {
@@ -254,13 +253,10 @@ namespace {
    * in its Release. A block's gain and an effect's parameter reach that slot's only — a block that
    * goes on has passed into the arriving slot (switchSlots), the leaving curve no longer drives it.
    * `instant`: at the cue's start, the voices take the curve's value at once, without the 10 ms
-   * glide — a curve from 0 began with a burst at the cue's own gain. The output volume
-   * (Plaits' old « volume ») is the cue that plays', never the leaving one's. */
+   * glide — a curve from 0 began with a burst at the cue's own gain. The output volume is the
+   * cue that plays', never the leaving one's. */
   void _appliquerAutomation(const Courbe* courbes, uint8_t nCourbes, int8_t slot, float t, bool instant) {
     if (!nCourbes || slot < 0) return;
-    const int8_t sv = AudioEngine::synthDuSlot((uint8_t)slot), sv2 = AudioEngine::synth2DuSlot((uint8_t)slot);
-    AudioEngine::Params p = (sv >= 0) ? SynthVoice::params((uint8_t)sv) : AudioEngine::params();
-    bool toucheParams = false;
     for (uint8_t k = 0; k < nCourbes; k++) {
       const float v = _valeurA(courbes[k], t);
       const char* n = courbes[k].param;
@@ -272,22 +268,8 @@ namespace {
         else if (Instruments::isParam(n)) Instruments::setParam(n, v, (uint8_t)(1u << slot), 0, bl);   // §378
         continue;
       }
-      if      (!strcmp(n, "harmonics"))  { p.harmonics = v; toucheParams = true; }
-      else if (!strcmp(n, "timbre"))     { p.timbre    = v; toucheParams = true; }
-      else if (!strcmp(n, "morph"))      { p.morph     = v; toucheParams = true; }
-      else if (!strcmp(n, "decay"))      { p.decay     = v; toucheParams = true; }
-      else if (!strcmp(n, "lpg_colour")) { p.lpgColour = v; toucheParams = true; }
-      else if (!strcmp(n, "drone"))      { p.drone     = v; toucheParams = true; }
-      else if (!strcmp(n, "volume"))     { if (slot == AudioEngine::slotCourant()) AudioEngine::setVolume(v); }
-      else if (!strcmp(n, "synthgain")) {                                                       // §210
-        for (const int8_t s : {sv, sv2})
-          if (s >= 0) SynthVoice::setVoiceGain((uint8_t)s, v);
-      }
+      if (!strcmp(n, "volume") && slot == AudioEngine::slotCourant()) AudioEngine::setVolume(v);
     }
-    if (!toucheParams) return;
-    if (slot == AudioEngine::slotCourant()) { AudioEngine::setParams(p); return; }
-    for (const int8_t s : {sv, sv2})
-      if (s >= 0) SynthVoice::setParams((uint8_t)s, p);
   }
 }
 
@@ -316,8 +298,6 @@ int8_t _slotScriptsSortants = -1;      // the slot whose cue links are the leavi
 /* The audio task drained the slot: the loop disarms what it armed there, and frees it. */
 static void _nettoyerSlot(uint8_t s) {
   if (_slotScriptsSortants == (int8_t)s) { g_midiRouter.fermerSortie(); _slotScriptsSortants = -1; }
-  for (const int8_t sv : {AudioEngine::synthDuSlot(s), AudioEngine::synth2DuSlot(s)})
-    if (sv >= 0) { String r; SynthVoice::configure((uint8_t)sv, -1, 0, 0, 1.0f, r); }
   bool kits = false;
   for (uint8_t i = 0; i < AudioEngine::KITS_PER_SLOT; i++) {
     const int8_t k = AudioEngine::kitDuSlot(s, i);
@@ -385,8 +365,7 @@ static void _routerSlot(uint8_t s, const String& params) {
 }
 
 /* WHAT GOES ON (§212, §238): what the leaving slot plays that the arriving cue plays too — a kit
- * (the same kit for the same block), the synth voice (the same block), a play list (the same
- * block). Handed over at the switch, with its ringing voices. */
+ * (the same kit for the same block), a play list (the same block). Handed over at the switch, with its ringing voices. */
 static AudioEngine::HandOver _continued(uint8_t from, const Cue& c) {
   AudioEngine::HandOver h;
   if (c.engine != -2) return h;
@@ -408,9 +387,6 @@ static AudioEngine::HandOver _continued(uint8_t from, const Cue& c) {
       }
     }
   }
-  const uint32_t bs = (uint32_t)_valeurDe(c.params, "synthbloc").toInt();
-  const int8_t a1 = AudioEngine::synthDuSlot(from);
-  h.synth = _valeurDe(c.params, "synth").length() && bs && a1 >= 0 && SynthVoice::bloc((uint8_t)a1) == bs;
   if (_valeurDe(c.params, "liste").length()) {
     const String blocs = _valeurDe(c.params, "lbloc");
     for (uint8_t i = 0; i < AudioEngine::LISTES_MAX; i++) h.lists[i] = (uint32_t)_field(blocs, i).toInt();
@@ -565,17 +541,12 @@ void _appliquer(const Cue& c) {
      * `bloc=` porte l'identifiant du bloc de chaque son (MESURES §165), sans
      * completion : c'est par lui que le volume retrouve une voix qui joue. */
     String noms, boucles, gains, blocs, cheminSfz, blocSfz, gainSfz;
-    /* §210: the channels of the keyboard and of the kit, and the synth voice. */
-    String canalClavier, canalSfz, synth, synthBloc, synthCanal, synthGain;
+    /* §210: the channels of the keyboard and of the kit. */
+    String canalClavier, canalSfz;
     /* The audio input (AudioIn.h): its block, its gain, its side. */
     String ainBloc, ainGain, ainSrc;
     /* Module instruments (`inst=`, §378): they play only once the audio runs (§404). */
     bool instruments = false;
-    /* §214: the synth voice's options — two voices taking turns, the velocity gain. */
-    uint8_t synthPoly = 1;
-    bool    synthVelo = false;
-    AudioEngine::Params synthParams = AudioEngine::params();
-    bool synthParamsVus = false;
     bool surCue = true;      // defaut : le comportement d'origine de play-sf
     uint8_t polyClavier = AudioEngine::KEYBOARD_POLY_DEFAULT;   // the keyboard's polyphony (§219)
     String polysSfz;                                            // each kit's, 0 = every voice (§220)
@@ -598,27 +569,10 @@ void _appliquer(const Cue& c) {
         else if (cle == "sfzpoly") { polysSfz = kv.substring(eq + 1); polysSfz.trim(); }     // §220
         else if (cle == "keych")   { canalClavier = kv.substring(eq + 1); canalClavier.trim(); }
         else if (cle == "keypoly") polyClavier = (uint8_t)kv.substring(eq + 1).toInt();      // §219
-        else if (cle == "synth")     { synth = kv.substring(eq + 1); synth.trim(); }
-        else if (cle == "synthbloc") { synthBloc = kv.substring(eq + 1); synthBloc.trim(); }
-        else if (cle == "synthch")   { synthCanal = kv.substring(eq + 1); synthCanal.trim(); }
-        else if (cle == "synthgain") { synthGain = kv.substring(eq + 1); synthGain.trim(); }
-        else if (cle == "synthpoly") synthPoly = (uint8_t)kv.substring(eq + 1).toInt();     // §214
-        else if (cle == "synthvelo") synthVelo = kv.substring(eq + 1).toInt() != 0;         // §214
         else if (cle == "inst")    { String v = kv.substring(eq + 1); v.trim(); instruments = v.length() > 0; }
         else if (cle == "ain")     { ainBloc = kv.substring(eq + 1); ainBloc.trim(); }
         else if (cle == "aingain") { ainGain = kv.substring(eq + 1); ainGain.trim(); }
         else if (cle == "ainsrc")  { ainSrc  = kv.substring(eq + 1); ainSrc.trim(); }
-        else if (cle == "harmonics" || cle == "timbre" || cle == "morph" || cle == "decay"
-                 || cle == "lpg_colour" || cle == "drone") {
-          const float v = kv.substring(eq + 1).toFloat();
-          if      (cle == "harmonics")  synthParams.harmonics = v;
-          else if (cle == "timbre")     synthParams.timbre    = v;
-          else if (cle == "morph")      synthParams.morph     = v;
-          else if (cle == "decay")      synthParams.decay     = v;
-          else if (cle == "lpg_colour") synthParams.lpgColour = v;
-          else                          synthParams.drone     = v;
-          synthParamsVus = true;
-        }
         else if (cle == "oncue")  surCue = (kv.substring(eq + 1).toFloat() >= 0.5f);
         else if (cle == "volume") AudioEngine::setVolume(kv.substring(eq + 1).toFloat());
       }
@@ -644,48 +598,7 @@ void _appliquer(const Cue& c) {
     /* (The group of every instrument block, and the effects: posted with the slot, before it
      * arrived — _routerSlot, §238.) */
 
-    /* THE SYNTH VOICE OF THE CUE (§210): beside the sampler, no longer instead of
-     * it. A cue without `synth=` silences the voice (its state stays in PSRAM).
-     * Before the sampler: a cue with only a synth arms the reader too
-     * (lecteurPret). */
-    {
-      String raison;
-      if (synth.length()) {
-        /* The slot's voices: the leaving cue's if it is the same block (handed over at the
-         * switch, they go on — §238); else a free one — or the leaving cue's SECOND voice, which
-         * it gives up (§212, §214). */
-        const uint32_t bs = (uint32_t)synthBloc.toInt();
-        int8_t v1 = -1, v2 = -1;
-        if (suite.synth) {
-          v1 = AudioEngine::synthDuSlot(ns);
-          v2 = AudioEngine::synth2DuSlot(ns);
-        } else {
-          const int8_t a2 = AudioEngine::synth2DuSlot(autre);
-          v1 = AudioEngine::voixSynthLibre();
-          if (v1 < 0 && a2 >= 0) { v1 = a2; AudioEngine::fixerSynth2Slot(autre, -1); }
-        }
-        if (v1 >= 0) {
-          AudioEngine::fixerSynthSlot(ns, v1);
-          AudioEngine::fixerSynth2Slot(ns, v2);
-          if (!SynthVoice::configure((uint8_t)v1, synth.toInt(), bs, (uint8_t)synthCanal.toInt(),
-                                     synthGain.length() ? synthGain.toFloat() : 1.0f, raison))
-            Serial.printf("[cues] synth voice refused: %s\n", raison.c_str());
-          /* After configure: the voice's first allocation puts its patch to the defaults. */
-          if (synthParamsVus) AudioEngine::setParams(synthParams);   // the slot's voices, now its own
-          SynthVoice::setVelocityGain((uint8_t)v1, synthVelo);
-          /* Two voices: the second a clone of the first — taken now if one is free, else when the
-           * leaving cue lets its voice go (_servirReleases). A handed-over second voice is cloned
-           * again: the engine or the parameters may have changed. */
-          AudioEngine::fixerVoixVoulues(ns, synthPoly);
-          if (v2 >= 0 && synthPoly >= 2) { String r; SynthVoice::clone((uint8_t)v1, (uint8_t)v2, r); }
-          AudioEngine::ajusterVoix(ns);
-        } else {
-          Serial.println("[cues] synth voice refused: both voices are held");
-        }
-      }
-    }
-
-    if (!noms.length() && !listes && !cheminSfz.length() && !synth.length() && !ainBloc.length()
+    if (!noms.length() && !listes && !cheminSfz.length() && !ainBloc.length()
         && !instruments) {
       Serial.println("[cues] aucun echantillon nomme");
     } else {
@@ -811,40 +724,6 @@ void _appliquer(const Cue& c) {
       AudioEngine::preloadLists(String());
   }
 
-  // 2. L'audio, s'il y en a. Une carte sans moteur audio ecrit engine = -1 et
-  //    ne paye rien de tout ceci.
-  if (c.engine >= 0) {
-    AudioEngine::setEngine(c.engine);
-    if (c.params.length()) {
-      AudioEngine::Params p = AudioEngine::params();
-      /* Le VOLUME voyage dans la meme chaine de parametres mais ne vit pas dans
-       * `Params` : c'est un gain de SORTIE, pas un reglage de Plaits. On le
-       * retient a part, et on ne l'applique que s'il etait present — une cue
-       * qui n'en parle pas ne doit pas remettre le gain a une valeur par
-       * defaut, elle doit laisser celui d'avant. */
-      float volumeCue = -1.f;
-      int debut = 0;
-      while (debut < (int)c.params.length()) {
-        int fin = c.params.indexOf(';', debut);
-        if (fin < 0) fin = c.params.length();
-        String kv = c.params.substring(debut, fin);
-        const int eq = kv.indexOf('=');
-        if (eq > 0) {
-          String cle = kv.substring(0, eq);       cle.trim();
-          const float v = kv.substring(eq + 1).toFloat();
-          if      (cle == "harmonics")  p.harmonics = v;
-          else if (cle == "timbre")     p.timbre    = v;
-          else if (cle == "morph")      p.morph     = v;
-          else if (cle == "decay")      p.decay     = v;
-          else if (cle == "lpg_colour") p.lpgColour = v;
-          else if (cle == "volume")     volumeCue   = v;
-        }
-        debut = fin + 1;
-      }
-      AudioEngine::setParams(p);
-      if (volumeCue >= 0.f) AudioEngine::setVolume(volumeCue);
-    }
-  }
   /* THE CURVES AT t = 0 (§274), once the cue's voices, kits and effects are there: they began at
    * the cue's own values until the loop's first tick, 20 ms later. */
   if (_dureeCourbes > 0.0f) _appliquerAutomation(_courbes, _nCourbes, AudioEngine::slotCourant(), 0.0f, true);
@@ -1011,16 +890,15 @@ int moteurEmploye(String& son) {
     if (!_ligneUtile(l)) return true;
     const String e = _champ(l, 3);
     const int m = e.length() ? e.toInt() : -1;
-    if (m >= 0) { moteur = m; return false; }
     if (m != -2) return true;
     const String params = _champ(l, 4);
     const String premier = _premierSon(_valeurDe(params, "sample"));
     /* Un son de play-sf, une play list (§196) ou un instrument SFZ (§207) —
        sans clavier pour le sfz : son vide. */
-    /* Or an instrument of its own: a synth voice, module instruments (§404) — without them a
+    /* Or an instrument of its own: module instruments (§404) — without them a
        composition of instruments only started bare after a restart, and played mute. */
     if (!premier.length() && !_valeurDe(params, "liste").length()
-        && !_valeurDe(params, "sfz").length() && !_valeurDe(params, "synth").length()
+        && !_valeurDe(params, "sfz").length()
         && !_valeurDe(params, "inst").length())
       return true;                               // un bloc sans son : la suivante
     son = premier;
@@ -1255,7 +1133,7 @@ void demarrer() {
  * arret, et la carte n'en faisait pas : elle appelait couperSon() ici, si bien
  * que « pause » etait un arret qui se souvenait de l'heure. Ce qui sonne
  * continue donc de sonner — une note tenue, un echantillon en cours, la sortie
- * continue de Plaits. La regle est celle du navigateur, ecrite depuis
+ * continue d'un instrument. La regle est celle du navigateur, ecrite depuis
  * longtemps : « la pause suspend le deroule temporel d'une case, pas le son ».
  *
  * L'HORLOGE DES SCRIPTS S'ARRETE, elle : un metro() est du temps qui passe.
@@ -1349,16 +1227,10 @@ void precedent() {
 }
 
 /* A SLOT DRAINED (§212) — its Release over, a cut, STOP: the loop disarms what it armed there
- * (its synth voice, its kit, its effects, its scripts) and frees it. Never the audio task. */
+ * (its kits, its instruments, its effects, its scripts) and frees it. Never the audio task. */
 static void _servirReleases() {
   for (uint8_t s = 0; s < AudioEngine::CUE_SLOTS; s++)
-    if (AudioEngine::etatSlot(s) == AudioEngine::SLOT_VIDE) {
-      _nettoyerSlot(s);
-      /* The cue that plays asked for two voices and had one: the voice the leaving cue let go
-       * becomes its second (§214). Not in _viderSlot: there, a cue is about to arrive. */
-      const int8_t sc = AudioEngine::slotCourant();
-      if (sc >= 0 && sc != (int8_t)s) AudioEngine::ajusterVoix((uint8_t)sc);
-    }
+    if (AudioEngine::etatSlot(s) == AudioEngine::SLOT_VIDE) _nettoyerSlot(s);
 }
 
 /* The new cue's clocks start at the instant the one before was DUE, not when the loop saw it:
@@ -1458,7 +1330,7 @@ void boucle() {
   const uint32_t maintenant = millis();
   /* L'AUTOMATION, bridee a 50 Hz. `boucle()` tourne a chaque tour de
    * nidmi_loop — soit des milliers de fois par seconde. Appliquer a ce
-   * rythme-la reecrirait le patch de Plaits pour rien : 20 ms suffisent
+   * rythme-la reecrirait les parametres pour rien : 20 ms suffisent
    * largement a l'oreille, et c'est deja plus fin que le tick du sequenceur du
    * navigateur.
    * THE LEAVING CUE'S CURVES (§274), on its clock, while its slot is in its Release — whatever the
@@ -1596,14 +1468,6 @@ void restaurerOptions() {
 void surChangement(void (*rappel)(const Etat&)) { VerrouSeq verrou; _rappelEtat = rappel; }
 void annoncerEtat() { VerrouSeq verrou; _annoncer(); }
 
-void setVelocityGain(bool on) {
-  VerrouSeq verrou;
-  const int8_t sc = AudioEngine::slotCourant();
-  if (sc < 0) return;
-  for (const int8_t sv : {AudioEngine::synthDuSlot((uint8_t)sc), AudioEngine::synth2DuSlot((uint8_t)sc)})
-    if (sv >= 0) SynthVoice::setVelocityGain((uint8_t)sv, on);
-}
-
 bool setBlockVoices(uint32_t bloc, int voices) {
   if (!bloc || voices < 1) return false;
   VerrouSeq verrou;
@@ -1617,12 +1481,6 @@ bool setBlockVoices(uint32_t bloc, int voices) {
       SfzStore::setMaxVoices((uint8_t)kit, (uint8_t)(voices > 255 ? 255 : voices));
       found = true;
     }
-  }
-  const int8_t sv = AudioEngine::synthDuSlot((uint8_t)sc);
-  if (sv >= 0 && SynthVoice::bloc((uint8_t)sv) == bloc) {
-    AudioEngine::fixerVoixVoulues((uint8_t)sc, (uint8_t)(voices >= 2 ? 2 : 1));
-    AudioEngine::ajusterVoix((uint8_t)sc);
-    found = true;
   }
   return found;
 }

@@ -37,6 +37,6 @@
     "commit": "08460a69a7e1f7a81c5a2abcc7189c9a6b7208d4",
     "license": "mit",
     "author": "Émilie Gillet",
-    "notes": "stmlib's shy_fft.h (stmlib e3bd7c9, eurorack's submodule) vendored in mi/: PlaitsDSP's stmlib has no fft/."
+    "notes": "stmlib's shy_fft.h (stmlib e3bd7c9, eurorack's submodule) vendored in mi/: the firmware's stmlib (src/stmlib) has no fft/."
   }
 }

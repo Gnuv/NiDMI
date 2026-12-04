@@ -3,7 +3,7 @@
 #   bash scripts/externals/build.sh <module folder | id of src/audio/modules> <out.external>
 # The folder holds its module.json and the Faust class import-faust.py drew from its .dsp
 # (import-faust.py --dir <where> for a module that is not the firmware's) — or a C++ class (kind "cpp",
-# §408) and its "sources", compiled with it as the registry does: "stmlib" (PlaitsDSP's, -DTEST), and
+# §408) and its "sources", compiled with it as the registry does: "stmlib" (the firmware's src/stmlib, -DTEST), and
 # "needs" another module's folder, taken from THIS firmware's src/audio/modules (it is not in the image's
 # source: a rebuild finds it there). A static constructor refuses the module (the loader runs none). What the module IS
 # travels in the image (describe.py). What it calls in the firmware (libm, memcpy, new/delete) is
@@ -34,7 +34,7 @@ if [ "$KIND" = cpp ]; then
   IFS='|' read -r STM ROLE BUS < <(python3 -c '
 import json,sys; m=json.load(open(sys.argv[1]))
 print("|".join(["1" if m.get("stmlib") else "", m.get("role","fx"), "1" if m.get("bus") else ""]))' "$SRC/module.json")
-  [ -n "$STM" ] && CXX+=(-I "$HOME/Documents/Arduino/libraries/PlaitsDSP/src" -DTEST)
+  [ -n "$STM" ] && CXX+=(-I "$ROOT/src" -DTEST)
   CXX+=(-I "$SRC" -I "$W/tree/up")
   DEFS_OPS=(-DMODULE_CPP -DMODULE_HEADER="\"$SRC/$HEADER\"" -DMODULE_CLASS=$CLASS)
   [ "$ROLE" = inst ] || DEFS_OPS+=(-DMODULE_NOTE=nullptr)
@@ -53,7 +53,7 @@ for g in m.get("sources") or []:
     hit = sorted(glob.glob(os.path.join(sys.argv[1], g))) or sorted(glob.glob(os.path.join(sys.argv[2], "tree", "up", g)))
     if not hit: sys.exit("source introuvable : " + g)
     print("\n".join(hit))
-if m.get("stmlib"): print("\n".join(os.path.join(ml.PLAITSDSP_SRC, f) for f in ml.STMLIB_SOURCES))' "$SRC" "$W" "$ROOT")
+if m.get("stmlib"): print("\n".join(os.path.join(ml.STMLIB_ROOT, f) for f in ml.STMLIB_SOURCES))' "$SRC" "$W" "$ROOT")
 else
   # Its class, where it stands: the architecture named from the folder's own place (two up) becomes a bare name.
   sed 's|#include "../../faust/FaustArch.h"|#include "FaustArch.h"|' "$SRC/$HEADER" > "$W/$HEADER"

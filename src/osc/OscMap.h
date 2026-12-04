@@ -5,7 +5,7 @@
  *
  * TWO TABLES, by what the target is:
  *   - the COMPOSITION's — a parameter of the engine (an effect's lp_cutoff, an instrument's, a block's
- *     gain@<id>, the synth voice's, a script's): its `osc.txt`, beside `cc.txt`, reloaded with it;
+ *     gain@<id>, a script's): its `osc.txt`, beside `cc.txt`, reloaded with it;
  *   - the INTERFACE's — a gesture of the card, `sys.*` (transport, compositions, the test lane, talk): NVS
  *     « nidmi » key « oscmap », so it travels with the .interface, whatever composition is open.
  * One line an address: `<address>:<target>:<min>:<max>:<group>` — the address is all before the last four

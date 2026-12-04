@@ -7,7 +7,7 @@
  *
  * The sources in mi/ are Elements' own (eurorack 08460a6, elements/dsp, dsp/fx and resources), the includes
  * flattened, the headers prefixed, the .cc named .inc (ElementsSources.cpp, one unit at -O3), the
- * debug pin's include removed, two set_resolution added (below). stmlib is PlaitsDSP's (-DTEST).
+ * debug pin's include removed, two set_resolution added (below). stmlib is the firmware's src/stmlib (-DTEST).
  *
  * Elements RUNS AT ITS OWN 32 kHz (§386, Gaël's choice): its tables, its decays, its reverb are computed
  * for that rate, and at the card's 44.1 kHz it cost 120 % of core 1 (its resonator: 52 modes, "runs with

@@ -26,7 +26,6 @@
 #include "audio/Instruments.h" // the instrument modules' (§378)
 #include "audio/SfzStore.h"
 #include "audio/SampleStore.h"
-#include "audio/SynthVoice.h"   // with the kits and the sounds: who holds the memory (§217)
 #include "audio/ProcessCosts.h"
 #include "audio/CardText.h"     // what talk says of the card (§410)
 #include "audio/TestLane.h"     // the test lane (§412)
@@ -318,7 +317,7 @@ static void announceLoad() {
 
 /* THE MEMORY OF THE CARD (§217), for the app's menu bar, beside the load: the PSRAM and who holds it
  * — the SFZ kits against THEIR budget (a kit beyond it is refused), the sounds of storage and of the SD,
- * the heads of the SD clips against theirs, the streams' buffers, the synth voices, the reverbs — and
+ * the heads of the SD clips against theirs, the streams' buffers, the effects and the instruments — and
  * the internal RAM's largest block (what a tab's socket needs). To the tabs that follow the load, when
  * it changes (in KB) and every 10 s at the latest; at once to a tab that just asked. Never polled. */
 static volatile bool s_memoryNow = false;
@@ -335,12 +334,12 @@ static void announceMemory() {
     char frame[224];
     snprintf(frame, sizeof frame,
              "{\"psram\":[%lu,%lu,%lu],\"kits\":[%lu,%lu,%d],\"sounds\":%lu,\"heads\":[%lu,%lu],"
-             "\"streams\":%lu,\"synth\":%lu,\"fx\":%lu,\"inst\":%lu,\"internal\":[%lu,%lu]}",
+             "\"streams\":%lu,\"fx\":%lu,\"inst\":%lu,\"internal\":[%lu,%lu]}",
              kb(heap_caps_get_total_size(MALLOC_CAP_SPIRAM)), kb(heap_caps_get_free_size(MALLOC_CAP_SPIRAM)),
              kb(heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM)),
              kb(SfzStore::octets()), kb(SfzStore::BUDGET_PSRAM), SfzStore::enMemoire(),
              kb(SampleStore::octetsPsram()), kb(SdStream::headsBytes()), kb(SdStream::HEADS_BUDGET_BYTES),
-             kb(SdStream::streamsBytes()), kb(SynthVoice::psramBytes()), kb(Effects::psramBytes()),
+             kb(SdStream::streamsBytes()), kb(Effects::psramBytes()),
              kb(Instruments::psramBytes()),
              kb(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)),
              kb(heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)));

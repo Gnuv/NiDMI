@@ -63,7 +63,7 @@ void memoriser(const String& t) {
 }
 
 /* [min, max] at x in 0..1 (a CC's 0..127 over 127: its top reaches EXACTLY max — otherwise
- * « engine » or a number of semitones never reach their highest). */
+ * a number of semitones never reaches their highest). */
 float etaler(float x, float mn, float mx) {
     return mn + x * (mx - mn);
 }
@@ -79,18 +79,10 @@ float spreadOctaves(float x, float mn, float mx) {
 
 namespace CcMap {
 
-bool estParamAudio(const char* nom) {
-    if (!nom) return false;
-    return !strcmp(nom, "engine")    || !strcmp(nom, "harmonics") ||
-           !strcmp(nom, "timbre")    || !strcmp(nom, "morph")     ||
-           !strcmp(nom, "decay")     || !strcmp(nom, "lpg_colour");
-}
-
 /* ONE target at x (0..1) in [mn, mx] — a CC's value over 127, a learnt OSC value (OscMap, §413).
  * Apart from appliquer() so that learning uses it too: the target moves with the CC that learnt it. */
 void applyTarget(const char* cible, float x, float mn, float mx, uint8_t groupe, AudioEngine::Pour pour) {
-    /* An effect's parameter (§228): the effects of the cue the CC is for, as the synth voice
-     * below — those of its kind in the FX block's group, the affectation's (§230: a cue holds an
+    /* An effect's parameter (§228): the effects of the cue the CC is for — those of its kind in the FX block's group, the affectation's (§230: a cue holds an
      * effect per group, and the MIX zone's). */
     if (Effects::isParam(cible)) {
         const float v = Effects::inOctaves(cible) ? spreadOctaves(x, mn, mx) : etaler(x, mn, mx);
@@ -105,24 +97,13 @@ void applyTarget(const char* cible, float x, float mn, float mx, uint8_t groupe,
     }
     const float v = etaler(x, mn, mx);
     /* A block's gain (§271): "gain@<block>" — a sample player's, a play list's, a kit's or the
-     * synth voice's volume, by the fader's living path (MESURES §165). */
+     * module instrument's volume, by the fader's living path (MESURES §165). */
     if (!strncmp(cible, "gain@", 5)) {
         AudioEngine::fixerGainBloc((uint32_t)strtoul(cible + 5, nullptr, 10), v);
         return;
     }
-    if (!estParamAudio(cible)) {
-        // Parametre de script : meme chemin que /api/midi/script?params=.
-        FluxRegistry::update(cible, v);
-        return;
-    }
-    if (!strcmp(cible, "engine")) {
-        // Un CC qui balaie les moteurs demande une allocation a chaque cran :
-        // setEngine s'en garde lui-meme (il refuse sous le seuil de tas).
-        AudioEngine::setEngine((int)lroundf(v));
-        return;
-    }
-    /* The synth voice of the cue the CC is for (§212). */
-    AudioEngine::fixerParamSynth(cible, v, pour);
+    // Anything else is a script's parameter: the same path as /api/midi/script?params=.
+    FluxRegistry::update(cible, v);
 }
 
 static void poser(const Entree& e, uint8_t valeur, AudioEngine::Pour pour = AudioEngine::Pour::TOUS) {

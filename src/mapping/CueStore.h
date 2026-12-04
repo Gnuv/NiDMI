@@ -67,7 +67,7 @@ int    nombre();                       // compte les lignes utiles
 bool   lire(int index, Cue& sortie);   // decode la cue N (texte en PSRAM)
 /* LE MOTEUR QUE LA COMPOSITION EMPLOIE (MESURES §187) : celui de la premiere
  * cue qui en nomme un — -2 le lecteur d'echantillons, et `son` le premier son
- * qu'elle nomme (le clavier le jouera) ; 0..23 un moteur de synthese ; -1
+ * qu'elle nomme (le clavier le jouera) ; -1
  * aucun. DEDUIT de la liste, jamais memorise a cote : c'est ce que la carte
  * prepare au demarrage et a chaque ouverture d'une composition. */
 int    moteurEmploye(String& son);
@@ -149,12 +149,9 @@ String meterJson();
  * a snapshot the sequencer publishes each turn — the scripts read it under their own lock. */
 bool   meterGrid(int64_t& bar0Us, double& beatUs, uint8_t& num, uint8_t& den);
 
-/* The synth voice's velocity gain in the cue that plays, live (§214): 0 or 1 (each note's
- * velocity sets the level). Under the sequencer's lock: a cue that arrives picks the voices too. */
-void setVelocityGain(bool on);
 /* THE POLYPHONY OF A BLOCK, live (MESURES §220) — the inspector bar's « Voix », for every engine:
  * the block's instrument in the cue that plays — its play-sf keyboard (1..8), its SFZ kit (1..32),
- * its synth voice (1 or 2, taking turns). False: no instrument of that cue is the block's. */
+ * False: no instrument of that cue is the block's. */
 bool setBlockVoices(uint32_t bloc, int voices);
 
 }  // namespace Cues

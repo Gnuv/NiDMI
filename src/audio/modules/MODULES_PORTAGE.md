@@ -71,7 +71,7 @@ sous-dossier sans rien changer que les includes (aplatis, en-têtes préfixés �
 celui du système), ses `.cc` renommés `.inc` et inclus par UN `.cpp` qui commence par
 `#pragma GCC optimize ("O3")` (Arduino compile en -Os : Rings y prenait 107 % du cœur, 47 % en -O3). Dans
 `module.json` : `"sources": ["RingsSources.cpp"]` (ce que le banc et le navigateur compilent avec lui) et
-`"stmlib": true` pour la stmlib de Mutable Instruments (celle de PlaitsDSP, `-DTEST`). Un instrument ajoute
+`"stmlib": true` pour la stmlib de Mutable Instruments (celle du firmware, `src/stmlib/`, `-DTEST`). Un instrument ajoute
 `static void note(void* h, float freq, float gate, float gain)`. Le navigateur le compile avec emscripten
 (`build-web.py`, derrière un shim qui lui donne l'interface d'un module Faust). Un paramètre à valeurs
 nommées : `"options": ["Modal", …]`, un nom par entier de `min` à `max`, `step` 1 — l'app en fait un menu.
@@ -193,5 +193,5 @@ d'une voix ~80 ; **`sin()` ~300 par appel** — ring-mod et fm-2op, deux sinus c
 
 ## 5. Ce qui n'est pas encore un module
 
-Les instruments d'avant (play-sf, play-list, play-sfz, Plaits), les effets à entrée latérale, les modules mono, les
+Les instruments d'avant (play-sf, play-list, play-sfz — Plaits est un module, external seulement, §414), les effets à entrée latérale, les modules mono, les
 adaptateurs RNBO, Heavy et Cmajor : à venir (CONSTRUCTEUR_FIRMWARE.md, §8).

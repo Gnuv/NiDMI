@@ -1,6 +1,6 @@
 /* THE EFFECTS OF THE CARD — see Effects.h. No effect is named here: they are the modules this
  * firmware carries (src/audio/modules/, the generated registry — MESURES §284). -O3 like every
- * DSP kernel here (sfz16.c, DspBench.cpp): the regime they were measured in (MESURES §209). */
+ * DSP kernel here (sfz16.c): the regime they were measured in (MESURES §209). */
 #pragma GCC optimize ("O3")
 #include "Effects.h"
 
@@ -136,7 +136,7 @@ void parse(const String& params, Chain& c) {
 
 /* THE BACKGROUND WORK (§387): the modules with an idle() — their main loop's, as on the hardware
  * (Clouds' FFTs), and a wipe too heavy for the audio task (Clouds', Elements' 180 KB) — get it from this
- * task, core 0, priority 1 (with sd-card: under the streams, the synth voice, the MIDI; it sleeps a tick
+ * task, core 0, priority 1 (with sd-card: under the streams, the MIDI; it sleeps a tick
  * every round, so IDLE0 always runs). Started the first time such a module is built, it runs EVERY DSP
  * built of them, the effects' here and the instruments' (Instruments::background) — a wipe asked by a
  * drained slot waits for no cue; idle() returns at once when it has nothing to do. The module guards what

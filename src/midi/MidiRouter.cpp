@@ -614,7 +614,7 @@ void MidiRouter::appliquerCc(uint8_t c, uint8_t n, uint8_t v, AudioEngine::Pour 
     //    l'air de n'avoir rien fait. La cue qui joue seulement (§212) ; le groupe
     //    de la cible armee (§222).
     if (dela) CcMap::apprendre(c, n, groupe);
-    // 3. Table CC -> parametre (moteur audio ou parametre de script) : la voix Plaits
+    // 3. Table CC -> parametre (effet, instrument, gain ou parametre de script) : ceux
     //    de la cue `pour` (§212), les affectations du groupe (§222).
     CcMap::appliquer(c, n, v, pour, groupe);
     // 3b. Le lecteur SFZ : les portes locc/hicc de ses regions lisent ce CC (une

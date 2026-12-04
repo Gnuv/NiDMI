@@ -2,7 +2,7 @@
 /* THE INSTRUMENT MODULES OF THE CARD (MESURES §378): the instruments the registry carries
  * (src/audio/modules/<id>/, role "inst" — a Faust VOICE: no input, one or two outputs, and the
  * Faust convention's freq, gate and gain sliders, the note). The card plays `voices` of them per
- * block, beside the sampler, the kits and the Plaits voice, in the lane of the block's group
+ * block, beside the sampler and the kits, in the lane of the block's group
  * (Effects.h's picture: an instrument of a group with FX goes into that group's sum).
  *
  * The cue says them (engine -2), at most PER_SLOT per cue slot (§212):
@@ -24,7 +24,7 @@
  *
  * Not yet: an instrument block that goes on from the leaving cue to the arriving one starts over
  * in the arriving slot (the leaving one keeps its ringing voices through its Release) — the kits
- * and the Plaits voice are handed over (§238), these not yet. */
+ * are handed over (§238), these not yet. */
 #include <Arduino.h>
 
 namespace Instruments {

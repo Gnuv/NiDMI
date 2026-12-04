@@ -1,32 +1,30 @@
 // src/midi/CcMap.h — table CC → parametre, DANS la carte.
 //
 // Jusqu'ici le CC learn vivait entierement dans le navigateur (b.ccMappings,
-// startCCLearn) : apprendre un CC sur « harmonics » marchait tant que l'app
+// startCCLearn) : apprendre un CC marchait tant que l'app
 // etait la, et cessait des qu'on la debranchait. C'est exactement ce que la
 // regle du headless interdit — la carte doit continuer sans personne.
 //
 // Cote carte, un CC entrant n'allait qu'au ComponentManager (LEDs appairees).
 // Rien ne le reliait a un parametre. Cette table est ce lien.
 //
-// DEUX FAMILLES DE CIBLES, une seule table :
-//   - parametres du MOTEUR AUDIO : engine, harmonics, timbre, morph, decay,
-//     lpg_colour — appliques par AudioEngine::setParams / setEngine ;
+// LES FAMILLES DE CIBLES, une seule table :
 //   - parametres de SCRIPT : n'importe quel nom lu par r("param","nom",…) dans
 //     un .nms — ecrits dans le FluxRegistry, exactement comme le fait
 //     /api/midi/script?params=. Un bloc transpose se pilote donc au CC.
-// La cible decide seule de sa famille (voir estParamAudio) : l'app n'a pas a
+// La cible decide seule de sa famille : l'app n'a pas a
 // dire laquelle, et un futur parametre de script ne demande aucun code ici.
 //
 // A THIRD FAMILY (§228): the effects' parameters — lp_cutoff, lp_q, rv_wet, rv_decay,
 // rv_damp (Effects::isParam). The app names an FX block's parameter so, its prefix
-// saying the effect: the reverb's « decay » is rv_decay, never the synth's decay. Like a
-// synth parameter, it moves the effects of the cue the CC is for; the cutoff by octaves —
+// saying the effect: the reverb's « decay » is rv_decay, never an instrument's. It moves
+// the effects of the cue the CC is for; the cutoff by octaves —
 // those of its kind in the affectation's group, the FX block's (§230).
 //
 // PERSISTANCE : la table est celle de la COMPOSITION OUVERTE — son cc.txt
 // (CONVERGENCE §9.7, MESURES §187). Elle vivait en NVS, commune a toute la
 // carte : ouvrir une autre composition gardait les potentiometres de la
-// precedente, et un CC appris sur « harmonics » visait le moteur d'une piece qui
+// precedente, et un CC appris visait le moteur d'une piece qui
 // n'en avait plus. Les CC appris visent des parametres du moteur : ils sont a la
 // composition, comme ses cues. Une affectation par ligne, sous un en-tete qui
 // dit le format — le fichier se lit dans le Finder, sans NiDMI.
@@ -59,8 +57,8 @@ void recharger();
 
 // Un CC vient d'arriver. Applique toutes les affectations qui le visent
 // (plusieurs cibles peuvent partager un CC) et renvoie leur nombre.
-/* `pour` (§212): the branch of the chain it came out of — the synth parameters go to that
- * cue's voice; the script parameters to the registry, which both cues read. `groupe` (§222):
+/* `pour` (§212): the branch of the chain it came out of — an effect's or an instrument's
+ * parameters go to that cue's; the script parameters to the registry, which both cues read. `groupe` (§222):
  * the group whose scripts it came out of — the affectations of that group, and those of
  * group 0. */
 int appliquer(uint8_t canal, uint8_t cc, uint8_t valeur,
@@ -99,9 +97,5 @@ void   vider();
  * with its value over 127; a learnt OSC address too (OscMap, §413). */
 void applyTarget(const char* target, float x, float mn, float mx, uint8_t group,
                  AudioEngine::Pour pour = AudioEngine::Pour::TOUS);
-
-// Vrai si le nom designe un parametre du moteur audio (les autres sont des
-// parametres de script, ecrits dans le FluxRegistry).
-bool estParamAudio(const char* nom);
 
 }  // namespace CcMap

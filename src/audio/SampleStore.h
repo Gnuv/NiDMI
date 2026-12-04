@@ -22,9 +22,9 @@
  * in chunks). A name that storage already holds wins. Sounds too long for PSRAM
  * are STREAMED (SdStream.h) and keep only their header here.
  *
- * Coût en RAM interne : quelques centaines d'octets. À comparer aux 26 632 o de
- * Plaits — c'est ce qui permet au lecteur d'échantillons de cohabiter avec le
- * service de l'interface sans la dégrader.
+ * Coût en RAM interne : quelques centaines d'octets — c'est ce qui permet au
+ * lecteur d'échantillons de cohabiter avec le service de l'interface sans la
+ * dégrader.
  */
 #pragma once
 #include <Arduino.h>
