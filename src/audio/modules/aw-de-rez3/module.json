@@ -1,0 +1,50 @@
+{
+  "id": "aw-de-rez3",
+  "label": "Dé-résolution 3",
+  "role": "fx",
+  "family": "lo-fi",
+  "external": true,
+  "kind": "cpp",
+  "class": "AwDeRez3",
+  "header": "AwDeRez3.h",
+  "sources": [],
+  "prefix": "awdr3",
+  "inputs": 2,
+  "outputs": 2,
+  "params": [
+    {
+      "id": "rate",
+      "label": "Taux",
+      "min": 0,
+      "max": 1,
+      "def": 1,
+      "step": 0.01
+    },
+    {
+      "id": "rez",
+      "label": "Résolution",
+      "min": 0,
+      "max": 1,
+      "def": 1,
+      "step": 0.01
+    },
+    {
+      "id": "dry_wet",
+      "label": "Mélange",
+      "min": 0,
+      "max": 1,
+      "def": 1,
+      "step": 0.01
+    }
+  ],
+  "provenance": {
+    "tool": "cpp",
+    "origin": "upstream",
+    "upstream": "https://github.com/airwindows/airwindows",
+    "upstreamModule": "DeRez3",
+    "commit": "3db867bb543dc19a334e77736873a3010e7ffa97",
+    "license": "mit",
+    "author": "Chris Johnson",
+    "notes": "Ported by AIRWINDOWS_CATALOGUE §3: float, no fpd dither, the rate the card's. Its last knob keeps upstream’s scale: up to half the wet rises over the full dry, beyond it the dry fades away."
+  }
+}
