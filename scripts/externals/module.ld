@@ -12,5 +12,8 @@ SECTIONS {
   .data ALIGN(4) : { *(.rodata .rodata.* .data .data.* .sdata .sdata.*) }
   .bss ALIGN(4) : { *(.bss .bss.* .sbss .sbss.* COMMON) }
   __image_end = .;
+  /* A static constructor would never run: the loader calls none (§408). Refused, not loaded broken. */
+  .init_array : { KEEP(*(.init_array .init_array.* .ctors .ctors.*)) }
+  ASSERT(SIZEOF(.init_array) == 0, "un constructeur statique : le chargeur ne le lance pas (MESURES 408)")
   /DISCARD/ : { *(.eh_frame*) *(.comment) *(.xtensa.info) *(.xt.*) }
 }

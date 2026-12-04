@@ -8,8 +8,22 @@
 #include "FaustModule.h"
 #include MODULE_HEADER
 
+#ifdef MODULE_CPP
+using Ops = MODULE_CLASS;                       // a C++ module: its class offers the operations (§408)
+#else
 using Ops = Modules::FaustModule<MODULE_CLASS>;
+#endif
 #include "descriptor.gen.h"
+
+#ifndef MODULE_NOTE
+#define MODULE_NOTE Ops::note
+#endif
+#ifndef MODULE_READ
+#define MODULE_READ Ops::read
+#endif
+#ifndef MODULE_IDLE
+#define MODULE_IDLE nullptr
+#endif
 
 struct ImageHeader {
   uint32_t magic, version, bytes;
@@ -27,6 +41,6 @@ struct ImageHeader {
 extern "C" __attribute__((section(".image_header"), used))
 const ImageHeader nidmi_module_header = {
   0x444F4D4E /* "NMOD" */, 3, Ops::bytes(),
-  Ops::create, Ops::compute, Ops::clear, Ops::set, Ops::note, Ops::read, nullptr,
+  Ops::create, Ops::compute, Ops::clear, Ops::set, MODULE_NOTE, MODULE_READ, MODULE_IDLE,
   &M, DECLARED,
 };

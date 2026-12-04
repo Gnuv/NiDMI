@@ -6,8 +6,8 @@ and the text the card declares (GET /api/audio/modules, "external": true).
   describe.py <module folder> <out.h>
 
 The same rules as the registry (modulelib.check, generate-registry.py): a module that does not
-pass them is refused here. Faust modules only (kind "faust"): a C++ module's own sources are
-not built apart yet."""
+pass them is refused here. A Faust module (kind "faust") or a C++ one (kind "cpp", §408): its
+class, its "sources", "stmlib" and "needs" as the registry builds them."""
 import json
 import os
 import sys
@@ -29,8 +29,8 @@ def main(folder, out):
     with open(os.path.join(folder, "module.json"), encoding="utf-8") as f:
         m = json.load(f)
     errors = ml.check(m, folder)
-    if m.get("kind") != "faust":
-        errors.append("seul un module Faust se construit à part (kind « %s »)" % m.get("kind"))
+    if m.get("kind") not in ("faust", "cpp"):
+        errors.append("un module Faust ou C++ se construit à part, pas « %s »" % m.get("kind"))
     if errors:
         for e in errors:
             print("  ! %s : %s" % (m.get("id", folder), e), file=sys.stderr)
@@ -59,10 +59,11 @@ def main(folder, out):
         "Modules::INST_ROLE" if is_inst else "Modules::FX_ROLE", int(m.get("outputs", 2)),
         int(v.get("def", 0)), int(v.get("max", 0)), "Ops::note" if is_inst else "nullptr",
         "B" if bus else "nullptr", len(bus), "Ops::read" if bus else "nullptr"))
+    lines[-1] = lines[-1].replace(", nullptr};", ", %s};" % ("Ops::idle" if m.get("background") else "nullptr"))
     lines.append("}  // namespace")
     with open(out, "w", encoding="utf-8") as f:
         f.write("\n".join(lines) + "\n")
-    print("%s|%s|%s" % (m["id"], m["class"], m["header"]))
+    print("%s|%s|%s|%s|%s" % (m["id"], m["class"], m["header"], m["kind"], "1" if m.get("background") else ""))
     return 0
 
 

@@ -84,6 +84,7 @@ const Import LIST[] = {
   {"ceilf", (const void*)static_cast<float (*)(float)>(&ceilf)},
   {"roundf", (const void*)static_cast<float (*)(float)>(&roundf)},
   {"rintf", (const void*)static_cast<float (*)(float)>(&rintf)},
+  {"lrintf", (const void*)static_cast<long (*)(float)>(&lrintf)},     // stmlib (§408)
   {"fmodf", (const void*)static_cast<float (*)(float, float)>(&fmodf)},
   {"remainderf", (const void*)static_cast<float (*)(float, float)>(&remainderf)},
   {"sin", (const void*)static_cast<double (*)(double)>(&sin)},

@@ -23,20 +23,28 @@ IMPORT_BASE, IMPORT_STEP = 0x43000000, 0x1000
 
 
 def source_zip(folder, web=None):
-    """The module's folder, its files only (no hidden, no build output), stored, at a fixed date:
-    the same folder gives the same bytes — an image rebuilt from its own source is the same image."""
+    """The module's folder, its subfolders too (a C++ module's sources, mi/…: §408) — no hidden file, no
+    build output, not its web/ (that travels apart, below) —, DEFLATED (Elements' sources: 2.1 MB stored,
+    more than an AMYboard's storage; the card never reads them), at a fixed date and in a sorted order: the
+    same folder gives the same bytes with the same zlib — an image rebuilt from its own source is the same
+    image."""
     buf = io.BytesIO()
-    with zipfile.ZipFile(buf, "w", zipfile.ZIP_STORED) as z:
-        for name in sorted(os.listdir(folder)):
-            path = os.path.join(folder, name)
-            if name.startswith(".") or not os.path.isfile(path) or name.endswith((".o", ".elf", ".external")):
-                continue
+    names = []
+    for top, dirs, files in os.walk(folder):
+        dirs[:] = sorted(d for d in dirs if not d.startswith(".") and not (top == folder and d == "web"))
+        rel = os.path.relpath(top, folder)
+        names += [n if rel == "." else rel.replace(os.sep, "/") + "/" + n for n in files
+                  if not n.startswith(".") and not n.endswith((".o", ".elf", ".external"))]
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
+        for name in sorted(names):
             info = zipfile.ZipInfo(name, date_time=(2026, 1, 1, 0, 0, 0))
             info.external_attr = 0o644 << 16
-            z.writestr(info, open(path, "rb").read())
+            info.compress_type = zipfile.ZIP_DEFLATED
+            z.writestr(info, open(os.path.join(folder, name), "rb").read())
         for name in sorted(os.listdir(web)) if web else []:
             info = zipfile.ZipInfo("web/" + name, date_time=(2026, 1, 1, 0, 0, 0))
             info.external_attr = 0o644 << 16
+            info.compress_type = zipfile.ZIP_DEFLATED
             z.writestr(info, open(os.path.join(web, name), "rb").read())
     return buf.getvalue()
 
