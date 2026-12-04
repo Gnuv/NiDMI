@@ -1,0 +1,74 @@
+{
+  "id": "aw-y-not-notch",
+  "label": "Coupe-bande YNot",
+  "role": "fx",
+  "family": "filter",
+  "external": true,
+  "kind": "cpp",
+  "class": "AwYNotNotch",
+  "header": "AwYNotNotch.h",
+  "sources": [],
+  "prefix": "awynnt",
+  "inputs": 2,
+  "outputs": 2,
+  "params": [
+    {
+      "id": "gain",
+      "label": "Gain",
+      "min": 0,
+      "max": 1,
+      "def": 0.1,
+      "step": 0.01
+    },
+    {
+      "id": "freq",
+      "label": "Fréquence",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "reson8",
+      "label": "Résonance",
+      "min": 0,
+      "max": 1,
+      "def": 0.1,
+      "step": 0.01
+    },
+    {
+      "id": "res_edge",
+      "label": "Bord",
+      "min": 0,
+      "max": 1,
+      "def": 0.1,
+      "step": 0.01
+    },
+    {
+      "id": "output",
+      "label": "Sortie",
+      "min": 0,
+      "max": 1,
+      "def": 1,
+      "step": 0.01
+    },
+    {
+      "id": "dry_wet",
+      "label": "Mélange",
+      "min": 0,
+      "max": 1,
+      "def": 1,
+      "step": 0.01
+    }
+  ],
+  "provenance": {
+    "tool": "cpp",
+    "origin": "upstream",
+    "upstream": "https://github.com/airwindows/airwindows",
+    "upstreamModule": "YNotNotch",
+    "commit": "3db867bb543dc19a334e77736873a3010e7ffa97",
+    "license": "mit",
+    "author": "Chris Johnson",
+    "notes": "Ported by AIRWINDOWS_CATALOGUE §3: float, no fpd dither, the rate the card's."
+  }
+}
