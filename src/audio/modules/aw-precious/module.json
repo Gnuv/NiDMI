@@ -1,0 +1,58 @@
+{
+  "id": "aw-precious",
+  "label": "Precious",
+  "role": "fx",
+  "family": "distortion",
+  "external": true,
+  "kind": "cpp",
+  "class": "AwPrecious",
+  "header": "AwPrecious.h",
+  "sources": [],
+  "prefix": "awprc",
+  "inputs": 2,
+  "outputs": 2,
+  "params": [
+    {
+      "id": "hardness",
+      "label": "Dureté",
+      "min": 0,
+      "max": 1,
+      "def": 0.7,
+      "step": 0.01
+    },
+    {
+      "id": "personal",
+      "label": "Personnalité",
+      "min": 0,
+      "max": 3,
+      "def": 1,
+      "step": 0.01
+    },
+    {
+      "id": "drive",
+      "label": "Drive",
+      "min": 0,
+      "max": 3,
+      "def": 1,
+      "step": 0.01
+    },
+    {
+      "id": "output",
+      "label": "Sortie",
+      "min": 0,
+      "max": 1,
+      "def": 1,
+      "step": 0.01
+    }
+  ],
+  "provenance": {
+    "tool": "cpp",
+    "origin": "upstream",
+    "upstream": "https://github.com/airwindows/airwindows",
+    "upstreamModule": "Precious",
+    "commit": "3db867bb543dc19a334e77736873a3010e7ffa97",
+    "license": "mit",
+    "author": "Chris Johnson",
+    "notes": "Ported by AIRWINDOWS_CATALOGUE §3: float, no fpd dither, the rate the card's."
+  }
+}
