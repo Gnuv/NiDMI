@@ -1,0 +1,58 @@
+{
+  "id": "aw-fracture",
+  "label": "Fracture",
+  "role": "fx",
+  "family": "distortion",
+  "external": true,
+  "kind": "cpp",
+  "class": "AwFracture",
+  "header": "AwFracture.h",
+  "sources": [],
+  "prefix": "awfra",
+  "inputs": 2,
+  "outputs": 2,
+  "params": [
+    {
+      "id": "drive",
+      "label": "Drive",
+      "min": 0,
+      "max": 4,
+      "def": 1,
+      "step": 0.01
+    },
+    {
+      "id": "fracture",
+      "label": "Fracture",
+      "min": 1,
+      "max": 3,
+      "def": 2,
+      "step": 1
+    },
+    {
+      "id": "output",
+      "label": "Sortie",
+      "min": 0,
+      "max": 1,
+      "def": 1,
+      "step": 0.01
+    },
+    {
+      "id": "dry_wet",
+      "label": "Mélange",
+      "min": 0,
+      "max": 1,
+      "def": 1,
+      "step": 0.01
+    }
+  ],
+  "provenance": {
+    "tool": "cpp",
+    "origin": "upstream",
+    "upstream": "https://github.com/airwindows/airwindows",
+    "upstreamModule": "Fracture",
+    "commit": "3db867bb543dc19a334e77736873a3010e7ffa97",
+    "license": "mit",
+    "author": "Chris Johnson",
+    "notes": "Ported by AIRWINDOWS_CATALOGUE §3: float, no fpd dither, the rate the card's. Its drive says 0 to 4 and its fracture 1 to 3 directly (upstream: 0-1)."
+  }
+}
