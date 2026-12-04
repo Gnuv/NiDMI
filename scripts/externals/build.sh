@@ -69,7 +69,7 @@ for s in $("${P}nm" -u "$W/all.o" | awk '{print $2}'); do
   echo "$s" >> "$W/imports"; i=$((i + 1))
 done
 [ -z "${MISSING:-}" ] || { echo "$ID appelle$MISSING, que le firmware n'offre pas (src/audio/modules/Imports.cpp)"; exit 1; }
-"${P}ld" -T "$HERE/module.ld" -q --no-relax --no-warn-rwx-segments "${DEFS[@]}" --gc-sections -o "$W/m.elf" "$W/all.o"
+"${P}ld" -T "$HERE/module.ld" -q --no-relax --no-warn-rwx-segments ${DEFS[@]+"${DEFS[@]}"} --gc-sections -o "$W/m.elf" "$W/all.o"
 ABI=$(grep -o 'constexpr uint16_t ABI = [0-9]*' "$ROOT/src/audio/modules/Imports.h" | awk '{print $NF}')
 # Its version for the browser (§406): the same source, compiled by the app's build-web.py to WebAssembly.
 # Without Faust (or emscripten) here, the one it already carries (an external being rebuilt) travels again.
