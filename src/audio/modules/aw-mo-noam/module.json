@@ -1,0 +1,44 @@
+{
+  "id": "aw-mo-noam",
+  "label": "MoNoam",
+  "role": "fx",
+  "family": "utility",
+  "external": true,
+  "kind": "cpp",
+  "class": "AwMoNoam",
+  "header": "AwMoNoam.h",
+  "sources": [],
+  "prefix": "awmno",
+  "inputs": 2,
+  "outputs": 2,
+  "params": [
+    {
+      "id": "monitor",
+      "label": "Écoute",
+      "min": 0,
+      "max": 7,
+      "def": 0,
+      "step": 1,
+      "options": [
+        "Tel quel",
+        "Mono",
+        "Mono à droite",
+        "Mono à gauche",
+        "Side",
+        "Side en phase",
+        "Side à droite",
+        "Side à gauche"
+      ]
+    }
+  ],
+  "provenance": {
+    "tool": "cpp",
+    "origin": "upstream",
+    "upstream": "https://github.com/airwindows/airwindows",
+    "upstreamModule": "MoNoam",
+    "commit": "3db867bb543dc19a334e77736873a3010e7ffa97",
+    "license": "mit",
+    "author": "Chris Johnson",
+    "notes": "Ported by AIRWINDOWS_CATALOGUE §3: float, no fpd dither, the rate the card's."
+  }
+}
