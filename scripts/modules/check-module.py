@@ -370,7 +370,8 @@ def main():
             E.append("silence après le %s : %d NaN, %d infini(s)" % ("relâchement" if r.get("inst") else "bruit", s["nan"], s["inf"]))
         if s["denorm"]:
             W.append("silence après le bruit : %d valeur(s) dénormale(s) en sortie — sur la carte, une queue qui coûte" % s["denorm"])
-        if r["cleared"]["peak"] > 1e-6:
+        # A GENERATOR (MESURES §409: Test) sounds with nothing in: silence in, its signal out — by design.
+        if r["cleared"]["peak"] > 1e-6 and not m.get("generator"):
             E.append("après clear(), le silence ne donne pas le silence (crête %.3g)" % r["cleared"]["peak"])
     if not E:
         print("  ✓ exécuté : %d octets, crête %.3g au balayage, %.3g aux sauts" % (

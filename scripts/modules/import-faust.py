@@ -201,7 +201,7 @@ def main():
     m["provenance"] = old.get("provenance") or {
         "tool": "faust", "origin": o.origin, "license": o.license, "author": o.author}
     m["provenance"]["compiler"] = version
-    for k in ("upstream",):
+    for k in ("upstream", "generator"):
         if k in old:
             m[k] = old[k]
 
