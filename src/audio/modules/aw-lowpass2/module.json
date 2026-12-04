@@ -1,0 +1,58 @@
+{
+  "id": "aw-lowpass2",
+  "label": "Passe-bas 2",
+  "role": "fx",
+  "family": "filter",
+  "external": true,
+  "kind": "cpp",
+  "class": "AwLowpass2",
+  "header": "AwLowpass2.h",
+  "sources": [],
+  "prefix": "awlp2",
+  "inputs": 2,
+  "outputs": 2,
+  "params": [
+    {
+      "id": "freq",
+      "label": "Passe-bas",
+      "min": 0,
+      "max": 1,
+      "def": 1,
+      "step": 0.01
+    },
+    {
+      "id": "tight",
+      "label": "Doux/Dur",
+      "min": -1,
+      "max": 1,
+      "def": 0,
+      "step": 0.01
+    },
+    {
+      "id": "poles",
+      "label": "Pôles",
+      "min": 0,
+      "max": 4,
+      "def": 1,
+      "step": 0.01
+    },
+    {
+      "id": "dry_wet",
+      "label": "Mélange",
+      "min": 0,
+      "max": 1,
+      "def": 1,
+      "step": 0.01
+    }
+  ],
+  "provenance": {
+    "tool": "cpp",
+    "origin": "upstream",
+    "upstream": "https://github.com/airwindows/airwindows",
+    "upstreamModule": "Lowpass2",
+    "commit": "3db867bb543dc19a334e77736873a3010e7ffa97",
+    "license": "mit",
+    "author": "Chris Johnson",
+    "notes": "Ported by AIRWINDOWS_CATALOGUE §3: float, no fpd dither, the rate the card's. Its knobs say −1 to 1 (softness) and 0 to 4 (poles) directly (upstream: 0-1). Its cutoff opens fully by default (upstream: closed, the sound silenced until set)."
+  }
+}
