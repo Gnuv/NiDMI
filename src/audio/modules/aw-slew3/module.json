@@ -1,0 +1,34 @@
+{
+  "id": "aw-slew3",
+  "label": "Pente 3",
+  "role": "fx",
+  "family": "filter",
+  "external": true,
+  "kind": "cpp",
+  "class": "AwSlew3",
+  "header": "AwSlew3.h",
+  "sources": [],
+  "prefix": "aws3",
+  "inputs": 2,
+  "outputs": 2,
+  "params": [
+    {
+      "id": "clamping",
+      "label": "Limitation",
+      "min": 0,
+      "max": 1,
+      "def": 0,
+      "step": 0.01
+    }
+  ],
+  "provenance": {
+    "tool": "cpp",
+    "origin": "upstream",
+    "upstream": "https://github.com/airwindows/airwindows",
+    "upstreamModule": "Slew3",
+    "commit": "3db867bb543dc19a334e77736873a3010e7ffa97",
+    "license": "mit",
+    "author": "Chris Johnson",
+    "notes": "Ported by AIRWINDOWS_CATALOGUE §3: float, no fpd dither, the rate the card's."
+  }
+}
