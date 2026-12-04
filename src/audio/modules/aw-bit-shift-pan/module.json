@@ -1,0 +1,42 @@
+{
+  "id": "aw-bit-shift-pan",
+  "label": "Pan par décalage de bits",
+  "role": "fx",
+  "family": "spatial",
+  "external": true,
+  "kind": "cpp",
+  "class": "AwBitShiftPan",
+  "header": "AwBitShiftPan.h",
+  "sources": [],
+  "prefix": "awbsp",
+  "inputs": 2,
+  "outputs": 2,
+  "params": [
+    {
+      "id": "vol",
+      "label": "Volume",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "pan",
+      "label": "Panoramique",
+      "min": -1,
+      "max": 1,
+      "def": 0,
+      "step": 0.01
+    }
+  ],
+  "provenance": {
+    "tool": "cpp",
+    "origin": "upstream",
+    "upstream": "https://github.com/airwindows/airwindows",
+    "upstreamModule": "BitShiftPan",
+    "commit": "3db867bb543dc19a334e77736873a3010e7ffa97",
+    "license": "mit",
+    "author": "Chris Johnson",
+    "notes": "Ported by AIRWINDOWS_CATALOGUE §3: float, no fpd dither, the rate the card's."
+  }
+}
