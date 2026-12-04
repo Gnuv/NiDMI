@@ -1,0 +1,66 @@
+{
+  "id": "aw-disintegrate",
+  "label": "Désintégration",
+  "role": "fx",
+  "family": "distortion",
+  "external": true,
+  "kind": "cpp",
+  "class": "AwDisintegrate",
+  "header": "AwDisintegrate.h",
+  "sources": [],
+  "prefix": "awdis",
+  "inputs": 2,
+  "outputs": 2,
+  "params": [
+    {
+      "id": "top_db",
+      "label": "Top dB",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "buf",
+      "label": "Tampon",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "layers",
+      "label": "Couches",
+      "min": 0,
+      "max": 1,
+      "def": 0.2,
+      "step": 0.01
+    },
+    {
+      "id": "filter",
+      "label": "Filtre",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "dry_wet",
+      "label": "Mélange",
+      "min": 0,
+      "max": 1,
+      "def": 1,
+      "step": 0.01
+    }
+  ],
+  "provenance": {
+    "tool": "cpp",
+    "origin": "upstream",
+    "upstream": "https://github.com/airwindows/airwindows",
+    "upstreamModule": "Disintegrate",
+    "commit": "3db867bb543dc19a334e77736873a3010e7ffa97",
+    "license": "mit",
+    "author": "Chris Johnson",
+    "notes": "Ported by AIRWINDOWS_CATALOGUE §3: float, no fpd dither, the rate the card's. Its delays are kept for twenty layers, those its knob reaches (upstream: twenty-two). When Top dB changes, what its delays hold is rescaled to it (upstream: a jump came out up to 70 dB too loud)."
+  }
+}
