@@ -1,0 +1,42 @@
+{
+  "id": "aw-chrome-oxide",
+  "label": "Oxyde de chrome",
+  "role": "fx",
+  "family": "lo-fi",
+  "external": true,
+  "kind": "cpp",
+  "class": "AwChromeOxide",
+  "header": "AwChromeOxide.h",
+  "sources": [],
+  "prefix": "awcox",
+  "inputs": 2,
+  "outputs": 2,
+  "params": [
+    {
+      "id": "intensity",
+      "label": "Intensité",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "bias",
+      "label": "Polarisation",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    }
+  ],
+  "provenance": {
+    "tool": "cpp",
+    "origin": "upstream",
+    "upstream": "https://github.com/airwindows/airwindows",
+    "upstreamModule": "ChromeOxide",
+    "commit": "3db867bb543dc19a334e77736873a3010e7ffa97",
+    "license": "mit",
+    "author": "Chris Johnson",
+    "notes": "Ported by AIRWINDOWS_CATALOGUE §3: float, no fpd dither, the rate the card's. Its noise, upstream drawn from the dither state, is a xorshift of the state."
+  }
+}
