@@ -1,0 +1,34 @@
+{
+  "id": "aw-silhouette",
+  "label": "Silhouette (bruit sculpté)",
+  "role": "fx",
+  "family": "lo-fi",
+  "external": true,
+  "kind": "cpp",
+  "class": "AwSilhouette",
+  "header": "AwSilhouette.h",
+  "sources": [],
+  "prefix": "awsil",
+  "inputs": 2,
+  "outputs": 2,
+  "params": [
+    {
+      "id": "dry_wet",
+      "label": "Mélange",
+      "min": 0,
+      "max": 1,
+      "def": 0,
+      "step": 0.01
+    }
+  ],
+  "provenance": {
+    "tool": "cpp",
+    "origin": "upstream",
+    "upstream": "https://github.com/airwindows/airwindows",
+    "upstreamModule": "Silhouette",
+    "commit": "3db867bb543dc19a334e77736873a3010e7ffa97",
+    "license": "mit",
+    "author": "Chris Johnson",
+    "notes": "Ported by AIRWINDOWS_CATALOGUE §3: float, no fpd dither, the rate the card's. Its noise is a xorshift of the state (upstream: its dither state). As upstream, the knob is wet⁵: 0 is dry."
+  }
+}
