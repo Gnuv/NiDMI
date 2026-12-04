@@ -27,7 +27,7 @@
 struct TalkModule {
   /* Dire: 0 the number, then Modules::CardText (1 IP, 2 MAC, 3 chip, 4 composition) — the card's text,
      read at the start of each utterance. */
-  static constexpr int NUMBER = 0;
+  static constexpr int SAY_NUMBER = 0;     // never NUMBER: it hid TalkBank::NUMBER, and every digit was said a letter (§411)
 
   static constexpr int MAX_TOKENS = 64;
   static constexpr int PAUSE = -1;            // a token: a silence (a space, a comma)
@@ -58,9 +58,9 @@ struct TalkModule {
   static void push(State* s, int t) { if (s->ntok < MAX_TOKENS) s->tok[s->ntok++] = (int16_t)t; }
   static void number(State* s, int n) {
     using namespace TalkBank;
-    if (n < 20) { push(s, NUMBER + n); return; }
-    if (n < 100) { push(s, TENS + n / 10 - 2); if (n % 10) push(s, JOINED | (NUMBER + n % 10)); return; }
-    if (n < 1000) { push(s, NUMBER + n / 100); push(s, JOINED | HUNDRED); if (n % 100) joined(s, n % 100); return; }
+    if (n < 20) { push(s, TalkBank::NUMBER + n); return; }
+    if (n < 100) { push(s, TENS + n / 10 - 2); if (n % 10) push(s, JOINED | (TalkBank::NUMBER + n % 10)); return; }
+    if (n < 1000) { push(s, TalkBank::NUMBER + n / 100); push(s, JOINED | HUNDRED); if (n % 100) joined(s, n % 100); return; }
     number(s, n / 1000); push(s, JOINED | THOUSAND); if (n % 1000) joined(s, n % 1000);
   }
   /* The rest of a number: its first word joined too. */
@@ -78,7 +78,7 @@ struct TalkModule {
         auto alpha = [](char x) { return (x >= 'a' && x <= 'z') || (x >= 'A' && x <= 'Z'); };
         const bool touches = (i > 0 && alpha(t[i - 1])) || (j < len && alpha(t[j]));
         if (touches || (j - i > 1 && t[i] == '0') || j - i > 4) {
-          for (int k = i; k < j; k++) push(s, NUMBER + (t[k] - '0'));
+          for (int k = i; k < j; k++) push(s, TalkBank::NUMBER + (t[k] - '0'));
         } else {
           int n = 0;
           for (int k = i; k < j; k++) n = n * 10 + (t[k] - '0');
@@ -98,7 +98,7 @@ struct TalkModule {
   static void start(State* s) {
     char buf[16];
     const int what = (int)lrintf(s->what);
-    const char* t = (what != NUMBER && Modules::cardText) ? Modules::cardText(what) : nullptr;
+    const char* t = (what != SAY_NUMBER && Modules::cardText) ? Modules::cardText(what) : nullptr;
     if (!t || !*t) {
       const int n = (int)lrintf(s->number);
       int k = 0;
