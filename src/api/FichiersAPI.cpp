@@ -119,6 +119,7 @@ Genre genreDe(const String& chemin) {
     if (fichier == Repertoire::CHAINE)   return Genre::Chaine;
     if (fichier == Repertoire::OPTIONS)  return Genre::Options;
     if (fichier == Repertoire::CC)       return Genre::Cc;
+    if (fichier == Repertoire::OSC)      return Genre::Cc;    // the OSC addresses learnt: as the CCs (§413)
     if (fichier == Repertoire::LISEZMOI) return Genre::Texte;
     if (fichier.endsWith(".nms"))        return Genre::Script;
   }

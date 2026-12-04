@@ -27,6 +27,7 @@
 #include "../utils/PinMapper.h"
 #include "../osc/OSCCalibrationHandler.h"
 #include "../osc/OSCConfigLoader.h"
+#include "../osc/OscMap.h"
 #include "../utils/ComponentInitializer.h"
 #include "../diag/HealthLog.h"   // the MIDI turn, worst of the second (§362)
 #include "MuxValidator.h"
@@ -168,6 +169,9 @@ void ComponentManager::begin(MidiSender* sender) {
              * Les broches, elles, sont pilotees par leur broche — comme pour le
              * MIDI entrant, qui va aux emplacements et non aux broches. */
             g_midiRouter.recevoirOsc(address.c_str(), value);
+
+            /* And what was LEARNT for this address (OscMap, §413) — the card has no native OSC address. */
+            OscMap::received(address.c_str(), value);
         }
     );
     

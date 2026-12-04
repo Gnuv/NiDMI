@@ -50,6 +50,7 @@ int8_t announced = -1;
 }  // namespace
 
 bool start(const char* id, const float* values, uint8_t count, float seconds, String& reason) {
+  if (Live::verrouille()) { reason = "carte verrouillee (en jeu)"; return false; }
   int8_t k = -1;
   for (uint8_t i = 0; i < Modules::FX_COUNT; i++)
     if (Modules::FX[i] && !strcmp(Modules::FX[i]->id, id)) { k = (int8_t)i; break; }

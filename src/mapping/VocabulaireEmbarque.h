@@ -29,15 +29,15 @@ static const char VOCABULAIRE_EMBARQUE_JSON[] =
   "\"sin\",\"spigot\",\"sqrt\",\"stripnote\",\"tan\",\"toggle\",\"touch.in\",\"touch.out\",\"vel.in\","
   "\"wrap\",\"|\"],\"sys\":{\"s\":[\"sys.wifi\",\"sys.standalone\",\"sys.cablefirst\",\"sys.reconnect\","
   "\"sys.play\",\"sys.stop\",\"sys.pause\",\"sys.playstop\",\"sys.nextcue\",\"sys.prevcue\","
-  "\"sys.firstcue\",\"sys.cue\",\"sys.compo\",\"sys.nextcompo\",\"sys.prevcompo\",\"sys.cueloop\","
-  "\"sys.autoplay\",\"sys.cvout1\",\"sys.cvout2\"],\"r\":[\"sys.wifi\",\"sys.cable\",\"sys.standalone\","
-  "\"sys.cablefirst\",\"sys.compo\",\"sys.play\",\"sys.pause\",\"sys.cue\",\"sys.nextcue\","
-  "\"sys.cueloop\",\"sys.autoplay\",\"sys.bpm\",\"sys.bar\",\"sys.beat\",\"sys.cv1\",\"sys.cv2\","
-  "\"sys.cvout1\",\"sys.cvout2\"]},"
+  "\"sys.firstcue\",\"sys.cue\",\"sys.compo\",\"sys.nextcompo\",\"sys.prevcompo\",\"sys.test\","
+  "\"sys.talk\",\"sys.teststop\",\"sys.cueloop\",\"sys.autoplay\",\"sys.cvout1\",\"sys.cvout2\"],"
+  "\"r\":[\"sys.wifi\",\"sys.cable\",\"sys.standalone\",\"sys.cablefirst\",\"sys.compo\",\"sys.play\","
+  "\"sys.pause\",\"sys.cue\",\"sys.nextcue\",\"sys.cueloop\",\"sys.autoplay\",\"sys.bpm\",\"sys.bar\","
+  "\"sys.beat\",\"sys.cv1\",\"sys.cv2\",\"sys.cvout1\",\"sys.cvout2\"]},"
   "\"registry\":{\"names\":256,\"name_length\":31}}";
 
 // Ce que s("sys.<nom>") commande, pour le message qu'une faute de nom fait
 // ecrire a la carte (NiDMI.cpp) : la meme liste, pas une recopie.
-#define VOCABULAIRE_SYS_COMMANDES "sys.wifi, sys.standalone, sys.cablefirst, sys.reconnect, sys.play, sys.stop, sys.pause, sys.playstop, sys.nextcue, sys.prevcue, sys.firstcue, sys.cue, sys.compo, sys.nextcompo, sys.prevcompo, sys.cueloop, sys.autoplay, sys.cvout1, sys.cvout2"
+#define VOCABULAIRE_SYS_COMMANDES "sys.wifi, sys.standalone, sys.cablefirst, sys.reconnect, sys.play, sys.stop, sys.pause, sys.playstop, sys.nextcue, sys.prevcue, sys.firstcue, sys.cue, sys.compo, sys.nextcompo, sys.prevcompo, sys.test, sys.talk, sys.teststop, sys.cueloop, sys.autoplay, sys.cvout1, sys.cvout2"
 
-// 109 objets ; s() commande sys.wifi, sys.standalone, sys.cablefirst, sys.reconnect, sys.play, sys.stop, sys.pause, sys.playstop, sys.nextcue, sys.prevcue, sys.firstcue, sys.cue, sys.compo, sys.nextcompo, sys.prevcompo, sys.cueloop, sys.autoplay, sys.cvout1, sys.cvout2 ; r() relit sys.wifi, sys.cable, sys.standalone, sys.cablefirst, sys.compo, sys.play, sys.pause, sys.cue, sys.nextcue, sys.cueloop, sys.autoplay, sys.bpm, sys.bar, sys.beat, sys.cv1, sys.cv2, sys.cvout1, sys.cvout2.
+// 109 objets ; s() commande sys.wifi, sys.standalone, sys.cablefirst, sys.reconnect, sys.play, sys.stop, sys.pause, sys.playstop, sys.nextcue, sys.prevcue, sys.firstcue, sys.cue, sys.compo, sys.nextcompo, sys.prevcompo, sys.test, sys.talk, sys.teststop, sys.cueloop, sys.autoplay, sys.cvout1, sys.cvout2 ; r() relit sys.wifi, sys.cable, sys.standalone, sys.cablefirst, sys.compo, sys.play, sys.pause, sys.cue, sys.nextcue, sys.cueloop, sys.autoplay, sys.bpm, sys.bar, sys.beat, sys.cv1, sys.cv2, sys.cvout1, sys.cvout2.

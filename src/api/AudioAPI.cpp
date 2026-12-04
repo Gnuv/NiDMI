@@ -28,6 +28,7 @@ String nidmi_sections_json();            // NiDMI.cpp: where the loop spends its
 #include "../hardware/Board.h"
 #include "../hardware/CvIo.h"
 #include "../midi/CcMap.h"
+#include "../osc/OscMap.h"
 #include "../mapping/MappingEngine.h"
 #include "../mapping/VocabulaireEmbarque.h"
 #include "../mapping/ScriptStore.h"
@@ -2582,6 +2583,41 @@ server.on("/api/midi/scripts", HTTP_GET, [lieuDe](AsyncWebServerRequest *request
         CcMap::armer(cible.c_str(), mn, mx, (uint8_t)constrain(groupe, 0, (int)AudioEngine::GROUP_MAX));
         request->send(200, "application/json",
                       String("{\"status\":\"ok\",\"arme\":\"") + cible + "\"}");
+    });
+
+    /* OSC LEARN (OscMap, §413): the card has no native OSC address — an address does what was learnt for it.
+     * Two tables: the open composition's (osc.txt, addressed compo=N as every write to it) and the interface's
+     * (sys.*, NVS). Not under /api/osc: ESPAsyncWebServer matches by prefix. A preparation: not a GESTE. */
+    server.on("/api/osc-map", HTTP_GET, [](AsyncWebServerRequest *request){
+        String j = "{\"composition\":\"" + nidmi_json_chaine(OscMap::text(false)) + "\"";
+        j += ",\"interface\":\"" + nidmi_json_chaine(OscMap::text(true)) + "\"";
+        j += ",\"armed\":\"" + nidmi_json_chaine(OscMap::armed()) + "\"";
+        j += ",\"max\":" + String(OscMap::MAX) + "}";
+        request->send(200, "application/json", j);
+    });
+    server.on("/api/osc-map", HTTP_POST, [](AsyncWebServerRequest *request){
+        const bool iface = request->hasParam("lieu", true) && request->getParam("lieu", true)->value() == "interface";
+        if (!iface && !compositionAttendue(request)) return;
+        const String t = request->hasParam("table", true) ? request->getParam("table", true)->value() : "";
+        int refused = 0;
+        const int n = OscMap::setText(iface, t, refused);
+        request->send(200, "application/json", "{\"status\":\"ok\",\"entries\":" + String(n)
+                      + ",\"refused\":" + String(refused) + "}");
+    });
+    server.on("/api/osc-learn", HTTP_POST, [](AsyncWebServerRequest *request){
+        const String target = request->hasParam("cible", true) ? request->getParam("cible", true)->value() : "";
+        if (!target.length()) {
+            OscMap::disarm();
+            request->send(200, "application/json", "{\"status\":\"ok\",\"armed\":\"\"}");
+            return;
+        }
+        if (!OscMap::isInterfaceTarget(target.c_str()) && !compositionAttendue(request)) return;
+        float mn = 0.0f, mx = 1.0f;
+        if (request->hasParam("min", true)) mn = request->getParam("min", true)->value().toFloat();
+        if (request->hasParam("max", true)) mx = request->getParam("max", true)->value().toFloat();
+        const int group = request->hasParam("groupe", true) ? request->getParam("groupe", true)->value().toInt() : 0;
+        OscMap::arm(target.c_str(), mn, mx, (uint8_t)constrain(group, 0, (int)AudioEngine::GROUP_MAX));
+        request->send(200, "application/json", "{\"status\":\"ok\",\"armed\":\"" + nidmi_json_chaine(target) + "\"}");
     });
 
     /* THE TRS MIDI (AMYboard, §348): its state, and its output standard, A or B.

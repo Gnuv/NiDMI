@@ -30,6 +30,7 @@
 #include "audio/ProcessCosts.h"
 #include "audio/CardText.h"     // what talk says of the card (§410)
 #include "audio/TestLane.h"     // the test lane (§412)
+#include "osc/OscMap.h"         // OSC learn (§413)
 #include "audio/BlockLoads.h"  // each block's load, with the cores' (§235)
 #include "mapping/CueStore.h"
 #include "mapping/CompoStore.h"
@@ -496,6 +497,9 @@ static PolitiqueWifi g_politique;
 static volatile int8_t g_demandeAutonome = -1;   // -1 rien ; 0 retirer ; 1 activer
 static volatile int8_t g_demandeForce = -1;
 static volatile bool g_relanceDemandeScript = false;
+/* THE TEST LANE BY A GESTURE (§413): sys.test = N (the signal N), sys.talk = N (what it says, N), sys.teststop.
+ * Posted (one word: what << 8 | which), the loop starts it — a button's or a learnt OSC address's. */
+static volatile uint16_t g_testDemande = 0;
 static volatile bool g_sysInconnu = false;
 /* Les demandes de TRANSPORT des scripts (MESURES §181) : posees par la tache du
  * script, executees par nidmi_loop au tour suivant. Un mot de bits pour les
@@ -856,7 +860,13 @@ extern "C" bool nidmi_regleTientLeWifiCoupe(){
  *   sys.prevcompo   la precedente
  * Memes regles de geste. Ouvrir, c'est comme redemarrer dessus : la cue 1, et
  * la lecture si « lecture au demarrage » est coche. r("sys.compo") relit le
- * numero ouvert (0 : aucune). */
+ * numero ouvert (0 : aucune).
+ *
+ * THE TEST LANE (§412-413) — a speaker check by a button or a learnt OSC address:
+ *   sys.test        = N : the test signal N (1 sine, 2 white noise, 3 pink noise), its other settings by default
+ *   sys.talk        = N : talk says N (1 its number, 2 IP address, 3 MAC, 4 chip, 5 composition)
+ *   sys.teststop    stops it
+ * Refused when the card is locked (live), as from the app. */
 static void demanderTransport(bool oui, uint32_t geste){
     if (oui) __atomic_fetch_or(&g_transportDemande, geste, __ATOMIC_SEQ_CST);
 }
@@ -887,6 +897,9 @@ extern "C" void nidmi_sys_recevoir(const char* nom, float valeur){
     }
     else if (!strcmp(nom, "sys.nextcompo"))    { if (oui) g_compoSens = 1; }
     else if (!strcmp(nom, "sys.prevcompo"))    { if (oui) g_compoSens = -1; }
+    else if (!strcmp(nom, "sys.test"))         { const long n = lroundf(valeur); if (n >= 1 && n <= 255) g_testDemande = (uint16_t)(1 << 8 | n); }
+    else if (!strcmp(nom, "sys.talk"))         { const long n = lroundf(valeur); if (n >= 1 && n <= 255) g_testDemande = (uint16_t)(2 << 8 | n); }
+    else if (!strcmp(nom, "sys.teststop"))     { if (oui) g_testDemande = (uint16_t)(3 << 8); }
     else if (!strcmp(nom, "sys.cueloop"))      g_boucleDemandee = oui ? 1 : 0;
     else if (!strcmp(nom, "sys.autoplay"))     g_auDemarrageDemande = oui ? 1 : 0;
     /* THE CV OUTPUTS (CvIo.h): a voltage, NOT a gesture — every value counts, 0 V included.
@@ -1101,6 +1114,7 @@ static void rechargerComposition(){
     Compo::recharger();
     g_midiRouter.rechargerChaine();
     CcMap::recharger();             // ses CC appris (§187)
+    OscMap::reload();               // its OSC addresses learnt (§413)
     Cues::recharger();
     Modules::External::follow();    // the externals its cues name, loaded (§404)
     /* Le moteur qu'elle emploie, deduit de ses cues, se prepare comme au
@@ -1825,6 +1839,7 @@ void nidmi_begin() {
     // La table CC -> parametre de la composition ouverte, son cc.txt (§187) :
     // sans elle, un redemarrage rendait muets tous les potentiometres appris.
     CcMap::monter();
+    OscMap::mount();
 
     /* print() d'un .nms : au journal ET vers l'app.
      * En headless, le moteur du navigateur n'execute plus rien — son
@@ -2097,6 +2112,17 @@ void nidmi_loop() {
     publierEtatsCv();
     Effects::publishBus();      // what the modules say: a follower's envelope (§380)
     CardText::refresh();        // what talk says of the card, every 2 s (§410)
+    if (const uint16_t t = g_testDemande) {     // a gesture on the test lane (§413)
+        g_testDemande = 0;
+        const uint8_t what = t >> 8, n = t & 0xff;
+        String reason;
+        if (what == 3) TestLane::stop();
+        else {
+            float v[1] = {(float)(n - 1)};       // the first setting: test's signal, talk's what
+            if (!TestLane::start(what == 1 ? "test" : "talk", v, 1, 0, reason))
+                Serial.printf("[test] %s refused: %s\n", what == 1 ? "sys.test" : "sys.talk", reason.c_str());
+        }
+    }
     TestLane::poll();           // the test lane: stopped under the lock, announced (§412)
     direRefusRegistre();
     wifiBoucle();

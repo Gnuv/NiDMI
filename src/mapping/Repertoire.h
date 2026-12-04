@@ -41,6 +41,7 @@ constexpr const char* CUES     = "cues.txt";
 constexpr const char* CHAINE   = "chain.txt";
 constexpr const char* OPTIONS  = "options.txt";
 constexpr const char* CC       = "cc.txt";
+constexpr const char* OSC      = "osc.txt";   // the OSC addresses learnt (OscMap, §413)
 constexpr const char* LISEZMOI = "README.txt";
 
 /* Au demarrage, AVANT les magasins (composition, cues, chaine) : retrouve la
