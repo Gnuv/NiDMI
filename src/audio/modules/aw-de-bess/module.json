@@ -1,0 +1,70 @@
+{
+  "id": "aw-de-bess",
+  "label": "Désesseur Bess",
+  "role": "fx",
+  "family": "dynamics",
+  "external": true,
+  "kind": "cpp",
+  "class": "AwDeBess",
+  "header": "AwDeBess.h",
+  "sources": [],
+  "prefix": "awdbs",
+  "inputs": 2,
+  "outputs": 2,
+  "params": [
+    {
+      "id": "intense",
+      "label": "Intensité",
+      "min": 0,
+      "max": 1,
+      "def": 0,
+      "step": 0.01
+    },
+    {
+      "id": "sharp",
+      "label": "Netteté",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "depth",
+      "label": "Profondeur",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "filter",
+      "label": "Filtre",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "sense",
+      "label": "Écoute",
+      "min": 0,
+      "max": 1,
+      "def": 0,
+      "step": 1,
+      "options": [
+        "Non",
+        "Oui"
+      ]
+    }
+  ],
+  "provenance": {
+    "tool": "cpp",
+    "origin": "upstream",
+    "upstream": "https://github.com/airwindows/airwindows",
+    "upstreamModule": "DeBess",
+    "commit": "3db867bb543dc19a334e77736873a3010e7ffa97",
+    "license": "mit",
+    "author": "Chris Johnson",
+    "notes": "Ported by AIRWINDOWS_CATALOGUE §3: float, no fpd dither, the rate the card's. As upstream, its second filter set tests the first set’s ratio — kept."
+  }
+}
