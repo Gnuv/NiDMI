@@ -1,0 +1,98 @@
+{
+  "id": "aw-res-eq",
+  "label": "Égaliseur résonant",
+  "role": "fx",
+  "family": "resonator",
+  "external": true,
+  "kind": "cpp",
+  "class": "AwResEq",
+  "header": "AwResEq.h",
+  "sources": [],
+  "prefix": "awreq",
+  "inputs": 2,
+  "outputs": 2,
+  "params": [
+    {
+      "id": "reso1",
+      "label": "Résonance 1",
+      "min": 0,
+      "max": 1,
+      "def": 0,
+      "step": 0.01
+    },
+    {
+      "id": "reso2",
+      "label": "Résonance 2",
+      "min": 0,
+      "max": 1,
+      "def": 0,
+      "step": 0.01
+    },
+    {
+      "id": "reso3",
+      "label": "Résonance 3",
+      "min": 0,
+      "max": 1,
+      "def": 0,
+      "step": 0.01
+    },
+    {
+      "id": "reso4",
+      "label": "Résonance 4",
+      "min": 0,
+      "max": 1,
+      "def": 0,
+      "step": 0.01
+    },
+    {
+      "id": "reso5",
+      "label": "Résonance 5",
+      "min": 0,
+      "max": 1,
+      "def": 0,
+      "step": 0.01
+    },
+    {
+      "id": "reso6",
+      "label": "Résonance 6",
+      "min": 0,
+      "max": 1,
+      "def": 0,
+      "step": 0.01
+    },
+    {
+      "id": "reso7",
+      "label": "Résonance 7",
+      "min": 0,
+      "max": 1,
+      "def": 0,
+      "step": 0.01
+    },
+    {
+      "id": "reso8",
+      "label": "Résonance 8",
+      "min": 0,
+      "max": 1,
+      "def": 0,
+      "step": 0.01
+    },
+    {
+      "id": "dry_wet",
+      "label": "Mélange",
+      "min": 0,
+      "max": 1,
+      "def": 0,
+      "step": 0.01
+    }
+  ],
+  "provenance": {
+    "tool": "cpp",
+    "origin": "upstream",
+    "upstream": "https://github.com/airwindows/airwindows",
+    "upstreamModule": "ResEQ",
+    "commit": "3db867bb543dc19a334e77736873a3010e7ffa97",
+    "license": "mit",
+    "author": "Chris Johnson",
+    "notes": "Ported by AIRWINDOWS_CATALOGUE §3: float, sinf/cosf, no fpd dither; one kernel for both sides (upstream's two are the same)."
+  }
+}
