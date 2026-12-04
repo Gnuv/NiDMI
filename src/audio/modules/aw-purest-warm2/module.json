@@ -1,0 +1,42 @@
+{
+  "id": "aw-purest-warm2",
+  "label": "Chaleur pure 2",
+  "role": "fx",
+  "family": "distortion",
+  "external": true,
+  "kind": "cpp",
+  "class": "AwPurestWarm2",
+  "header": "AwPurestWarm2.h",
+  "sources": [],
+  "prefix": "awpw2",
+  "inputs": 2,
+  "outputs": 2,
+  "params": [
+    {
+      "id": "pos",
+      "label": "Sec/Positif",
+      "min": 0,
+      "max": 1,
+      "def": 0,
+      "step": 0.01
+    },
+    {
+      "id": "neg",
+      "label": "Sec/Négatif",
+      "min": 0,
+      "max": 1,
+      "def": 0,
+      "step": 0.01
+    }
+  ],
+  "provenance": {
+    "tool": "cpp",
+    "origin": "upstream",
+    "upstream": "https://github.com/airwindows/airwindows",
+    "upstreamModule": "PurestWarm2",
+    "commit": "3db867bb543dc19a334e77736873a3010e7ffa97",
+    "license": "mit",
+    "author": "Chris Johnson",
+    "notes": "Ported by AIRWINDOWS_CATALOGUE §3: float, no fpd dither, the rate the card's. Its lowpass keeps its state from block to block (upstream clears it at each block: a click every block)."
+  }
+}
