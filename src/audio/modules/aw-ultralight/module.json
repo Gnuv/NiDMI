@@ -1,0 +1,82 @@
+{
+  "id": "aw-ultralight",
+  "label": "Ultralight",
+  "role": "fx",
+  "family": "reverb",
+  "external": true,
+  "kind": "cpp",
+  "class": "AwUltralight",
+  "header": "AwUltralight.h",
+  "sources": [],
+  "prefix": "awul",
+  "inputs": 2,
+  "outputs": 2,
+  "params": [
+    {
+      "id": "rt60",
+      "label": "RT60",
+      "min": 0,
+      "max": 9,
+      "def": 6,
+      "step": 1
+    },
+    {
+      "id": "furnish",
+      "label": "Mobilier",
+      "min": 0,
+      "max": 4,
+      "def": 3,
+      "step": 1
+    },
+    {
+      "id": "solid",
+      "label": "Murs pleins",
+      "min": 0,
+      "max": 4,
+      "def": 3,
+      "step": 1
+    },
+    {
+      "id": "reflect",
+      "label": "Murs réfléchissants",
+      "min": 0,
+      "max": 4,
+      "def": 3,
+      "step": 1
+    },
+    {
+      "id": "predelay",
+      "label": "Prédélai",
+      "min": 0,
+      "max": 85,
+      "def": 24.9,
+      "step": 0.1
+    },
+    {
+      "id": "dry_wet",
+      "label": "Mélange",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "distance",
+      "label": "Distance",
+      "min": 0,
+      "max": 1,
+      "def": 0,
+      "step": 0.01
+    }
+  ],
+  "provenance": {
+    "tool": "cpp",
+    "origin": "upstream",
+    "upstream": "https://github.com/airwindows/airwindows",
+    "upstreamModule": "Ultralight",
+    "commit": "3db867bb543dc19a334e77736873a3010e7ffa97",
+    "license": "mit",
+    "author": "Chris Johnson",
+    "notes": "Ported by AIRWINDOWS_CATALOGUE §3: no fpd dither, the 16 lines and 52 averagers arrays; runs at 48 kHz as upstream; predelay in ms."
+  }
+}
