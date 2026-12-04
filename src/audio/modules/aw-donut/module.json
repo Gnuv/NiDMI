@@ -1,0 +1,82 @@
+{
+  "id": "aw-donut",
+  "label": "Donut",
+  "role": "fx",
+  "family": "filter",
+  "external": true,
+  "kind": "cpp",
+  "class": "AwDonut",
+  "header": "AwDonut.h",
+  "sources": [],
+  "prefix": "awdon",
+  "inputs": 2,
+  "outputs": 2,
+  "params": [
+    {
+      "id": "attack",
+      "label": "Attaque",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "release",
+      "label": "Relâchement",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "base_freq",
+      "label": "Fréquence",
+      "min": 0,
+      "max": 1,
+      "def": 1,
+      "step": 0.01
+    },
+    {
+      "id": "move_freq",
+      "label": "Suivi de fréquence",
+      "min": -1,
+      "max": 1,
+      "def": 0,
+      "step": 0.01
+    },
+    {
+      "id": "base_reso",
+      "label": "Résonance",
+      "min": 0,
+      "max": 1,
+      "def": 0,
+      "step": 0.01
+    },
+    {
+      "id": "move_reso",
+      "label": "Suivi de résonance",
+      "min": -1,
+      "max": 1,
+      "def": 0,
+      "step": 0.01
+    },
+    {
+      "id": "output",
+      "label": "Sortie",
+      "min": 0,
+      "max": 1,
+      "def": 1,
+      "step": 0.01
+    }
+  ],
+  "provenance": {
+    "tool": "cpp",
+    "origin": "upstream",
+    "upstream": "https://github.com/airwindows/airwindows",
+    "upstreamModule": "Donut",
+    "commit": "3db867bb543dc19a334e77736873a3010e7ffa97",
+    "license": "mit",
+    "author": "Chris Johnson",
+    "notes": "Ported by AIRWINDOWS_CATALOGUE §3: float, no fpd dither, the rate the card's. Its follow knobs say −1 to 1 (upstream: 0-1, ×2 − 1; the resonance’s sign kept: upstream turns it). Its frequency, resonance and gain glide on a one-pole of 64 samples (upstream: linearly over the block)."
+  }
+}
