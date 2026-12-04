@@ -1,0 +1,58 @@
+{
+  "id": "aw-fathom-five",
+  "label": "Fathom Five",
+  "role": "fx",
+  "family": "filter",
+  "external": true,
+  "kind": "cpp",
+  "class": "AwFathomFive",
+  "header": "AwFathomFive.h",
+  "sources": [],
+  "prefix": "awff5",
+  "inputs": 2,
+  "outputs": 2,
+  "params": [
+    {
+      "id": "root",
+      "label": "Fondamentale",
+      "min": 0,
+      "max": 1,
+      "def": 1,
+      "step": 0.01
+    },
+    {
+      "id": "sub",
+      "label": "Sous-octave",
+      "min": 0,
+      "max": 1,
+      "def": 0,
+      "step": 0.01
+    },
+    {
+      "id": "freq",
+      "label": "Fréquence",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "dry_wet",
+      "label": "Mélange",
+      "min": 0,
+      "max": 1,
+      "def": 1,
+      "step": 0.01
+    }
+  ],
+  "provenance": {
+    "tool": "cpp",
+    "origin": "upstream",
+    "upstream": "https://github.com/airwindows/airwindows",
+    "upstreamModule": "FathomFive",
+    "commit": "3db867bb543dc19a334e77736873a3010e7ffa97",
+    "license": "mit",
+    "author": "Chris Johnson",
+    "notes": "Ported by AIRWINDOWS_CATALOGUE §3: float, no fpd dither, the rate the card's. Its DC block stops at zero (upstream: it steps across zero forever, a −80 dB buzz in silence)."
+  }
+}
