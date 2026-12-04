@@ -1,0 +1,50 @@
+{
+  "id": "aw-coils",
+  "label": "Bobines",
+  "role": "fx",
+  "family": "distortion",
+  "external": true,
+  "kind": "cpp",
+  "class": "AwCoils",
+  "header": "AwCoils.h",
+  "sources": [],
+  "prefix": "awcoi",
+  "inputs": 2,
+  "outputs": 2,
+  "params": [
+    {
+      "id": "saturate",
+      "label": "Saturation",
+      "min": 0,
+      "max": 1,
+      "def": 0,
+      "step": 0.01
+    },
+    {
+      "id": "core_dc",
+      "label": "Core DC",
+      "min": -1,
+      "max": 1,
+      "def": 0,
+      "step": 0.01
+    },
+    {
+      "id": "dry_wet",
+      "label": "Mélange",
+      "min": 0,
+      "max": 1,
+      "def": 1,
+      "step": 0.01
+    }
+  ],
+  "provenance": {
+    "tool": "cpp",
+    "origin": "upstream",
+    "upstream": "https://github.com/airwindows/airwindows",
+    "upstreamModule": "Coils",
+    "commit": "3db867bb543dc19a334e77736873a3010e7ffa97",
+    "license": "mit",
+    "author": "Chris Johnson",
+    "notes": "Ported by AIRWINDOWS_CATALOGUE §3: float, no fpd dither, the rate the card's. Its core DC says −1 to 1 directly (upstream: 0-1, ×2 − 1)."
+  }
+}
