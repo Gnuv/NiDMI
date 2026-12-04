@@ -64,8 +64,9 @@ constexpr const char* VOLUME_INTERNE = Stockage::PARTITION;   // LittleFS, la me
  * que l'app construit —, gardes tels quels. Quelques dizaines de ko. */
 constexpr size_t      INTERFACE_MAX  = 128 * 1024;
 /* An external (§399): its image, built by scripts/externals/build.sh — 5 to 20 KB for
- * the Faust ones measured; a C++ module will be larger. */
-constexpr size_t      EXTERNAL_MAX   = 512 * 1024;
+ * the Faust ones measured; Plaits, all 24 engines with its source and its web build, 634 KB
+ * (§414). Received in PSRAM, written at the silence. */
+constexpr size_t      EXTERNAL_MAX   = 1024 * 1024;
 constexpr size_t      LISTE_MAX      = 32 * 1024;   // la reponse de /api/fichiers, en PSRAM
 constexpr int         USAGES_MAX     = 64;
 
