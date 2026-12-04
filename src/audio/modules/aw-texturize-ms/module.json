@@ -1,0 +1,74 @@
+{
+  "id": "aw-texturize-ms",
+  "label": "Texturisation M/S",
+  "role": "fx",
+  "family": "lo-fi",
+  "external": true,
+  "kind": "cpp",
+  "class": "AwTexturizeMS",
+  "header": "AwTexturizeMS.h",
+  "sources": [],
+  "prefix": "awtms",
+  "inputs": 2,
+  "outputs": 2,
+  "params": [
+    {
+      "id": "bright_m",
+      "label": "Brillance M",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "punchy_m",
+      "label": "Punch M",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "wet_m",
+      "label": "Mélange M",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "bright_s",
+      "label": "Brillance S",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "punchy_s",
+      "label": "Punch S",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "wet_s",
+      "label": "Mélange S",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    }
+  ],
+  "provenance": {
+    "tool": "cpp",
+    "origin": "upstream",
+    "upstream": "https://github.com/airwindows/airwindows",
+    "upstreamModule": "TexturizeMS",
+    "commit": "3db867bb543dc19a334e77736873a3010e7ffa97",
+    "license": "mit",
+    "author": "Chris Johnson",
+    "notes": "Ported by AIRWINDOWS_CATALOGUE §3: float, no fpd dither, the rate the card's. Its noise is a xorshift (upstream: the dither state)."
+  }
+}
