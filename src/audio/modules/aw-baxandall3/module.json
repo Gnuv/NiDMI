@@ -1,0 +1,50 @@
+{
+  "id": "aw-baxandall3",
+  "label": "Baxandall 3",
+  "role": "fx",
+  "family": "filter",
+  "external": true,
+  "kind": "cpp",
+  "class": "AwBaxandall3",
+  "header": "AwBaxandall3.h",
+  "sources": [],
+  "prefix": "awbax3",
+  "inputs": 2,
+  "outputs": 2,
+  "params": [
+    {
+      "id": "input",
+      "label": "Entrée",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "treble",
+      "label": "Aigus",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "bass",
+      "label": "Graves",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    }
+  ],
+  "provenance": {
+    "tool": "cpp",
+    "origin": "upstream",
+    "upstream": "https://github.com/airwindows/airwindows",
+    "upstreamModule": "Baxandall3",
+    "commit": "3db867bb543dc19a334e77736873a3010e7ffa97",
+    "license": "mit",
+    "author": "Chris Johnson",
+    "notes": "Ported by AIRWINDOWS_CATALOGUE §3: float, no fpd dither, the rate the card's."
+  }
+}
