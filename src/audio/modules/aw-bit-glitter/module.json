@@ -1,0 +1,60 @@
+{
+  "id": "aw-bit-glitter",
+  "label": "Paillettes de bits",
+  "role": "fx",
+  "family": "lo-fi",
+  "external": true,
+  "kind": "cpp",
+  "class": "AwBitGlitter",
+  "header": "AwBitGlitter.h",
+  "sources": [],
+  "prefix": "awbgl",
+  "inputs": 2,
+  "outputs": 2,
+  "params": [
+    {
+      "id": "input",
+      "label": "Entrée",
+      "min": -18,
+      "max": 18,
+      "def": 0,
+      "step": 0.1,
+      "unit": "dB"
+    },
+    {
+      "id": "glitter",
+      "label": "Paillettes",
+      "min": 0,
+      "max": 1,
+      "def": 0,
+      "step": 0.01
+    },
+    {
+      "id": "output",
+      "label": "Sortie",
+      "min": -18,
+      "max": 18,
+      "def": 0,
+      "step": 0.1,
+      "unit": "dB"
+    },
+    {
+      "id": "dry_wet",
+      "label": "Mélange",
+      "min": 0,
+      "max": 1,
+      "def": 1,
+      "step": 0.01
+    }
+  ],
+  "provenance": {
+    "tool": "cpp",
+    "origin": "upstream",
+    "upstream": "https://github.com/airwindows/airwindows",
+    "upstreamModule": "BitGlitter",
+    "commit": "3db867bb543dc19a334e77736873a3010e7ffa97",
+    "license": "mit",
+    "author": "Chris Johnson",
+    "notes": "Ported by AIRWINDOWS_CATALOGUE §3: float, no fpd dither, the rate the card's. Its gains say dB directly (upstream: 0-1, ×36 − 18, read over 14 rather than 20 — kept). Its quantisation is a floor (upstream: a loop subtracting the step, up to 600 turns a sample)."
+  }
+}
