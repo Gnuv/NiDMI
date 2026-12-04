@@ -1,0 +1,58 @@
+{
+  "id": "aw-ring-modulator",
+  "label": "Modulateur en anneau",
+  "role": "fx",
+  "family": "modulation",
+  "external": true,
+  "kind": "cpp",
+  "class": "AwRingModulator",
+  "header": "AwRingModulator.h",
+  "sources": [],
+  "prefix": "awring",
+  "inputs": 2,
+  "outputs": 2,
+  "params": [
+    {
+      "id": "freq_l",
+      "label": "Fréquence G",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "freq_r",
+      "label": "Fréquence D",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "soar",
+      "label": "Envol",
+      "min": 0,
+      "max": 1,
+      "def": 0,
+      "step": 0.01
+    },
+    {
+      "id": "dry_wet",
+      "label": "Mélange",
+      "min": 0,
+      "max": 1,
+      "def": 0,
+      "step": 0.01
+    }
+  ],
+  "provenance": {
+    "tool": "cpp",
+    "origin": "upstream",
+    "upstream": "https://github.com/airwindows/airwindows",
+    "upstreamModule": "RingModulator",
+    "commit": "3db867bb543dc19a334e77736873a3010e7ffa97",
+    "license": "mit",
+    "author": "Chris Johnson",
+    "notes": "Ported by AIRWINDOWS_CATALOGUE §3: float, no fpd dither, the rate the card's."
+  }
+}
