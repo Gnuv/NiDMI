@@ -1,0 +1,69 @@
+{
+  "id": "high-pass",
+  "label": "High Pass",
+  "role": "fx",
+  "family": "filter",
+  "kind": "faust",
+  "source": "highpass.dsp",
+  "class": "FaustHighPass",
+  "header": "FaustHighPass.h",
+  "prefix": "hp",
+  "inputs": 2,
+  "outputs": 2,
+  "params": [
+    {
+      "id": "cutoff",
+      "zone": "cutoff",
+      "label": "Coupure (Hz)",
+      "min": 20,
+      "max": 20000,
+      "def": 120,
+      "step": 1,
+      "unit": "Hz",
+      "scale": "log"
+    },
+    {
+      "id": "q",
+      "zone": "q",
+      "label": "Résonance",
+      "min": 0.5,
+      "max": 20,
+      "def": 0.707,
+      "step": 0.01
+    }
+  ],
+  "ui": {
+    "sections": [
+      {
+        "label": "Filtre",
+        "view": {
+          "type": "filter",
+          "mode": "highpass",
+          "f": "cutoff",
+          "q": "q"
+        },
+        "params": [
+          "cutoff",
+          {
+            "id": "q",
+            "label": "Réso"
+          }
+        ]
+      },
+      {
+        "label": "Sortie",
+        "params": [
+          "volume"
+        ]
+      }
+    ]
+  },
+  "provenance": {
+    "tool": "faust",
+    "origin": "own",
+    "license": "proprietary",
+    "author": "NiDMI",
+    "compiler": "FAUST Version 2.88.0",
+    "notes": "Passe-haut résonant du second ordre : le filtre à variables d'état de low-pass, sa sortie passe-haut (MESURES §229). Un module de la base (§409)."
+  }
+}
