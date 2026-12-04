@@ -1,0 +1,44 @@
+{
+  "id": "aw-flipity",
+  "label": "Flipity",
+  "role": "fx",
+  "family": "utility",
+  "external": true,
+  "kind": "cpp",
+  "class": "AwFlipity",
+  "header": "AwFlipity.h",
+  "sources": [],
+  "prefix": "awflp",
+  "inputs": 2,
+  "outputs": 2,
+  "params": [
+    {
+      "id": "mode",
+      "label": "Mode",
+      "min": 0,
+      "max": 7,
+      "def": 0,
+      "step": 1,
+      "options": [
+        "Direct",
+        "Inverser G",
+        "Inverser D",
+        "Inverser G et D",
+        "Échanger G/D",
+        "Échanger, G inversé",
+        "Échanger, D inversé",
+        "Échanger, les deux inversés"
+      ]
+    }
+  ],
+  "provenance": {
+    "tool": "cpp",
+    "origin": "upstream",
+    "upstream": "https://github.com/airwindows/airwindows",
+    "upstreamModule": "Flipity",
+    "commit": "3db867bb543dc19a334e77736873a3010e7ffa97",
+    "license": "mit",
+    "author": "Chris Johnson",
+    "notes": "Ported by AIRWINDOWS_CATALOGUE §3: float, no fpd dither, the rate the card's."
+  }
+}
