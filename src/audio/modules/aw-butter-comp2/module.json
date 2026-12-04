@@ -1,0 +1,50 @@
+{
+  "id": "aw-butter-comp2",
+  "label": "Compresseur beurre 2",
+  "role": "fx",
+  "family": "dynamics",
+  "external": true,
+  "kind": "cpp",
+  "class": "AwButterComp2",
+  "header": "AwButterComp2.h",
+  "sources": [],
+  "prefix": "awbc2",
+  "inputs": 2,
+  "outputs": 2,
+  "params": [
+    {
+      "id": "compress",
+      "label": "Compression",
+      "min": 0,
+      "max": 1,
+      "def": 0,
+      "step": 0.01
+    },
+    {
+      "id": "output",
+      "label": "Sortie",
+      "min": 0,
+      "max": 2,
+      "def": 1,
+      "step": 0.01
+    },
+    {
+      "id": "dry_wet",
+      "label": "Mélange",
+      "min": 0,
+      "max": 1,
+      "def": 1,
+      "step": 0.01
+    }
+  ],
+  "provenance": {
+    "tool": "cpp",
+    "origin": "upstream",
+    "upstream": "https://github.com/airwindows/airwindows",
+    "upstreamModule": "ButterComp2",
+    "commit": "3db867bb543dc19a334e77736873a3010e7ffa97",
+    "license": "mit",
+    "author": "Chris Johnson",
+    "notes": "Ported by AIRWINDOWS_CATALOGUE §3: float, no fpd dither, the rate the card's. Its output says its gain directly, 0 to 2 (upstream: 0-1, ×2). Upstream’s 1e-16 residue against denormals is left out."
+  }
+}
