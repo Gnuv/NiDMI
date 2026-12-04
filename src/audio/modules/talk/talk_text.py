@@ -1,10 +1,15 @@
-"""talk_text.py — how talk reads a text (MESURES §410), the same rules as TalkModule.h: a run of digits is a
+"""talk_text.py — how talk reads a text (MESURES §410-411), the same rules as TalkModule.h: a run of digits is a
 NUMBER (110 → one hundred ten) up to 9 999, spelled digit by digit beyond, or when it starts with a 0 (04 → zero
 four), or when it touches a letter (c7 → see seven); letters are spelled; . : - are dot, colon, dash; anything
-else is a pause (" ")."""
+else is a pause (" "). The words of ONE number after its first are said JOINED ("+hundred", "+ninety"): a short
+breath between them, not the stop between two items."""
 ONES = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve",
         "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen"]
 TENS = ["twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"]
+SIGNS = ("dot", "colon", "dash")
+
+# The silences, in 8 kHz samples — TalkModule.h has the same.
+JOIN, WORD, BEFORE_SIGN, AFTER_SIGN, PAUSE = 240, 1200, 1600, 2800, 2400
 
 
 def number(n):
@@ -30,7 +35,8 @@ def tokens(text):
             if touches or (len(run) > 1 and run[0] == "0") or len(run) > 4:
                 out += [ONES[int(d)] for d in run]
             else:
-                out += number(int(run))
+                w = number(int(run))
+                out += [w[0]] + ["+" + x for x in w[1:]]
             i = j
             continue
         if "a" <= c <= "z":
@@ -41,3 +47,16 @@ def tokens(text):
             out.append(" ")
         i += 1
     return out
+
+
+def gap_after(cur, nxt):
+    """The silence after the word `cur`, before the token `nxt` (None: the end)."""
+    if nxt is None:
+        return 0
+    if cur in SIGNS:
+        return AFTER_SIGN
+    if nxt.startswith("+"):
+        return JOIN
+    if nxt in SIGNS:
+        return BEFORE_SIGN
+    return WORD

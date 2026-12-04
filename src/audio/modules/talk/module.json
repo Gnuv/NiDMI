@@ -28,6 +28,6 @@
     "origin": "own",
     "license": "proprietary",
     "author": "NiDMI",
-    "notes": "La carte parle (MESURES §410) : un numéro, son adresse IP, sa MAC, sa puce, le numéro de la composition, en anglais. Les mots sont la voix kal16 de CMU Flite (licence de type BSD, notice dans TalkBank.h), recodée en LPC par make_bank.py ; un treillis d'ordre 10 la décode à 8 kHz. Un générateur : il ajoute sa voix à ce qui entre, et parle dès que sa cue joue."
+    "notes": "La carte parle (MESURES §410) : un numéro, son adresse IP, sa MAC, sa puce, le numéro de la composition, en anglais. Les mots sont la voix awb de CMU Flite (licence de type BSD, notice dans TalkBank.h), ralentie et codée en ADPCM 8 kHz par make_bank.py (§411). Un générateur : il ajoute sa voix à ce qui entre, et parle dès que sa cue joue."
   }
 }

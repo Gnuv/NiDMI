@@ -3,9 +3,11 @@
  * composition's number. English, letters and numbers only: "ten dot sixty eight dot one hundred eighty dot
  * one". A test signal that speaks: each card of a hall says which it is.
  *
- * The voice: the words of TalkBank.h (CMU Flite's kal16, re-coded in LPC by make_bank.py, in the flash),
- * decoded at 8 kHz by a 10th-order lattice driven by pulses (voiced) or noise, the frame's values glided,
- * then brought to the card's rate (linear interpolation and a one-pole low-pass at 3.4 kHz).
+ * The voice: the words of TalkBank.h (CMU Flite's awb, in IMA ADPCM at 8 kHz, in the flash — §411: the LPC
+ * of §410 lost the consonants), decoded a sample at a time, then brought to the card's rate (linear
+ * interpolation and a one-pole low-pass at 3.4 kHz). The silences (talk_text.py has the same): the words
+ * of ONE number joined (30 ms: "one hundred ninety two"), 150 ms between two items, 200 ms before a
+ * dot / colon / dash and 350 ms after it, 300 ms more for a pause.
  *
  * A GENERATOR (module.json "generator": true, like test): an effect that ADDS its voice to what comes in, so
  * it speaks as soon as its cue plays, no note. It says its text, waits `interval` seconds, says it again —
@@ -28,28 +30,26 @@ struct TalkModule {
   static constexpr int NUMBER = 0;
 
   static constexpr int MAX_TOKENS = 64;
-  static constexpr int PAUSE = -1;          // a token: a short silence (a space, a comma)
-  static constexpr int GAP_FRAMES = 3;      // between two words: 60 ms
-  static constexpr int PAUSE_FRAMES = 8;    // a pause: 160 ms
+  static constexpr int PAUSE = -1;            // a token: a silence (a space, a comma)
+  static constexpr int JOINED = 0x100;        // a token's flag: a word of the same number as the one before
+  // The silences, in 8 kHz samples.
+  static constexpr int GAP_JOIN = 240, GAP_WORD = 1200, GAP_BEFORE_SIGN = 1600, GAP_AFTER_SIGN = 2800,
+                       GAP_PAUSE = 2400;
 
   struct State {
     float what = 0, number = 1, interval = 2, level = -12, side = 0;   // module.json's order
     float sr = 48000, step = 8000.0f / 48000, gain = 0.25f, lpA = 0.5f;
     // The utterance.
     int16_t tok[MAX_TOKENS];
-    int ntok = 0, ti = 0;                   // tokens, the one being said
-    int frame = -1, frames = 0, first = 0;  // the word's frame (−1: in the gap or pause), its frames
+    int ntok = 0, ti = 0;                   // tokens, the next one
+    int word = -1;                          // the word being said (−1: none)
+    uint32_t pos = 0, len = 0;              // its sample, its samples
     int gap = 0;                            // 8 kHz samples of silence left
-    int sub = 0;                            // sample within the frame (0..FRAME-1)
     int wait = 0;                           // card-rate samples before the next utterance
     int turn = 0;                           // utterances said (alternate side)
     bool speaking = false;
     // The decoder (8 kHz).
-    float b[TalkBank::ORDER + 1];
-    float de = 0;                           // de-emphasis
-    int phase = 0;
-    uint32_t rnd = 22222;
-    float cur[12], prev[12];                // the frame being said, the one before (glided)
+    int pred = 0, index = 0;
     // To the card's rate.
     float acc = 1, y0 = 0, y1 = 0, lp = 0;
   };
@@ -59,10 +59,12 @@ struct TalkModule {
   static void number(State* s, int n) {
     using namespace TalkBank;
     if (n < 20) { push(s, NUMBER + n); return; }
-    if (n < 100) { push(s, TENS + n / 10 - 2); if (n % 10) push(s, NUMBER + n % 10); return; }
-    if (n < 1000) { push(s, NUMBER + n / 100); push(s, HUNDRED); if (n % 100) number(s, n % 100); return; }
-    number(s, n / 1000); push(s, THOUSAND); if (n % 1000) number(s, n % 1000);
+    if (n < 100) { push(s, TENS + n / 10 - 2); if (n % 10) push(s, JOINED | (NUMBER + n % 10)); return; }
+    if (n < 1000) { push(s, NUMBER + n / 100); push(s, JOINED | HUNDRED); if (n % 100) joined(s, n % 100); return; }
+    number(s, n / 1000); push(s, JOINED | THOUSAND); if (n % 1000) joined(s, n % 1000);
   }
+  /* The rest of a number: its first word joined too. */
+  static void joined(State* s, int n) { const int a = s->ntok; number(s, n); if (s->ntok > a) s->tok[a] |= JOINED; }
   static void read(State* s, const char* t) {
     using namespace TalkBank;
     s->ntok = 0;
@@ -108,72 +110,55 @@ struct TalkModule {
       t = buf;
     }
     read(s, t);
-    s->ti = 0; s->frame = -1; s->gap = 0; s->speaking = s->ntok > 0;
+    s->ti = 0; s->word = -1; s->gap = 0; s->pred = 0; s->index = 0; s->speaking = s->ntok > 0;
     s->turn++;
   }
 
   // ── the decoder, one 8 kHz sample ─────────────────────────────────────────
-  static void load(State* s, int f) {
-    const uint8_t* d = TalkBank::DATA + (size_t)f * TalkBank::FRAME_BYTES;
-    memcpy(s->prev, s->cur, sizeof s->cur);
-    s->cur[0] = d[0];
-    s->cur[1] = d[1];
-    for (int i = 0; i < TalkBank::ORDER; i++) s->cur[2 + i] = (float)(int8_t)d[2 + i] * (1.0f / 127.0f);
+  static bool sign(int w) { return w == TalkBank::DOT || w == TalkBank::COLON || w == TalkBank::DASH; }
+  /* The silence after the word `w`, before the next token that is not a pause (talk_text.gap_after). */
+  static int gapAfter(const State* s, int w) {
+    int k = s->ti;
+    while (k < s->ntok && s->tok[k] == PAUSE) k++;
+    if (k >= s->ntok) return 0;
+    if (sign(w)) return GAP_AFTER_SIGN;
+    if (s->tok[k] & JOINED) return GAP_JOIN;
+    if (sign(s->tok[k])) return GAP_BEFORE_SIGN;
+    return GAP_WORD;
   }
-  static void silence(State* s) { memset(s->cur, 0, sizeof s->cur); memset(s->prev, 0, sizeof s->prev); }
-  /* The next token: a word's frames, or a gap. False when the utterance is over. */
+  /* The next token: a word, or a pause. False when the utterance is over. */
   static bool next(State* s) {
-    using namespace TalkBank;
     while (s->ti < s->ntok) {
       const int t = s->tok[s->ti++];
-      if (t == PAUSE) { s->gap = PAUSE_FRAMES * FRAME; return true; }
-      if (t >= 0 && t < WORDS) {
-        s->first = WORD[t][0]; s->frames = WORD[t][1]; s->frame = 0; s->sub = 0;
-        if (s->frames) { load(s, s->first); return true; }
+      if (t == PAUSE) { s->gap += GAP_PAUSE; return true; }
+      const int w = t & ~JOINED;
+      if (w >= 0 && w < TalkBank::WORDS && TalkBank::WORD[w][1]) {
+        s->word = w; s->pos = 0; s->len = TalkBank::WORD[w][1]; s->pred = 0; s->index = 0;
+        return true;
       }
     }
     return false;
   }
   static float sample8k(State* s) {
     using namespace TalkBank;
-    if (s->gap > 0) { s->gap--; return decay(s); }
-    if (s->frame < 0) {
-      if (!next(s)) { s->speaking = false; return decay(s); }
-      if (s->gap > 0) { s->gap--; return decay(s); }
+    for (;;) {
+      if (s->gap > 0) { s->gap--; return 0; }
+      if (s->word >= 0) break;
+      if (!next(s)) { s->speaking = false; return 0; }
     }
-    const float t = (float)s->sub / FRAME;
-    const float* c = s->cur; const float* p = s->prev;
-    const float level = p[0] + (c[0] - p[0]) * t;
-    const int per = (int)c[1];
-    const float g = c[0] == 0 ? 0.0f : expf(level * (0.05f * 2.302585f / 2.5f)) * (1.0f / 32768.0f);
-    float e;
-    if (per) {
-      if (++s->phase >= per) { s->phase = 0; e = sqrtf((float)per); } else e = 0;
-    } else {
-      s->rnd = s->rnd * 1664525u + 1013904223u;
-      e = ((float)(s->rnd >> 8) * (1.0f / 8388608.0f) - 1.0f) * 1.732f;
-    }
-    float u = e * g;
-    for (int i = ORDER; i > 0; i--) {
-      const float k = p[1 + i] + (c[1 + i] - p[1 + i]) * t;
-      u += k * s->b[i - 1];
-      s->b[i] = s->b[i - 1] - k * u;
-    }
-    s->b[0] = u;
-    s->de = u + PRE * s->de;
-    if (++s->sub >= FRAME) {
-      s->sub = 0;
-      if (++s->frame >= s->frames) { s->frame = -1; s->gap = GAP_FRAMES * FRAME; load0(s); }
-      else load(s, s->first + s->frame);
-    }
-    return s->de;
-  }
-  static void load0(State* s) { memcpy(s->prev, s->cur, sizeof s->cur); memset(s->cur, 0, sizeof s->cur); }
-  /* In a gap: the filter rings out, nothing drives it. */
-  static float decay(State* s) {
-    s->de *= 0.98f;
-    for (int i = 0; i <= TalkBank::ORDER; i++) s->b[i] *= 0.9f;
-    return s->de;
+    const uint8_t byte = DATA[WORD[s->word][0] + (s->pos >> 1)];
+    const int code = (s->pos & 1) ? byte >> 4 : byte & 15;
+    const int st = STEPS[s->index];
+    int diff = st >> 3;
+    if (code & 4) diff += st;
+    if (code & 2) diff += st >> 1;
+    if (code & 1) diff += st >> 2;
+    int p = (code & 8) ? s->pred - diff : s->pred + diff;
+    s->pred = p < -32768 ? -32768 : (p > 32767 ? 32767 : p);
+    const int i = s->index + INDEX[code & 7];
+    s->index = i < 0 ? 0 : (i > 88 ? 88 : i);
+    if (++s->pos >= s->len) { s->gap = gapAfter(s, s->word); s->word = -1; }
+    return (float)s->pred * (1.0f / 32768.0f);
   }
 
   // ── the module ────────────────────────────────────────────────────────────
@@ -202,7 +187,7 @@ struct TalkModule {
       while (s->acc >= 1.0f) {
         s->acc -= 1.0f;
         s->y0 = s->y1;
-        s->y1 = s->speaking ? sample8k(s) : decay(s);
+        s->y1 = s->speaking ? sample8k(s) : 0.0f;
         if (!s->speaking && s->wait == 0) s->wait = (int)(s->interval * s->sr);
       }
       const float y = s->y0 + (s->y1 - s->y0) * s->acc;
@@ -212,14 +197,11 @@ struct TalkModule {
       out[1][n] = in[1][n] + v * onR;
     }
     if (fabsf(s->lp) < 1e-9f) s->lp = 0;
-    if (fabsf(s->de) < 1e-9f) s->de = 0;
   }
   static void clear(void* h) {
     State* s = static_cast<State*>(h);
-    memset(s->b, 0, sizeof s->b);
-    silence(s);
-    s->de = s->lp = s->y0 = s->y1 = 0; s->acc = 1;
-    s->speaking = false; s->wait = 0; s->ntok = 0; s->frame = -1; s->gap = 0; s->turn = 0; s->phase = 0;
+    s->lp = s->y0 = s->y1 = 0; s->acc = 1;
+    s->speaking = false; s->wait = 0; s->ntok = 0; s->word = -1; s->gap = 0; s->turn = 0; s->pred = s->index = 0;
   }
   static void set(void* h, uint8_t i, float v) {
     State* s = static_cast<State*>(h);
@@ -227,7 +209,7 @@ struct TalkModule {
       case 0: s->what = v; break;
       case 1: s->number = v; break;
       case 2: s->interval = v; break;
-      case 3: s->level = v; s->gain = powf(10.0f, v / 20.0f) * 2.4f; break;   // the bank peaks near −7.6 dBFS: Level is the peak
+      case 3: s->level = v; s->gain = powf(10.0f, v / 20.0f) / 0.9f; break;   // the bank peaks at 0.9: Level is the peak
       case 4: s->side = v; break;
     }
   }
