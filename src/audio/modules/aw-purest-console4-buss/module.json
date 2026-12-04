@@ -1,0 +1,50 @@
+{
+  "id": "aw-purest-console4-buss",
+  "label": "Bus console pur 4",
+  "role": "fx",
+  "family": "gain-vca",
+  "external": true,
+  "kind": "cpp",
+  "class": "AwPurestConsole4Buss",
+  "header": "AwPurestConsole4Buss.h",
+  "sources": [],
+  "prefix": "awpc4b",
+  "inputs": 2,
+  "outputs": 2,
+  "params": [
+    {
+      "id": "smooth",
+      "label": "Lissage",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "pan",
+      "label": "Pan",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "fader",
+      "label": "Fader",
+      "min": 0,
+      "max": 1,
+      "def": 1,
+      "step": 0.01
+    }
+  ],
+  "provenance": {
+    "tool": "cpp",
+    "origin": "upstream",
+    "upstream": "https://github.com/airwindows/airwindows",
+    "upstreamModule": "PurestConsole4Buss",
+    "commit": "3db867bb543dc19a334e77736873a3010e7ffa97",
+    "license": "mit",
+    "author": "Chris Johnson",
+    "notes": "Ported by AIRWINDOWS_CATALOGUE §3: float, no fpd dither, the rate the card's. Its arcsine series runs in float (upstream: long double)."
+  }
+}
