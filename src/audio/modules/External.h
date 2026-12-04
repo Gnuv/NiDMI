@@ -27,7 +27,7 @@
  *
  * ONE IMAGE PER ID, AND TWO IDS NEVER SHARE A NAME (§407). Storage keeps one image per id, for all the
  * compositions. Each composition records the fingerprint (CRC32) of the image it was first followed
- * with, `externals.txt` in its folder; followed later with another — another composition replaced it —
+ * with, `externals.txt` in its folder (those it names only); followed later with another — another composition replaced it —
  * the card says so (status → "stored" → "other", the console), plays the one it keeps, and records it.
  * An external whose parameters' card names another module already has (a built-in, a loaded or stored
  * external) is refused before anything is written: learnt CCs, automations and setParam name a

@@ -437,15 +437,16 @@ String hex8(uint32_t v) {
 }
 
 /* WHAT THE OPEN COMPOSITION WAS INSTALLED WITH (§407): `externals.txt` in its folder, a line "<id> <crc32>"
- * per external it names. Recorded the first time the composition names it; an image of another fingerprint
- * there later — another version, put by another composition — is said once, then recorded: the card plays
- * the one it keeps, there is one per id. Under the Guard, in the storage task (it reads the flash). */
+ * per external it names — those only: one it no longer names leaves, and the file with the last one.
+ * Recorded the first time the composition names it; an image of another fingerprint there later — another
+ * version, put by another composition — is said once, then recorded: the card plays the one it keeps, there
+ * is one per id. Read again at each follow (never kept: a file deleted stays deleted). Under the Guard, in
+ * the storage task (it reads the flash). */
 const char* RECORD = "externals.txt";
 String recordFolder;
 std::vector<std::pair<String, uint32_t>> record;
 void readRecord() {
   const String folder = Repertoire::dossierOuvert();
-  if (folder == recordFolder && folder.length()) return;
   recordFolder = folder;
   record.clear();
   std::shared_ptr<char> t;
@@ -465,6 +466,7 @@ void readRecord() {
 }
 void writeRecord() {
   if (!recordFolder.length()) return;
+  if (record.empty()) { Differe::supprimerFichier((recordFolder + "/" + RECORD).c_str()); return; }
   String text = "# the externals this composition was installed with: id, crc32 of its image (MESURES 407)\n";
   for (const auto& r : record) text += r.first + " " + hex8(r.second) + "\n";
   Differe::poserFichierCopie((recordFolder + "/" + RECORD).c_str(), text.c_str(), text.length());
@@ -567,7 +569,10 @@ void followLocked() {
       dirty = true;
     }
   }
-  if (dirty) writeRecord();
+  const size_t had = record.size();
+  record.erase(std::remove_if(record.begin(), record.end(), [&](const std::pair<String, uint32_t>& e) {
+    return std::find(want.begin(), want.end(), e.first) == want.end(); }), record.end());
+  if (dirty || record.size() != had) writeRecord();
 }
 
 /* The index of what storage keeps: every file read, its head checked. Under the Guard. */
