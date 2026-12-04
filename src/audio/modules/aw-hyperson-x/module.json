@@ -1,0 +1,43 @@
+{
+  "id": "aw-hyperson-x",
+  "label": "Hyperson X",
+  "role": "fx",
+  "family": "filter",
+  "external": true,
+  "kind": "cpp",
+  "class": "AwHypersonX",
+  "header": "AwHypersonX.h",
+  "sources": [],
+  "prefix": "awhsx",
+  "inputs": 2,
+  "outputs": 2,
+  "params": [
+    {
+      "id": "q",
+      "label": "Q",
+      "min": 0,
+      "max": 6,
+      "def": 0,
+      "step": 1,
+      "options": [
+        "4,47",
+        "1,51",
+        "0,94",
+        "0,71 Butterworth",
+        "0,59",
+        "0,53",
+        "0,50"
+      ]
+    }
+  ],
+  "provenance": {
+    "tool": "cpp",
+    "origin": "upstream",
+    "upstream": "https://github.com/airwindows/airwindows",
+    "upstreamModule": "HypersonX",
+    "commit": "3db867bb543dc19a334e77736873a3010e7ffa97",
+    "license": "mit",
+    "author": "Chris Johnson",
+    "notes": "Ported by AIRWINDOWS_CATALOGUE §3: float, no fpd dither, the rate the card's."
+  }
+}
