@@ -84,6 +84,12 @@ struct Module {
   IdleFn       idle;          // its background work on core 0 (§387), null if none
 };
 
+/* What the card can SAY of itself (talk, MESURES §410): a text by choice, or null. Set by the firmware
+ * (src/audio/CardText.cpp, published by the loop: what it returns stays valid while the module reads it);
+ * null in the bench, the browser and an external image. */
+enum CardText : int { CARD_IP = 1, CARD_MAC = 2, CARD_CHIP = 3, CARD_COMPOSITION = 4 };
+inline const char* (*cardText)(int what) = nullptr;
+
 }  // namespace Modules
 
 #include "Modules.gen.h"

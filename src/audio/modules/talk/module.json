@@ -1,0 +1,33 @@
+{
+  "id": "talk",
+  "label": "Talk",
+  "role": "fx",
+  "family": "utility",
+  "kind": "cpp",
+  "class": "TalkModule",
+  "header": "TalkModule.h",
+  "prefix": "tk",
+  "inputs": 2,
+  "outputs": 2,
+  "generator": true,
+  "params": [
+    { "id": "what", "label": "Dire", "min": 0, "max": 4, "def": 0, "step": 1,
+      "options": ["Numéro", "Adresse IP", "Adresse MAC", "Puce", "Composition"] },
+    { "id": "number", "label": "Numéro", "min": 0, "max": 9999, "def": 1, "step": 1 },
+    { "id": "interval", "label": "Intervalle", "min": 0.2, "max": 20, "def": 2, "step": 0.1, "unit": "s", "scale": "log" },
+    { "id": "level", "label": "Niveau (dBFS)", "min": -60, "max": 0, "def": -12, "step": 0.1, "unit": "dB" },
+    { "id": "side", "label": "Côté", "min": 0, "max": 3, "def": 0, "step": 1,
+      "options": ["Les deux", "Gauche", "Droite", "Alterné"] }
+  ],
+  "ui": { "sections": [
+    { "label": "Parole", "params": ["what", "number", "interval"] },
+    { "label": "Sortie", "params": ["level", "side", "volume"] }
+  ] },
+  "provenance": {
+    "tool": "cpp",
+    "origin": "own",
+    "license": "proprietary",
+    "author": "NiDMI",
+    "notes": "La carte parle (MESURES §410) : un numéro, son adresse IP, sa MAC, sa puce, le numéro de la composition, en anglais. Les mots sont la voix kal16 de CMU Flite (licence de type BSD, notice dans TalkBank.h), recodée en LPC par make_bank.py ; un treillis d'ordre 10 la décode à 8 kHz. Un générateur : il ajoute sa voix à ce qui entre, et parle dès que sa cue joue."
+  }
+}

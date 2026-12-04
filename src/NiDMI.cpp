@@ -28,6 +28,7 @@
 #include "audio/SampleStore.h"
 #include "audio/SynthVoice.h"   // with the kits and the sounds: who holds the memory (§217)
 #include "audio/ProcessCosts.h"
+#include "audio/CardText.h"     // what talk says of the card (§410)
 #include "audio/BlockLoads.h"  // each block's load, with the cores' (§235)
 #include "mapping/CueStore.h"
 #include "mapping/CompoStore.h"
@@ -1767,6 +1768,7 @@ void nidmi_begin() {
     StorageIndex::begin();
     StorageIndex::run(ScriptStore::preload, false);   // its scripts, on core 0, before the first cue asks the loop (§242)
     Modules::External::begin(crashesInARow() < 2);  // the externals it keeps, those its composition names loaded (§398, §404)
+    CardText::begin();          // what talk says of the card: its addresses, its composition (§410)
     Instrument::demarrer();         // son nom (§188), hors de l'interface
     Live::demarrer();            // le verrou du jeu, relu AVANT le serveur (§197)
     // La composition que la carte garde pour l'app (MESURES §156) : lue en PSRAM
@@ -2093,6 +2095,7 @@ void nidmi_loop() {
     tc = nidmi_section("wifiBoucle");
     publierEtatsCv();
     Effects::publishBus();      // what the modules say: a follower's envelope (§380)
+    CardText::refresh();        // what talk says of the card, every 2 s (§410)
     direRefusRegistre();
     wifiBoucle();
     nidmi_chrono("wifiBoucle", tc);
