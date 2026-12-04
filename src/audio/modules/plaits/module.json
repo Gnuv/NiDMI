@@ -1,0 +1,163 @@
+{
+  "id": "plaits",
+  "label": "Plaits",
+  "role": "inst",
+  "family": "multi-engine",
+  "external": true,
+  "kind": "cpp",
+  "class": "PlaitsModule",
+  "header": "PlaitsModule.h",
+  "sources": [
+    "plaits/resources.cc",
+    "plaits/dsp/*.cc",
+    "plaits/dsp/*/*.cc"
+  ],
+  "stmlib": true,
+  "prefix": "pl",
+  "inputs": 0,
+  "outputs": 1,
+  "params": [
+    {
+      "id": "engine",
+      "label": "Moteur",
+      "min": 0,
+      "max": 23,
+      "def": 0,
+      "step": 1,
+      "options": [
+        "Analogique + filtre",
+        "Distorsion de phase",
+        "FM 6 opérateurs A",
+        "FM 6 opérateurs B",
+        "FM 6 opérateurs C",
+        "Terrain d'ondes",
+        "Machine à cordes",
+        "Chiptune",
+        "Analogique virtuel",
+        "Déformation d'onde",
+        "FM 2 opérateurs",
+        "Formants",
+        "Additif",
+        "Table d'ondes",
+        "Accords",
+        "Parole",
+        "Essaim",
+        "Bruit filtré",
+        "Particules",
+        "Corde",
+        "Modal",
+        "Grosse caisse",
+        "Caisse claire",
+        "Charley"
+      ]
+    },
+    {
+      "id": "harmonics",
+      "label": "Harmoniques",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "timbre",
+      "label": "Timbre",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "morph",
+      "label": "Morph",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "decay",
+      "label": "Déclin",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "lpg_colour",
+      "label": "Couleur du LPG",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "output",
+      "label": "Sortie",
+      "min": 0,
+      "max": 2,
+      "def": 0,
+      "step": 1,
+      "options": [
+        "Principale",
+        "Auxiliaire",
+        "Mélange"
+      ]
+    },
+    {
+      "id": "velocity",
+      "label": "Vélocité",
+      "min": 0,
+      "max": 1,
+      "def": 0,
+      "step": 1,
+      "options": [
+        "Non",
+        "Oui"
+      ]
+    }
+  ],
+  "voices": {
+    "def": 1,
+    "max": 2
+  },
+  "provenance": {
+    "tool": "cpp",
+    "origin": "upstream",
+    "upstream": "https://github.com/pichenettes/eurorack",
+    "upstreamModule": "Plaits",
+    "commit": "08460a69a7e1f7a81c5a2abcc7189c9a6b7208d4",
+    "license": "mit",
+    "author": "Émilie Gillet"
+  },
+  "ui": {
+    "sections": [
+      {
+        "label": "Source",
+        "params": [
+          "engine",
+          "harmonics",
+          "timbre",
+          "morph"
+        ]
+      },
+      {
+        "label": "LPG",
+        "params": [
+          "decay",
+          {
+            "id": "lpg_colour",
+            "label": "Couleur"
+          }
+        ]
+      },
+      {
+        "label": "Sortie",
+        "params": [
+          "output",
+          "velocity"
+        ]
+      }
+    ]
+  }
+}

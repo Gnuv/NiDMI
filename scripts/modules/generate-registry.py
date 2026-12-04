@@ -51,12 +51,16 @@ def main():
     o = a.parse_args()
 
     known = ml.module_ids()
-    wanted = [x.strip() for x in o.modules.split(",") if x.strip()] if o.modules is not None else known
+    wanted = ([x.strip() for x in o.modules.split(",") if x.strip()] if o.modules is not None
+              else ml.module_ids(firmware=True))
     errors = []
     mods = []
     for mid in wanted:
         if mid not in known:
             errors.append("%s : pas de module de ce nom (src/audio/modules/%s/module.json)" % (mid, mid))
+            continue
+        if ml.external_only(mid):
+            errors.append("%s : un external seulement — aucun firmware ne le porte (scripts/externals/build.sh %s)" % (mid, mid))
             continue
         m = ml.load(mid)
         errors += ["%s : %s" % (mid, e) for e in ml.check(m, os.path.join(ml.MODULES_DIR, mid))]

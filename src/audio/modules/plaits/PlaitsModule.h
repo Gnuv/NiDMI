@@ -1,0 +1,124 @@
+#pragma once
+/* PLAITS (MESURES §414) — the macro-oscillator of Mutable Instruments (Émilie Gillet, 2016, MIT: plaits/LICENSE), as
+ * an INSTRUMENT module of the card (Module.h): ONE voice whose note triggers Plaits. An EXTERNAL only (module.json
+ * "external": true, Gaël 04/12: « Plaits ne doit être qu'en external, pas ailleurs »): no firmware carries it, it is
+ * built apart (scripts/externals/build.sh plaits) and loaded from storage when a composition names it. Its code and
+ * tables run from PSRAM: all 24 engines, never the light image the firmware once carried (-DPLAITS_LEGER, gone with it).
+ *
+ * The sources in plaits/ are Plaits' own (eurorack 08460a6, plaits/dsp and plaits/resources), untouched, but for
+ * user_data.h's printf (the -DTEST mocks call it without including it); stmlib is PlaitsDSP's (-DTEST: its portable C).
+ *
+ * What the voice does, as the synth voice of the card did (§209-214):
+ *   - monophonic, a note retriggers it (the card plays `voices` of them, 1 or 2 taking turns);
+ *   - the LPG makes the release: a gate 0 does nothing;
+ *   - no velocity by default (Plaits' LEVEL input is not patched): every note at the same level. The « Vélocité »
+ *     option sets the level of the whole voice from the note's velocity, from the sample where Plaits starts the
+ *     note (it delays its trigger by kTriggerDelay blocks: 60 samples);
+ *   - « Sortie »: Plaits' main output, its auxiliary one, or their mix — mono, both sides.
+ * Plaits is written for 48 kHz: at another rate (the AMYboard runs at 44.1 kHz) the note is moved by
+ * 12·log2(48000/rate) semitones, so that it sounds in tune; its time constants stretch by the same ratio — said, not
+ * corrected. Plaits renders 16-bit samples: ±1 (-90 dBFS, a closed LPG's rounding) is silence. compute() renders whatever block it is given in pieces of kBlockSize (12). The state (the Voice and the
+ * 16 KB pool its engines share) lives in the PSRAM create() is given. */
+#include <math.h>
+#include <new>
+#include <stdint.h>
+#include <string.h>
+#include "../Module.h"
+#include "plaits/dsp/voice.h"
+
+struct PlaitsModule {
+  static constexpr int BLOCK = (int)plaits::kBlockSize;
+  static constexpr int POOL = 16384;                     // plaits.cc's shared_buffer: the largest engine's
+  static constexpr int TRIGGER_AT = plaits::kTriggerDelay * plaits::kBlockSize;
+  enum { P_ENGINE, P_HARMONICS, P_TIMBRE, P_MORPH, P_DECAY, P_LPG_COLOUR, P_OUTPUT, P_VELOCITY, P_COUNT };
+
+  struct State {
+    plaits::Voice voice;
+    char pool[POOL];
+    plaits::Patch patch;
+    plaits::Modulations mod;
+    plaits::Voice::Frame frames[BLOCK];
+    float p[P_COUNT];
+    float tune;                    // semitones: 12·log2(48000 / rate)
+    bool  trigger;                 // a note arrived: trigger at the next piece
+    float level, levelNext;        // the velocity's level, now and from the note's start
+    int   until;                   // samples before levelNext takes over (-1: none pending)
+  };
+
+  static constexpr uint32_t bytes() { return sizeof(State); }
+
+  static inline float unit(float v) { return v < 0.0f ? 0.0f : (v > 1.0f ? 1.0f : v); }
+
+  static void apply(State* s) {
+    int e = (int)lrintf(s->p[P_ENGINE]);
+    s->patch.engine = e < 0 ? 0 : (e > plaits::kMaxEngines - 1 ? plaits::kMaxEngines - 1 : e);
+    s->patch.harmonics  = unit(s->p[P_HARMONICS]);
+    s->patch.timbre     = unit(s->p[P_TIMBRE]);
+    s->patch.morph      = unit(s->p[P_MORPH]);
+    s->patch.decay      = unit(s->p[P_DECAY]);
+    s->patch.lpg_colour = unit(s->p[P_LPG_COLOUR]);
+  }
+
+  static void* create(void* mem, int sampleRate, const Modules::Module& self) {
+    if (!mem) return nullptr;
+    State* s = static_cast<State*>(mem);
+    memset(static_cast<void*>(s), 0, sizeof *s);
+    new (&s->voice) plaits::Voice();
+    s->tune = 12.0f * log2f(48000.0f / (float)(sampleRate > 0 ? sampleRate : 48000));
+    for (uint8_t i = 0; i < self.paramCount && i < P_COUNT; i++) s->p[i] = self.params[i].def;
+    clear(s);
+    return s;
+  }
+
+  /* Its engines' state built again in its pool: the next block starts from silence. */
+  static void clear(void* h) {
+    State* s = static_cast<State*>(h);
+    s->voice.~Voice();
+    new (&s->voice) plaits::Voice();
+    stmlib::BufferAllocator allocator(s->pool, POOL);
+    s->voice.Init(&allocator);
+    s->patch = plaits::Patch{};
+    s->patch.note = 60.0f + s->tune;
+    s->mod = plaits::Modulations{};
+    s->mod.trigger_patched = true;   // the note triggers it: the LPG makes the envelope
+    s->trigger = false;
+    s->level = s->levelNext = 1.0f;
+    s->until = -1;
+    apply(s);
+  }
+
+  static void set(void* h, uint8_t i, float v) {
+    State* s = static_cast<State*>(h);
+    if (i >= P_COUNT) return;
+    s->p[i] = v;
+    apply(s);
+  }
+
+  static void note(void* h, float freq, float gate, float gain) {
+    State* s = static_cast<State*>(h);
+    if (gate <= 0.0f || !(freq > 0.0f)) return;            // the LPG makes the release
+    s->patch.note = 69.0f + 12.0f * log2f(freq / 440.0f) + s->tune;
+    s->trigger = true;
+    s->levelNext = s->p[P_VELOCITY] >= 0.5f ? unit(gain) : 1.0f;
+    s->until = TRIGGER_AT;
+  }
+
+  static void compute(void* h, int frames, float** /*in*/, float** out) {
+    State* s = static_cast<State*>(h);
+    constexpr float K = 1.0f / 32768.0f;
+    const int which = (int)lrintf(s->p[P_OUTPUT]);        // 0 main, 1 aux, 2 their mix
+    for (int at = 0; at < frames; at += BLOCK) {
+      const int n = frames - at < BLOCK ? frames - at : BLOCK;
+      s->mod.trigger = s->trigger ? 1.0f : 0.0f;
+      s->trigger = false;
+      s->voice.Render(s->patch, s->mod, s->frames, (size_t)n);
+      for (int i = 0; i < n; i++) {
+        if (s->until >= 0 && s->until-- == 0) s->level = s->levelNext;
+        const plaits::Voice::Frame& f = s->frames[i];
+        float v = which == 1 ? f.aux : (which == 2 ? 0.5f * (f.out + f.aux) : f.out);
+        if (v >= -1.0f && v <= 1.0f) v = 0.0f;           // its 16-bit rounding: a closed LPG gives ±1, not 0
+        out[0][at + i] = v * s->level * K;
+      }
+    }
+  }
+};

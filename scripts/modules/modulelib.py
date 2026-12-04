@@ -49,12 +49,23 @@ def sources(m, folder):
     return out
 
 
-def module_ids():
-    """Every folder of src/audio/modules that holds a module.json, sorted."""
+def module_ids(firmware=False):
+    """Every folder of src/audio/modules that holds a module.json, sorted. `firmware`: only those a firmware may
+    carry — not an EXTERNAL ONLY ("external": true in its module.json, MESURES §414: Plaits), built apart and
+    loaded from storage, never compiled into an image."""
     if not os.path.isdir(MODULES_DIR):
         return []
-    return sorted(d for d in os.listdir(MODULES_DIR)
-                  if os.path.isfile(os.path.join(MODULES_DIR, d, "module.json")))
+    ids = sorted(d for d in os.listdir(MODULES_DIR)
+                 if os.path.isfile(os.path.join(MODULES_DIR, d, "module.json")))
+    return [d for d in ids if not (firmware and external_only(d))]
+
+
+def external_only(mid):
+    """An external only: no firmware carries it (MESURES §414)."""
+    try:
+        return bool(load(mid).get("external"))
+    except (OSError, ValueError):
+        return False
 
 
 def load(mid):
