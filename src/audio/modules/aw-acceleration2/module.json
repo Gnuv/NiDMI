@@ -1,0 +1,42 @@
+{
+  "id": "aw-acceleration2",
+  "label": "Accélération 2 (limiteur)",
+  "role": "fx",
+  "family": "filter",
+  "external": true,
+  "kind": "cpp",
+  "class": "AwAcceleration2",
+  "header": "AwAcceleration2.h",
+  "sources": [],
+  "prefix": "awac2",
+  "inputs": 2,
+  "outputs": 2,
+  "params": [
+    {
+      "id": "limit",
+      "label": "Limite",
+      "min": 0,
+      "max": 1,
+      "def": 0.32,
+      "step": 0.01
+    },
+    {
+      "id": "dry_wet",
+      "label": "Mélange",
+      "min": 0,
+      "max": 1,
+      "def": 1,
+      "step": 0.01
+    }
+  ],
+  "provenance": {
+    "tool": "cpp",
+    "origin": "upstream",
+    "upstream": "https://github.com/airwindows/airwindows",
+    "upstreamModule": "Acceleration2",
+    "commit": "3db867bb543dc19a334e77736873a3010e7ffa97",
+    "license": "mit",
+    "author": "Chris Johnson",
+    "notes": "Ported by AIRWINDOWS_CATALOGUE §3: float, no fpd dither, the rate the card's."
+  }
+}
