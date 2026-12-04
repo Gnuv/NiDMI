@@ -1,0 +1,50 @@
+{
+  "id": "aw-smooth-eq3",
+  "label": "EQ lisse 3",
+  "role": "fx",
+  "family": "filter",
+  "external": true,
+  "kind": "cpp",
+  "class": "AwSmoothEQ3",
+  "header": "AwSmoothEQ3.h",
+  "sources": [],
+  "prefix": "awse3",
+  "inputs": 2,
+  "outputs": 2,
+  "params": [
+    {
+      "id": "high",
+      "label": "Aigus",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "mid",
+      "label": "Médiums",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "bass",
+      "label": "Graves",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    }
+  ],
+  "provenance": {
+    "tool": "cpp",
+    "origin": "upstream",
+    "upstream": "https://github.com/airwindows/airwindows",
+    "upstreamModule": "SmoothEQ3",
+    "commit": "3db867bb543dc19a334e77736873a3010e7ffa97",
+    "license": "mit",
+    "author": "Chris Johnson",
+    "notes": "Ported by AIRWINDOWS_CATALOGUE §3: float, no fpd dither, the rate the card's."
+  }
+}
