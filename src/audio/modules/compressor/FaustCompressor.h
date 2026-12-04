@@ -196,13 +196,13 @@ class FaustCompressor : public FaustDsp {
 			float fTemp1 = fSlow0 + fConst2 * fRec0[1];
 			fRec0[0] = ((*reinterpret_cast<int*>(&fTemp1) & 2139095040) ? fTemp1 : 0.0f);
 			float fTemp2 = static_cast<float>(input1[i0]);
-			float fTemp3 = 2e+01f * std::log10(std::max<float>(1.1754944e-38f, std::max<float>(1e-06f, std::max<float>(std::fabs(fTemp0), std::fabs(fTemp2))))) - fSlow1;
+			float fTemp3 = 8.685889f * std::log(std::max<float>(1e-06f, std::max<float>(std::fabs(fTemp0), std::fabs(fTemp2)))) - fSlow1;
 			float fTemp4 = ((fTemp3 > -fSlow3) ? ((fTemp3 < fSlow3) ? fSlow5 * FaustCompressor_faustpower2_f(fSlow3 + fTemp3) : fSlow4 * fTemp3) : 0.0f);
 			float fTemp5 = ((fTemp4 > fRec1[1]) ? fSlow11 : fSlow8);
 			float fTemp6 = fTemp4 * (1.0f - fTemp5) + fRec1[1] * fTemp5;
 			fRec1[0] = ((*reinterpret_cast<int*>(&fTemp6) & 2139095040) ? fTemp6 : 0.0f);
 			fHbargraph0 = static_cast<FAUSTFLOAT>(fRec1[0]);
-			float fTemp7 = std::pow(1e+01f, 0.05f * (fRec0[0] - static_cast<float>(fHbargraph0)));
+			float fTemp7 = std::exp(0.115129255f * (fRec0[0] - static_cast<float>(fHbargraph0)));
 			output0[i0] = static_cast<FAUSTFLOAT>(fTemp0 * fTemp7);
 			output1[i0] = static_cast<FAUSTFLOAT>(fTemp2 * fTemp7);
 			fRec0[1] = fRec0[0];

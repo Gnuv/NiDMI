@@ -71,41 +71,46 @@ class FaustEq : public FaustDsp {
 	FAUSTFLOAT fHslider2;
 	float fConst5;
 	float fRec3[2];
-	float fRec4[2];
-	float fRec5[2];
 	float fRec6[2];
 	float fRec7[2];
+	float fRec4[2];
+	float fRec5[2];
+	float fRec8[2];
 	FAUSTFLOAT fHslider3;
 	FAUSTFLOAT fHslider4;
-	float fRec8[2];
-	FAUSTFLOAT fHslider5;
 	float fRec9[2];
+	FAUSTFLOAT fHslider5;
 	float fRec10[2];
-	float fRec11[2];
-	float fRec12[2];
 	float fRec13[2];
+	float fRec11[2];
+	float fRec14[2];
+	float fRec12[2];
+	float fRec15[2];
 	FAUSTFLOAT fHslider6;
 	FAUSTFLOAT fHslider7;
-	float fRec14[2];
-	FAUSTFLOAT fHslider8;
-	float fRec15[2];
 	float fRec16[2];
+	FAUSTFLOAT fHslider8;
 	float fRec17[2];
-	float fRec18[2];
-	float fRec19[2];
-	FAUSTFLOAT fHslider9;
 	float fRec20[2];
 	float fRec21[2];
+	float fRec18[2];
+	float fRec19[2];
 	float fRec22[2];
+	FAUSTFLOAT fHslider9;
 	float fRec23[2];
-	float fRec24[2];
-	float fRec25[2];
 	float fRec26[2];
+	float fRec24[2];
 	float fRec27[2];
+	float fRec25[2];
 	float fRec28[2];
 	float fRec29[2];
 	float fRec30[2];
 	float fRec31[2];
+	float fRec32[2];
+	float fRec33[2];
+	float fRec34[2];
+	float fRec35[2];
+	float fRec36[2];
 	
  public:
 	FaustEq() {
@@ -179,16 +184,16 @@ class FaustEq : public FaustDsp {
 			fRec3[l3] = 0.0f;
 		}
 		for (int l4 = 0; l4 < 2; l4 = faust_wrap_add(l4, 1)) {
-			fRec4[l4] = 0.0f;
+			fRec6[l4] = 0.0f;
 		}
 		for (int l5 = 0; l5 < 2; l5 = faust_wrap_add(l5, 1)) {
-			fRec5[l5] = 0.0f;
+			fRec7[l5] = 0.0f;
 		}
 		for (int l6 = 0; l6 < 2; l6 = faust_wrap_add(l6, 1)) {
-			fRec6[l6] = 0.0f;
+			fRec4[l6] = 0.0f;
 		}
 		for (int l7 = 0; l7 < 2; l7 = faust_wrap_add(l7, 1)) {
-			fRec7[l7] = 0.0f;
+			fRec5[l7] = 0.0f;
 		}
 		for (int l8 = 0; l8 < 2; l8 = faust_wrap_add(l8, 1)) {
 			fRec8[l8] = 0.0f;
@@ -200,16 +205,16 @@ class FaustEq : public FaustDsp {
 			fRec10[l10] = 0.0f;
 		}
 		for (int l11 = 0; l11 < 2; l11 = faust_wrap_add(l11, 1)) {
-			fRec11[l11] = 0.0f;
+			fRec13[l11] = 0.0f;
 		}
 		for (int l12 = 0; l12 < 2; l12 = faust_wrap_add(l12, 1)) {
-			fRec12[l12] = 0.0f;
+			fRec11[l12] = 0.0f;
 		}
 		for (int l13 = 0; l13 < 2; l13 = faust_wrap_add(l13, 1)) {
-			fRec13[l13] = 0.0f;
+			fRec14[l13] = 0.0f;
 		}
 		for (int l14 = 0; l14 < 2; l14 = faust_wrap_add(l14, 1)) {
-			fRec14[l14] = 0.0f;
+			fRec12[l14] = 0.0f;
 		}
 		for (int l15 = 0; l15 < 2; l15 = faust_wrap_add(l15, 1)) {
 			fRec15[l15] = 0.0f;
@@ -221,16 +226,16 @@ class FaustEq : public FaustDsp {
 			fRec17[l17] = 0.0f;
 		}
 		for (int l18 = 0; l18 < 2; l18 = faust_wrap_add(l18, 1)) {
-			fRec18[l18] = 0.0f;
+			fRec20[l18] = 0.0f;
 		}
 		for (int l19 = 0; l19 < 2; l19 = faust_wrap_add(l19, 1)) {
-			fRec19[l19] = 0.0f;
+			fRec21[l19] = 0.0f;
 		}
 		for (int l20 = 0; l20 < 2; l20 = faust_wrap_add(l20, 1)) {
-			fRec20[l20] = 0.0f;
+			fRec18[l20] = 0.0f;
 		}
 		for (int l21 = 0; l21 < 2; l21 = faust_wrap_add(l21, 1)) {
-			fRec21[l21] = 0.0f;
+			fRec19[l21] = 0.0f;
 		}
 		for (int l22 = 0; l22 < 2; l22 = faust_wrap_add(l22, 1)) {
 			fRec22[l22] = 0.0f;
@@ -239,16 +244,16 @@ class FaustEq : public FaustDsp {
 			fRec23[l23] = 0.0f;
 		}
 		for (int l24 = 0; l24 < 2; l24 = faust_wrap_add(l24, 1)) {
-			fRec24[l24] = 0.0f;
+			fRec26[l24] = 0.0f;
 		}
 		for (int l25 = 0; l25 < 2; l25 = faust_wrap_add(l25, 1)) {
-			fRec25[l25] = 0.0f;
+			fRec24[l25] = 0.0f;
 		}
 		for (int l26 = 0; l26 < 2; l26 = faust_wrap_add(l26, 1)) {
-			fRec26[l26] = 0.0f;
+			fRec27[l26] = 0.0f;
 		}
 		for (int l27 = 0; l27 < 2; l27 = faust_wrap_add(l27, 1)) {
-			fRec27[l27] = 0.0f;
+			fRec25[l27] = 0.0f;
 		}
 		for (int l28 = 0; l28 < 2; l28 = faust_wrap_add(l28, 1)) {
 			fRec28[l28] = 0.0f;
@@ -261,6 +266,21 @@ class FaustEq : public FaustDsp {
 		}
 		for (int l31 = 0; l31 < 2; l31 = faust_wrap_add(l31, 1)) {
 			fRec31[l31] = 0.0f;
+		}
+		for (int l32 = 0; l32 < 2; l32 = faust_wrap_add(l32, 1)) {
+			fRec32[l32] = 0.0f;
+		}
+		for (int l33 = 0; l33 < 2; l33 = faust_wrap_add(l33, 1)) {
+			fRec33[l33] = 0.0f;
+		}
+		for (int l34 = 0; l34 < 2; l34 = faust_wrap_add(l34, 1)) {
+			fRec34[l34] = 0.0f;
+		}
+		for (int l35 = 0; l35 < 2; l35 = faust_wrap_add(l35, 1)) {
+			fRec35[l35] = 0.0f;
+		}
+		for (int l36 = 0; l36 < 2; l36 = faust_wrap_add(l36, 1)) {
+			fRec36[l36] = 0.0f;
 		}
 	}
 	
@@ -320,21 +340,39 @@ class FaustEq : public FaustDsp {
 		float fSlow2 = fConst1 * fSlow1;
 		float fSlow3 = std::pow(1e+01f, 0.025f * static_cast<float>(fHslider1));
 		float fSlow4 = fConst3 * (fSlow3 + -1.0f);
-		float fSlow5 = fConst1 * (std::tan(fConst4 * std::min<float>(static_cast<float>(fHslider2), fConst5)) / std::sqrt(fSlow3));
-		float fSlow6 = fConst1 * (FaustEq_faustpower2_f(fSlow3) + -1.0f);
-		float fSlow7 = std::pow(1e+01f, 0.025f * static_cast<float>(fHslider3));
-		float fSlow8 = static_cast<float>(fHslider4) * fSlow7;
-		float fSlow9 = fConst1 * ((FaustEq_faustpower2_f(fSlow7) + -1.0f) / fSlow8);
-		float fSlow10 = fConst1 * std::tan(fConst4 * std::min<float>(static_cast<float>(fHslider5), fConst5));
-		float fSlow11 = fConst1 / fSlow8;
-		float fSlow12 = std::pow(1e+01f, 0.025f * static_cast<float>(fHslider6));
-		float fSlow13 = static_cast<float>(fHslider7) * fSlow12;
-		float fSlow14 = fConst1 * ((FaustEq_faustpower2_f(fSlow12) + -1.0f) / fSlow13);
-		float fSlow15 = fConst1 * std::tan(fConst4 * std::min<float>(static_cast<float>(fHslider8), fConst5));
-		float fSlow16 = fConst1 / fSlow13;
-		float fSlow17 = fConst3 * fSlow0 * (1.0f - fSlow0);
-		float fSlow18 = fConst1 * std::tan(fConst4 * std::min<float>(static_cast<float>(fHslider9), fConst5)) * std::sqrt(fSlow0);
-		float fSlow19 = fConst1 * (1.0f - fSlow1);
+		float fSlow5 = std::tan(fConst4 * std::min<float>(static_cast<float>(fHslider2), fConst5));
+		float fSlow6 = std::sqrt(fSlow3);
+		float fSlow7 = fSlow5 / fSlow6;
+		float fSlow8 = nidmi_inverse(fSlow5 * (fSlow7 + 1.4142271f) / fSlow6 + 1.0f);
+		float fSlow9 = fConst1 * fSlow8;
+		float fSlow10 = fConst1 * fSlow7 * fSlow8;
+		float fSlow11 = fConst1 * (FaustEq_faustpower2_f(fSlow5) / FaustEq_faustpower2_f(fSlow6)) * fSlow8;
+		float fSlow12 = fConst1 * (FaustEq_faustpower2_f(fSlow3) + -1.0f);
+		float fSlow13 = std::pow(1e+01f, 0.025f * static_cast<float>(fHslider3));
+		float fSlow14 = static_cast<float>(fHslider4) * fSlow13;
+		float fSlow15 = fConst1 * ((FaustEq_faustpower2_f(fSlow13) + -1.0f) / fSlow14);
+		float fSlow16 = std::tan(fConst4 * std::min<float>(static_cast<float>(fHslider5), fConst5));
+		float fSlow17 = nidmi_inverse(fSlow16 * (1.0f / fSlow14 + fSlow16) + 1.0f);
+		float fSlow18 = fConst1 * fSlow17;
+		float fSlow19 = fConst1 * fSlow16 * fSlow17;
+		float fSlow20 = fConst1 * FaustEq_faustpower2_f(fSlow16) * fSlow17;
+		float fSlow21 = std::pow(1e+01f, 0.025f * static_cast<float>(fHslider6));
+		float fSlow22 = static_cast<float>(fHslider7) * fSlow21;
+		float fSlow23 = fConst1 * ((FaustEq_faustpower2_f(fSlow21) + -1.0f) / fSlow22);
+		float fSlow24 = std::tan(fConst4 * std::min<float>(static_cast<float>(fHslider8), fConst5));
+		float fSlow25 = nidmi_inverse(fSlow24 * (1.0f / fSlow22 + fSlow24) + 1.0f);
+		float fSlow26 = fConst1 * fSlow25;
+		float fSlow27 = fConst1 * fSlow24 * fSlow25;
+		float fSlow28 = fConst1 * FaustEq_faustpower2_f(fSlow24) * fSlow25;
+		float fSlow29 = fConst3 * fSlow0 * (1.0f - fSlow0);
+		float fSlow30 = std::tan(fConst4 * std::min<float>(static_cast<float>(fHslider9), fConst5));
+		float fSlow31 = std::sqrt(fSlow0);
+		float fSlow32 = fSlow30 * fSlow31;
+		float fSlow33 = nidmi_inverse(fSlow32 * (fSlow32 + 1.4142271f) + 1.0f);
+		float fSlow34 = fConst1 * fSlow33;
+		float fSlow35 = fConst1 * fSlow32 * fSlow33;
+		float fSlow36 = fConst1 * FaustEq_faustpower2_f(fSlow30) * FaustEq_faustpower2_f(fSlow31) * fSlow33;
+		float fSlow37 = fConst1 * (1.0f - fSlow1);
 		for (int i0 = 0; i0 < count; i0 = faust_wrap_add(i0, 1)) {
 			float fTemp0 = fSlow2 + fConst2 * fRec0[1];
 			fRec0[0] = ((*reinterpret_cast<int*>(&fTemp0) & 2139095040) ? fTemp0 : 0.0f);
@@ -343,133 +381,144 @@ class FaustEq : public FaustDsp {
 			float fTemp2 = static_cast<float>(input0[i0]);
 			float fTemp3 = fSlow4 + fConst2 * fRec2[1];
 			fRec2[0] = ((*reinterpret_cast<int*>(&fTemp3) & 2139095040) ? fTemp3 : 0.0f);
-			float fTemp4 = fSlow5 + fConst2 * fRec3[1];
+			float fTemp4 = fSlow9 + fConst2 * fRec3[1];
 			fRec3[0] = ((*reinterpret_cast<int*>(&fTemp4) & 2139095040) ? fTemp4 : 0.0f);
-			float fTemp5 = fConst3 + fConst2 * fRec4[1];
-			fRec4[0] = ((*reinterpret_cast<int*>(&fTemp5) & 2139095040) ? fTemp5 : 0.0f);
-			float fTemp6 = nidmi_inverse(1.0f + fRec3[0] * (fRec3[0] + fRec4[0]));
-			float fTemp7 = fRec2[0] * fTemp6;
-			float fTemp8 = fRec5[1] + fRec3[0] * (fTemp2 - fRec6[1]);
-			float fTemp9 = 2.0f * fTemp6 * fTemp8 - fRec5[1];
-			fRec5[0] = ((*reinterpret_cast<int*>(&fTemp9) & 2139095040) ? fTemp9 : 0.0f);
-			float fTemp10 = fRec3[0] * fTemp6;
-			float fTemp11 = fRec6[1] + fTemp10 * fTemp8;
-			float fTemp12 = 2.0f * fTemp11 - fRec6[1];
-			fRec6[0] = ((*reinterpret_cast<int*>(&fTemp12) & 2139095040) ? fTemp12 : 0.0f);
-			float fTemp13 = fSlow6 + fConst2 * fRec7[1];
-			fRec7[0] = ((*reinterpret_cast<int*>(&fTemp13) & 2139095040) ? fTemp13 : 0.0f);
-			float fTemp14 = fTemp2 * fRec1[0] + fTemp7 * fTemp8 + fTemp11 * fRec7[0];
-			float fTemp15 = fSlow9 + fConst2 * fRec8[1];
-			fRec8[0] = ((*reinterpret_cast<int*>(&fTemp15) & 2139095040) ? fTemp15 : 0.0f);
-			float fTemp16 = fSlow10 + fConst2 * fRec9[1];
-			fRec9[0] = ((*reinterpret_cast<int*>(&fTemp16) & 2139095040) ? fTemp16 : 0.0f);
-			float fTemp17 = fSlow11 + fConst2 * fRec10[1];
-			fRec10[0] = ((*reinterpret_cast<int*>(&fTemp17) & 2139095040) ? fTemp17 : 0.0f);
-			float fTemp18 = nidmi_inverse(1.0f + fRec9[0] * (fRec9[0] + fRec10[0]));
-			float fTemp19 = fRec8[0] * fTemp18;
-			float fTemp20 = fRec9[0] * fTemp18;
-			float fTemp21 = fRec12[1] + fRec9[0] * (fTemp14 - fRec11[1]);
-			float fTemp22 = fRec11[1] + fTemp20 * fTemp21;
-			float fTemp23 = 2.0f * fTemp22 - fRec11[1];
-			fRec11[0] = ((*reinterpret_cast<int*>(&fTemp23) & 2139095040) ? fTemp23 : 0.0f);
-			float fTemp24 = 2.0f * fTemp18 * fTemp21 - fRec12[1];
-			fRec12[0] = ((*reinterpret_cast<int*>(&fTemp24) & 2139095040) ? fTemp24 : 0.0f);
-			float fTemp25 = fConst2 * fRec13[1];
-			fRec13[0] = ((*reinterpret_cast<int*>(&fTemp25) & 2139095040) ? fTemp25 : 0.0f);
-			float fTemp26 = fRec1[0] * fTemp14 + fTemp19 * fTemp21 + fTemp22 * fRec13[0];
-			float fTemp27 = fSlow14 + fConst2 * fRec14[1];
-			fRec14[0] = ((*reinterpret_cast<int*>(&fTemp27) & 2139095040) ? fTemp27 : 0.0f);
-			float fTemp28 = fSlow15 + fConst2 * fRec15[1];
-			fRec15[0] = ((*reinterpret_cast<int*>(&fTemp28) & 2139095040) ? fTemp28 : 0.0f);
-			float fTemp29 = fSlow16 + fConst2 * fRec16[1];
-			fRec16[0] = ((*reinterpret_cast<int*>(&fTemp29) & 2139095040) ? fTemp29 : 0.0f);
-			float fTemp30 = nidmi_inverse(1.0f + fRec15[0] * (fRec15[0] + fRec16[0]));
-			float fTemp31 = fRec14[0] * fTemp30;
-			float fTemp32 = fRec15[0] * fTemp30;
-			float fTemp33 = fRec18[1] + fRec15[0] * (fTemp26 - fRec17[1]);
-			float fTemp34 = fRec17[1] + fTemp32 * fTemp33;
-			float fTemp35 = 2.0f * fTemp34 - fRec17[1];
-			fRec17[0] = ((*reinterpret_cast<int*>(&fTemp35) & 2139095040) ? fTemp35 : 0.0f);
-			float fTemp36 = 2.0f * fTemp30 * fTemp33 - fRec18[1];
-			fRec18[0] = ((*reinterpret_cast<int*>(&fTemp36) & 2139095040) ? fTemp36 : 0.0f);
-			float fTemp37 = fRec1[0] * fTemp26 + fTemp31 * fTemp33 + fRec13[0] * fTemp34;
-			float fTemp38 = fSlow17 + fConst2 * fRec19[1];
-			fRec19[0] = ((*reinterpret_cast<int*>(&fTemp38) & 2139095040) ? fTemp38 : 0.0f);
-			float fTemp39 = fSlow18 + fConst2 * fRec20[1];
-			fRec20[0] = ((*reinterpret_cast<int*>(&fTemp39) & 2139095040) ? fTemp39 : 0.0f);
-			float fTemp40 = nidmi_inverse(1.0f + fRec20[0] * (fRec4[0] + fRec20[0]));
-			float fTemp41 = fRec19[0] * fTemp40;
-			float fTemp42 = fRec20[0] * fTemp40;
-			float fTemp43 = fRec22[1] + fRec20[0] * (fTemp37 - fRec21[1]);
-			float fTemp44 = fRec21[1] + fTemp42 * fTemp43;
-			float fTemp45 = 2.0f * fTemp44 - fRec21[1];
-			fRec21[0] = ((*reinterpret_cast<int*>(&fTemp45) & 2139095040) ? fTemp45 : 0.0f);
-			float fTemp46 = 2.0f * fTemp40 * fTemp43 - fRec22[1];
-			fRec22[0] = ((*reinterpret_cast<int*>(&fTemp46) & 2139095040) ? fTemp46 : 0.0f);
-			float fTemp47 = fSlow19 + fConst2 * fRec23[1];
-			fRec23[0] = ((*reinterpret_cast<int*>(&fTemp47) & 2139095040) ? fTemp47 : 0.0f);
-			output0[i0] = static_cast<FAUSTFLOAT>(fRec0[0] * fTemp37 + fTemp41 * fTemp43 + fTemp44 * fRec23[0]);
-			float fTemp48 = static_cast<float>(input1[i0]);
-			float fTemp49 = fRec25[1] + fRec3[0] * (fTemp48 - fRec24[1]);
-			float fTemp50 = fRec24[1] + fTemp10 * fTemp49;
-			float fTemp51 = 2.0f * fTemp50 - fRec24[1];
-			fRec24[0] = ((*reinterpret_cast<int*>(&fTemp51) & 2139095040) ? fTemp51 : 0.0f);
-			float fTemp52 = 2.0f * fTemp6 * fTemp49 - fRec25[1];
-			fRec25[0] = ((*reinterpret_cast<int*>(&fTemp52) & 2139095040) ? fTemp52 : 0.0f);
-			float fTemp53 = fTemp48 * fRec1[0] + fTemp7 * fTemp49 + fRec7[0] * fTemp50;
-			float fTemp54 = fRec26[1] + fRec9[0] * (fTemp53 - fRec27[1]);
-			float fTemp55 = 2.0f * fTemp18 * fTemp54 - fRec26[1];
-			fRec26[0] = ((*reinterpret_cast<int*>(&fTemp55) & 2139095040) ? fTemp55 : 0.0f);
-			float fTemp56 = fRec27[1] + fTemp20 * fTemp54;
-			float fTemp57 = 2.0f * fTemp56 - fRec27[1];
-			fRec27[0] = ((*reinterpret_cast<int*>(&fTemp57) & 2139095040) ? fTemp57 : 0.0f);
-			float fTemp58 = fRec1[0] * fTemp53 + fTemp19 * fTemp54 + fRec13[0] * fTemp56;
-			float fTemp59 = fRec29[1] + fRec15[0] * (fTemp58 - fRec28[1]);
-			float fTemp60 = fRec28[1] + fTemp32 * fTemp59;
-			float fTemp61 = 2.0f * fTemp60 - fRec28[1];
-			fRec28[0] = ((*reinterpret_cast<int*>(&fTemp61) & 2139095040) ? fTemp61 : 0.0f);
-			float fTemp62 = 2.0f * fTemp30 * fTemp59 - fRec29[1];
-			fRec29[0] = ((*reinterpret_cast<int*>(&fTemp62) & 2139095040) ? fTemp62 : 0.0f);
-			float fTemp63 = fRec1[0] * fTemp58 + fTemp31 * fTemp59 + fRec13[0] * fTemp60;
-			float fTemp64 = fRec30[1] + fRec20[0] * (fTemp63 - fRec31[1]);
-			float fTemp65 = 2.0f * fTemp40 * fTemp64 - fRec30[1];
-			fRec30[0] = ((*reinterpret_cast<int*>(&fTemp65) & 2139095040) ? fTemp65 : 0.0f);
-			float fTemp66 = fRec31[1] + fTemp42 * fTemp64;
-			float fTemp67 = 2.0f * fTemp66 - fRec31[1];
-			fRec31[0] = ((*reinterpret_cast<int*>(&fTemp67) & 2139095040) ? fTemp67 : 0.0f);
-			output1[i0] = static_cast<FAUSTFLOAT>(fRec0[0] * fTemp63 + fTemp41 * fTemp64 + fRec23[0] * fTemp66);
+			float fTemp5 = fSlow10 + fConst2 * fRec6[1];
+			fRec6[0] = ((*reinterpret_cast<int*>(&fTemp5) & 2139095040) ? fTemp5 : 0.0f);
+			float fTemp6 = fSlow11 + fConst2 * fRec7[1];
+			fRec7[0] = ((*reinterpret_cast<int*>(&fTemp6) & 2139095040) ? fTemp6 : 0.0f);
+			float fTemp7 = fTemp2 - fRec4[1];
+			float fTemp8 = fRec4[1] + fRec6[0] * fRec5[1] + fRec7[0] * fTemp7;
+			float fTemp9 = 2.0f * fTemp8 - fRec4[1];
+			fRec4[0] = ((*reinterpret_cast<int*>(&fTemp9) & 2139095040) ? fTemp9 : 0.0f);
+			float fTemp10 = fRec3[0] * fRec5[1] + fRec6[0] * fTemp7;
+			float fTemp11 = 2.0f * fTemp10 - fRec5[1];
+			fRec5[0] = ((*reinterpret_cast<int*>(&fTemp11) & 2139095040) ? fTemp11 : 0.0f);
+			float fTemp12 = fSlow12 + fConst2 * fRec8[1];
+			fRec8[0] = ((*reinterpret_cast<int*>(&fTemp12) & 2139095040) ? fTemp12 : 0.0f);
+			float fTemp13 = fTemp2 * fRec1[0] + fRec2[0] * fTemp10 + fTemp8 * fRec8[0];
+			float fTemp14 = fSlow15 + fConst2 * fRec9[1];
+			fRec9[0] = ((*reinterpret_cast<int*>(&fTemp14) & 2139095040) ? fTemp14 : 0.0f);
+			float fTemp15 = fSlow18 + fConst2 * fRec10[1];
+			fRec10[0] = ((*reinterpret_cast<int*>(&fTemp15) & 2139095040) ? fTemp15 : 0.0f);
+			float fTemp16 = fSlow19 + fConst2 * fRec13[1];
+			fRec13[0] = ((*reinterpret_cast<int*>(&fTemp16) & 2139095040) ? fTemp16 : 0.0f);
+			float fTemp17 = fTemp13 - fRec12[1];
+			float fTemp18 = fRec10[0] * fRec11[1] + fRec13[0] * fTemp17;
+			float fTemp19 = 2.0f * fTemp18 - fRec11[1];
+			fRec11[0] = ((*reinterpret_cast<int*>(&fTemp19) & 2139095040) ? fTemp19 : 0.0f);
+			float fTemp20 = fSlow20 + fConst2 * fRec14[1];
+			fRec14[0] = ((*reinterpret_cast<int*>(&fTemp20) & 2139095040) ? fTemp20 : 0.0f);
+			float fTemp21 = fRec12[1] + fRec11[1] * fRec13[0] + fTemp17 * fRec14[0];
+			float fTemp22 = 2.0f * fTemp21 - fRec12[1];
+			fRec12[0] = ((*reinterpret_cast<int*>(&fTemp22) & 2139095040) ? fTemp22 : 0.0f);
+			float fTemp23 = fConst2 * fRec15[1];
+			fRec15[0] = ((*reinterpret_cast<int*>(&fTemp23) & 2139095040) ? fTemp23 : 0.0f);
+			float fTemp24 = fRec1[0] * fTemp13 + fRec9[0] * fTemp18 + fTemp21 * fRec15[0];
+			float fTemp25 = fSlow23 + fConst2 * fRec16[1];
+			fRec16[0] = ((*reinterpret_cast<int*>(&fTemp25) & 2139095040) ? fTemp25 : 0.0f);
+			float fTemp26 = fSlow26 + fConst2 * fRec17[1];
+			fRec17[0] = ((*reinterpret_cast<int*>(&fTemp26) & 2139095040) ? fTemp26 : 0.0f);
+			float fTemp27 = fSlow27 + fConst2 * fRec20[1];
+			fRec20[0] = ((*reinterpret_cast<int*>(&fTemp27) & 2139095040) ? fTemp27 : 0.0f);
+			float fTemp28 = fSlow28 + fConst2 * fRec21[1];
+			fRec21[0] = ((*reinterpret_cast<int*>(&fTemp28) & 2139095040) ? fTemp28 : 0.0f);
+			float fTemp29 = fTemp24 - fRec18[1];
+			float fTemp30 = fRec18[1] + fRec20[0] * fRec19[1] + fRec21[0] * fTemp29;
+			float fTemp31 = 2.0f * fTemp30 - fRec18[1];
+			fRec18[0] = ((*reinterpret_cast<int*>(&fTemp31) & 2139095040) ? fTemp31 : 0.0f);
+			float fTemp32 = fRec17[0] * fRec19[1] + fRec20[0] * fTemp29;
+			float fTemp33 = 2.0f * fTemp32 - fRec19[1];
+			fRec19[0] = ((*reinterpret_cast<int*>(&fTemp33) & 2139095040) ? fTemp33 : 0.0f);
+			float fTemp34 = fRec1[0] * fTemp24 + fRec16[0] * fTemp32 + fRec15[0] * fTemp30;
+			float fTemp35 = fSlow29 + fConst2 * fRec22[1];
+			fRec22[0] = ((*reinterpret_cast<int*>(&fTemp35) & 2139095040) ? fTemp35 : 0.0f);
+			float fTemp36 = fSlow34 + fConst2 * fRec23[1];
+			fRec23[0] = ((*reinterpret_cast<int*>(&fTemp36) & 2139095040) ? fTemp36 : 0.0f);
+			float fTemp37 = fSlow35 + fConst2 * fRec26[1];
+			fRec26[0] = ((*reinterpret_cast<int*>(&fTemp37) & 2139095040) ? fTemp37 : 0.0f);
+			float fTemp38 = fTemp34 - fRec25[1];
+			float fTemp39 = fRec23[0] * fRec24[1] + fRec26[0] * fTemp38;
+			float fTemp40 = 2.0f * fTemp39 - fRec24[1];
+			fRec24[0] = ((*reinterpret_cast<int*>(&fTemp40) & 2139095040) ? fTemp40 : 0.0f);
+			float fTemp41 = fSlow36 + fConst2 * fRec27[1];
+			fRec27[0] = ((*reinterpret_cast<int*>(&fTemp41) & 2139095040) ? fTemp41 : 0.0f);
+			float fTemp42 = fRec25[1] + fRec24[1] * fRec26[0] + fTemp38 * fRec27[0];
+			float fTemp43 = 2.0f * fTemp42 - fRec25[1];
+			fRec25[0] = ((*reinterpret_cast<int*>(&fTemp43) & 2139095040) ? fTemp43 : 0.0f);
+			float fTemp44 = fSlow37 + fConst2 * fRec28[1];
+			fRec28[0] = ((*reinterpret_cast<int*>(&fTemp44) & 2139095040) ? fTemp44 : 0.0f);
+			output0[i0] = static_cast<FAUSTFLOAT>(fRec0[0] * fTemp34 + fRec22[0] * fTemp39 + fTemp42 * fRec28[0]);
+			float fTemp45 = static_cast<float>(input1[i0]);
+			float fTemp46 = fTemp45 - fRec30[1];
+			float fTemp47 = fRec3[0] * fRec29[1] + fRec6[0] * fTemp46;
+			float fTemp48 = 2.0f * fTemp47 - fRec29[1];
+			fRec29[0] = ((*reinterpret_cast<int*>(&fTemp48) & 2139095040) ? fTemp48 : 0.0f);
+			float fTemp49 = fRec30[1] + fRec6[0] * fRec29[1] + fRec7[0] * fTemp46;
+			float fTemp50 = 2.0f * fTemp49 - fRec30[1];
+			fRec30[0] = ((*reinterpret_cast<int*>(&fTemp50) & 2139095040) ? fTemp50 : 0.0f);
+			float fTemp51 = fTemp45 * fRec1[0] + fRec2[0] * fTemp47 + fRec8[0] * fTemp49;
+			float fTemp52 = fTemp51 - fRec32[1];
+			float fTemp53 = fRec10[0] * fRec31[1] + fRec13[0] * fTemp52;
+			float fTemp54 = 2.0f * fTemp53 - fRec31[1];
+			fRec31[0] = ((*reinterpret_cast<int*>(&fTemp54) & 2139095040) ? fTemp54 : 0.0f);
+			float fTemp55 = fRec32[1] + fRec13[0] * fRec31[1] + fRec14[0] * fTemp52;
+			float fTemp56 = 2.0f * fTemp55 - fRec32[1];
+			fRec32[0] = ((*reinterpret_cast<int*>(&fTemp56) & 2139095040) ? fTemp56 : 0.0f);
+			float fTemp57 = fRec1[0] * fTemp51 + fRec9[0] * fTemp53 + fRec15[0] * fTemp55;
+			float fTemp58 = fTemp57 - fRec33[1];
+			float fTemp59 = fRec33[1] + fRec20[0] * fRec34[1] + fRec21[0] * fTemp58;
+			float fTemp60 = 2.0f * fTemp59 - fRec33[1];
+			fRec33[0] = ((*reinterpret_cast<int*>(&fTemp60) & 2139095040) ? fTemp60 : 0.0f);
+			float fTemp61 = fRec17[0] * fRec34[1] + fRec20[0] * fTemp58;
+			float fTemp62 = 2.0f * fTemp61 - fRec34[1];
+			fRec34[0] = ((*reinterpret_cast<int*>(&fTemp62) & 2139095040) ? fTemp62 : 0.0f);
+			float fTemp63 = fRec1[0] * fTemp57 + fRec16[0] * fTemp61 + fRec15[0] * fTemp59;
+			float fTemp64 = fTemp63 - fRec35[1];
+			float fTemp65 = fRec35[1] + fRec26[0] * fRec36[1] + fRec27[0] * fTemp64;
+			float fTemp66 = 2.0f * fTemp65 - fRec35[1];
+			fRec35[0] = ((*reinterpret_cast<int*>(&fTemp66) & 2139095040) ? fTemp66 : 0.0f);
+			float fTemp67 = fRec23[0] * fRec36[1] + fRec26[0] * fTemp64;
+			float fTemp68 = 2.0f * fTemp67 - fRec36[1];
+			fRec36[0] = ((*reinterpret_cast<int*>(&fTemp68) & 2139095040) ? fTemp68 : 0.0f);
+			output1[i0] = static_cast<FAUSTFLOAT>(fRec0[0] * fTemp63 + fRec22[0] * fTemp67 + fRec28[0] * fTemp65);
 			fRec0[1] = fRec0[0];
 			fRec1[1] = fRec1[0];
 			fRec2[1] = fRec2[0];
 			fRec3[1] = fRec3[0];
-			fRec4[1] = fRec4[0];
-			fRec5[1] = fRec5[0];
 			fRec6[1] = fRec6[0];
 			fRec7[1] = fRec7[0];
+			fRec4[1] = fRec4[0];
+			fRec5[1] = fRec5[0];
 			fRec8[1] = fRec8[0];
 			fRec9[1] = fRec9[0];
 			fRec10[1] = fRec10[0];
-			fRec11[1] = fRec11[0];
-			fRec12[1] = fRec12[0];
 			fRec13[1] = fRec13[0];
+			fRec11[1] = fRec11[0];
 			fRec14[1] = fRec14[0];
+			fRec12[1] = fRec12[0];
 			fRec15[1] = fRec15[0];
 			fRec16[1] = fRec16[0];
 			fRec17[1] = fRec17[0];
-			fRec18[1] = fRec18[0];
-			fRec19[1] = fRec19[0];
 			fRec20[1] = fRec20[0];
 			fRec21[1] = fRec21[0];
+			fRec18[1] = fRec18[0];
+			fRec19[1] = fRec19[0];
 			fRec22[1] = fRec22[0];
 			fRec23[1] = fRec23[0];
-			fRec24[1] = fRec24[0];
-			fRec25[1] = fRec25[0];
 			fRec26[1] = fRec26[0];
+			fRec24[1] = fRec24[0];
 			fRec27[1] = fRec27[0];
+			fRec25[1] = fRec25[0];
 			fRec28[1] = fRec28[0];
 			fRec29[1] = fRec29[0];
 			fRec30[1] = fRec30[0];
 			fRec31[1] = fRec31[0];
+			fRec32[1] = fRec32[0];
+			fRec33[1] = fRec33[0];
+			fRec34[1] = fRec34[0];
+			fRec35[1] = fRec35[0];
+			fRec36[1] = fRec36[0];
 		}
 	}
 

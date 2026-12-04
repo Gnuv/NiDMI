@@ -1,7 +1,8 @@
 // Compressor - the mixing desk's: both sides share one detector (the louder), so the image never
 // moves. The level in dB, a soft knee, the reduction glided with its attack (when it grows) and its
-// release (when it shrinks), then the make-up gain. One log and one exp a sample, the knee's terms
-// computed once a block. The reduction is SAID to the scripts' bus: r("compressor.reduction"), in dB
+// release (when it shrinks), then the make-up gain. One log and one exp a sample - natural ones: Faust's
+// linear2db and db2linear are a log10 and a pow, half again as costly on the card (MESURES §409) -,
+// the knee's terms computed once a block. The reduction is SAID to the scripts' bus: r("compressor.reduction"), in dB
 // (MESURES §380). Part of the card's base (MESURES §409).
 declare name "nidmi-compressor";
 import("stdfaust.lib");
@@ -24,7 +25,7 @@ with { over = x - threshold; };
 
 process(l, r) = l * gain, r * gain
 with {
-  level = max(abs(l), abs(r)) : max(1e-6) : ba.linear2db;
+  level = max(abs(l), abs(r)) : max(1e-6) : log : *(20 / log(10));
   red   = level : reduce : si.onePoleSwitching(attack, release) : hbargraph("reduction[unit:dB]", 0, 60);
-  gain  = ba.db2linear(makeup - red);
+  gain  = exp((makeup - red) * (log(10) / 20));
 };

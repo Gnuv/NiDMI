@@ -1,8 +1,9 @@
 // EQ - the mixing desk's four bands: a low shelf, two bells, a high shelf. Each band is the
 // state-variable filter of low-pass/ (Simper's "SVF EQ"): its band and low outputs mixed back with
 // the input - m0*x + m1*band + m2*low -, stable whatever its numbers (MESURES §229). g, k and the
-// mix computed once a block from the sliders, then glided; one division a band and a sample
-// (nidmi_inverse), shared by both sides. Part of the card's base (MESURES §409).
+// mix computed once a block from the sliders - the division too (nidmi_inverse): a band's three filter
+// coefficients are glided, not g and k, so no division is left a sample (one a band and a sample cost
+// the card 20 % of a core: MESURES §409). Part of the card's base (MESURES §409).
 declare name "nidmi-eq";
 import("stdfaust.lib");
 
@@ -21,13 +22,13 @@ inverse = ffunction(float nidmi_inverse(float), "FaustArch.h", "");
 w(f) = tan(ma.PI * min(f, 0.45 * ma.SR) / ma.SR);
 amp(db) = pow(10, db / 40);                              // A, the square root of the gain
 
-// The filter: g, k and the three mixes (each glided), the input.
-svf(g0, k0, m0, m1, m2, x) = (tick ~ si.bus(2)) : (!, !, _, _) : mix
+// The filter: g, k (block rate) and the three mixes, the input; its coefficients glided.
+svf(g, k, m0, m1, m2, x) = (tick ~ si.bus(2)) : (!, !, _, _) : mix
 with {
-  g = g0 : si.smoo; k = k0 : si.smoo;
-  a1 = inverse(1 + g * (g + k));
-  a2 = g * a1;
-  a3 = g * a2;
+  b1 = inverse(1 + g * (g + k));
+  a1 = b1 : si.smoo;
+  a2 = g * b1 : si.smoo;
+  a3 = g * g * b1 : si.smoo;
   tick(ic1, ic2) = 2 * v1 - ic1, 2 * v2 - ic2, v1, v2
   with {
     v3 = x - ic2;
