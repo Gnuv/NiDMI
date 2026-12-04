@@ -1,0 +1,90 @@
+{
+  "id": "aw-pop3",
+  "label": "Pop 3",
+  "role": "fx",
+  "family": "dynamics",
+  "external": true,
+  "kind": "cpp",
+  "class": "AwPop3",
+  "header": "AwPop3.h",
+  "sources": [],
+  "prefix": "awpo3",
+  "inputs": 2,
+  "outputs": 2,
+  "params": [
+    {
+      "id": "c_thresh",
+      "label": "Seuil comp.",
+      "min": 0,
+      "max": 1,
+      "def": 1,
+      "step": 0.01
+    },
+    {
+      "id": "c_ratio",
+      "label": "Taux comp.",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "c_attack",
+      "label": "Attaque comp.",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "c_release",
+      "label": "Relâchement comp.",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "g_thresh",
+      "label": "Seuil porte",
+      "min": 0,
+      "max": 1,
+      "def": 0,
+      "step": 0.01
+    },
+    {
+      "id": "g_ratio",
+      "label": "Taux porte",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "g_sustain",
+      "label": "Tenue porte",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "g_release",
+      "label": "Relâchement porte",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    }
+  ],
+  "provenance": {
+    "tool": "cpp",
+    "origin": "upstream",
+    "upstream": "https://github.com/airwindows/airwindows",
+    "upstreamModule": "Pop3",
+    "commit": "3db867bb543dc19a334e77736873a3010e7ffa97",
+    "license": "mit",
+    "author": "Chris Johnson",
+    "notes": "Ported by AIRWINDOWS_CATALOGUE §3: float, no fpd dither, the rate the card's."
+  }
+}
