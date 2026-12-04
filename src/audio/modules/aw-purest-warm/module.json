@@ -1,0 +1,38 @@
+{
+  "id": "aw-purest-warm",
+  "label": "Chaleur pure",
+  "role": "fx",
+  "family": "distortion",
+  "external": true,
+  "kind": "cpp",
+  "class": "AwPurestWarm",
+  "header": "AwPurestWarm.h",
+  "sources": [],
+  "prefix": "awpuw",
+  "inputs": 2,
+  "outputs": 2,
+  "params": [
+    {
+      "id": "polarity",
+      "label": "Polarité",
+      "min": 0,
+      "max": 1,
+      "def": 0,
+      "step": 1,
+      "options": [
+        "Positive",
+        "Négative"
+      ]
+    }
+  ],
+  "provenance": {
+    "tool": "cpp",
+    "origin": "upstream",
+    "upstream": "https://github.com/airwindows/airwindows",
+    "upstreamModule": "PurestWarm",
+    "commit": "3db867bb543dc19a334e77736873a3010e7ffa97",
+    "license": "mit",
+    "author": "Chris Johnson",
+    "notes": "Ported by AIRWINDOWS_CATALOGUE §3: float, no fpd dither, the rate the card's."
+  }
+}
