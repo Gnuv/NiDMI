@@ -1,0 +1,66 @@
+{
+  "id": "aw-purest-echo",
+  "label": "Écho pur",
+  "role": "fx",
+  "family": "delay",
+  "external": true,
+  "kind": "cpp",
+  "class": "AwPurestEcho",
+  "header": "AwPurestEcho.h",
+  "sources": [],
+  "prefix": "awpech",
+  "inputs": 2,
+  "outputs": 2,
+  "params": [
+    {
+      "id": "time",
+      "label": "Temps",
+      "min": 0,
+      "max": 1,
+      "def": 1,
+      "step": 0.01
+    },
+    {
+      "id": "tap1",
+      "label": "Prise 1",
+      "min": 0,
+      "max": 1,
+      "def": 1,
+      "step": 0.01
+    },
+    {
+      "id": "tap2",
+      "label": "Prise 2",
+      "min": 0,
+      "max": 1,
+      "def": 0,
+      "step": 0.01
+    },
+    {
+      "id": "tap3",
+      "label": "Prise 3",
+      "min": 0,
+      "max": 1,
+      "def": 0,
+      "step": 0.01
+    },
+    {
+      "id": "tap4",
+      "label": "Prise 4",
+      "min": 0,
+      "max": 1,
+      "def": 0,
+      "step": 0.01
+    }
+  ],
+  "provenance": {
+    "tool": "cpp",
+    "origin": "upstream",
+    "upstream": "https://github.com/airwindows/airwindows",
+    "upstreamModule": "PurestEcho",
+    "commit": "3db867bb543dc19a334e77736873a3010e7ffa97",
+    "license": "mit",
+    "author": "Chris Johnson",
+    "notes": "Ported by AIRWINDOWS_CATALOGUE §3: float, no fpd dither, the rate the card's. Its buffer is a ring (upstream: a doubled one): 256 KB of state, in PSRAM. Its taps are counted in samples, as upstream."
+  }
+}
