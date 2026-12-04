@@ -26,6 +26,7 @@
 #include "ProcessCosts.h"
 #include "BlockLoads.h"
 #include "AudioIn.h"
+#include "TestLane.h"
 #include "../server/WebDebugConsole.h"
 #include "../config/EcrituresDifferees.h"
 #include "../midi/MidiRouter.h"   // le silence MIDI, pour le moment d'ecrire en flash (§170)
@@ -1645,6 +1646,7 @@ void boucleAudio(void*) {
       gateGain = 1.0f;
     }
     _mixPreview();                       // the listening path: after the gate, STOP does not silence it (§252)
+    TestLane::mix(entrelace, FRAMES, srReel);   // the test lane: after the gate too, its own stop (§412)
     _mixClick();                         // a measured cue's click (§329)
     /* The input's test listening (POST /api/audio/input monitor=1): after the gate, as the
      * listening path — STOP does not silence it. */

@@ -29,6 +29,7 @@
 #include "audio/SynthVoice.h"   // with the kits and the sounds: who holds the memory (§217)
 #include "audio/ProcessCosts.h"
 #include "audio/CardText.h"     // what talk says of the card (§410)
+#include "audio/TestLane.h"     // the test lane (§412)
 #include "audio/BlockLoads.h"  // each block's load, with the cores' (§235)
 #include "mapping/CueStore.h"
 #include "mapping/CompoStore.h"
@@ -2096,6 +2097,7 @@ void nidmi_loop() {
     publierEtatsCv();
     Effects::publishBus();      // what the modules say: a follower's envelope (§380)
     CardText::refresh();        // what talk says of the card, every 2 s (§410)
+    TestLane::poll();           // the test lane: stopped under the lock, announced (§412)
     direRefusRegistre();
     wifiBoucle();
     nidmi_chrono("wifiBoucle", tc);

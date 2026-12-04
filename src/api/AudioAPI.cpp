@@ -24,6 +24,7 @@ String nidmi_sections_json();            // NiDMI.cpp: where the loop spends its
 #include "../midi/MidiRouter.h"
 #include "../midi/DinMidi.h"
 #include "../audio/AudioIn.h"
+#include "../audio/TestLane.h"
 #include "../hardware/Board.h"
 #include "../hardware/CvIo.h"
 #include "../midi/CcMap.h"
@@ -775,6 +776,42 @@ void setupAudioAPI(AsyncWebServer& server) {
         }
         request->send(200, "application/json",
             "{\"status\":\"ok\",\"name\":\"" + SfzStore::echapper(name) + "\",\"duration_ms\":" + String(ms) + "}");
+    });
+
+    /* THE TEST LANE (MESURES §412, TestLane.h): `module=` one of the firmware's modules (the app offers
+     * its generators: test, talk), its settings by their id (`what=1&level=-18`; the others: the
+     * module's defaults), `seconds=` (30; 600 at most) — then it stops by itself. `stop=1` stops it.
+     * Outside the cues, after the STOP's gate. Preparation: refused under the live lock (not a GESTE).
+     * GET: what plays, and for how long still. */
+    server.on("/api/audio/test-lane", HTTP_GET, [](AsyncWebServerRequest *request){
+        request->send(200, "application/json", TestLane::status());
+    });
+    server.on("/api/audio/test-lane", HTTP_POST, [](AsyncWebServerRequest *request){
+        if (request->hasParam("stop", true)) {
+            TestLane::stop();
+            request->send(200, "application/json", TestLane::status());
+            return;
+        }
+        if (!request->hasParam("module", true)) {
+            request->send(400, "application/json", "{\"status\":\"error\",\"message\":\"parametre module requis\"}");
+            return;
+        }
+        const String id = request->getParam("module", true)->value();
+        const Modules::Module* m = Modules::find(id.c_str());
+        float values[32];
+        const uint8_t n = m ? (m->paramCount < 32 ? m->paramCount : 32) : 0;
+        for (uint8_t i = 0; i < n; i++)
+            values[i] = request->hasParam(m->params[i].id, true)
+                ? request->getParam(m->params[i].id, true)->value().toFloat() : NAN;
+        const float seconds = request->hasParam("seconds", true)
+            ? request->getParam("seconds", true)->value().toFloat() : TestLane::DEFAULT_SECONDS;
+        String reason;
+        if (!TestLane::start(id.c_str(), values, n, seconds, reason)) {
+            request->send(422, "application/json",
+                "{\"status\":\"error\",\"message\":\"" + SfzStore::echapper(reason) + "\"}");
+            return;
+        }
+        request->send(200, "application/json", TestLane::status());
     });
 
     /* THE WAVEFORM OF A SOUND (MESURES §253): `name=` — a sound in PSRAM is measured here, at once
