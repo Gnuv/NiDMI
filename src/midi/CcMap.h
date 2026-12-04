@@ -95,6 +95,11 @@ String texte();
 bool   setTexte(const String& t);
 void   vider();
 
+/* ONE target moved at x (0..1) in [mn, mx], by octaves when the target moves so — what a CC does
+ * with its value over 127; a learnt OSC address too (OscMap, §413). */
+void applyTarget(const char* target, float x, float mn, float mx, uint8_t group,
+                 AudioEngine::Pour pour = AudioEngine::Pour::TOUS);
+
 // Vrai si le nom designe un parametre du moteur audio (les autres sont des
 // parametres de script, ecrits dans le FluxRegistry).
 bool estParamAudio(const char* nom);

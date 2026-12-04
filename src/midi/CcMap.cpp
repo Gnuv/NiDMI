@@ -62,19 +62,17 @@ void memoriser(const String& t) {
     Differe::poserFichierCopie(Repertoire::chemin(Repertoire::CC).c_str(), f.c_str(), f.length());
 }
 
-// Etale 0..127 dans [min, max]. 127 (et non 128) pour que la butee haute du
-// potentiometre atteigne EXACTEMENT max — sinon un CC ne permet jamais
-// d'atteindre la valeur maximale, ce qui se remarque tout de suite sur
-// « engine » ou sur un nombre de demi-tons.
-float etaler(uint8_t valeur, float mn, float mx) {
-    return mn + (float(valeur) / 127.0f) * (mx - mn);
+/* [min, max] at x in 0..1 (a CC's 0..127 over 127: its top reaches EXACTLY max — otherwise
+ * « engine » or a number of semitones never reach their highest). */
+float etaler(float x, float mn, float mx) {
+    return mn + x * (mx - mn);
 }
 
-/* By octaves (§228), as the app's `log` slider (js/ui/widgets.js): min · (max/min)^(v/127).
+/* By octaves (§228), as the app's `log` slider (js/ui/widgets.js): min · (max/min)^x.
  * Linear when a bound is not positive. */
-float spreadOctaves(uint8_t valeur, float mn, float mx) {
-    if (mn <= 0.0f || mx <= 0.0f) return etaler(valeur, mn, mx);
-    return mn * powf(mx / mn, float(valeur) / 127.0f);
+float spreadOctaves(float x, float mn, float mx) {
+    if (mn <= 0.0f || mx <= 0.0f) return etaler(x, mn, mx);
+    return mn * powf(mx / mn, x);
 }
 
 }  // namespace
@@ -88,46 +86,47 @@ bool estParamAudio(const char* nom) {
            !strcmp(nom, "decay")     || !strcmp(nom, "lpg_colour");
 }
 
-// Applique UNE cible. Separe d'appliquer() pour que l'apprentissage puisse
-// s'en servir : la cible bouge des le CC qui l'a apprise, sans qu'il faille
-// toucher le potentiometre une seconde fois.
-static void poser(const Entree& e, uint8_t valeur, AudioEngine::Pour pour = AudioEngine::Pour::TOUS) {
+/* ONE target at x (0..1) in [mn, mx] — a CC's value over 127, a learnt OSC value (OscMap, §413).
+ * Apart from appliquer() so that learning uses it too: the target moves with the CC that learnt it. */
+void applyTarget(const char* cible, float x, float mn, float mx, uint8_t groupe, AudioEngine::Pour pour) {
     /* An effect's parameter (§228): the effects of the cue the CC is for, as the synth voice
      * below — those of its kind in the FX block's group, the affectation's (§230: a cue holds an
      * effect per group, and the MIX zone's). */
-    if (Effects::isParam(e.cible)) {
-        const float v = Effects::inOctaves(e.cible) ? spreadOctaves(valeur, e.min, e.max)
-                                                    : etaler(valeur, e.min, e.max);
-        Effects::setParam(e.cible, v, AudioEngine::masqueSlots(pour), e.groupe);
+    if (Effects::isParam(cible)) {
+        const float v = Effects::inOctaves(cible) ? spreadOctaves(x, mn, mx) : etaler(x, mn, mx);
+        Effects::setParam(cible, v, AudioEngine::masqueSlots(pour), groupe);
         return;
     }
     /* An instrument module's parameter (§378): likewise, in its block's group. */
-    if (Instruments::isParam(e.cible)) {
-        const float v = Instruments::inOctaves(e.cible) ? spreadOctaves(valeur, e.min, e.max)
-                                                        : etaler(valeur, e.min, e.max);
-        Instruments::setParam(e.cible, v, AudioEngine::masqueSlots(pour), e.groupe);
+    if (Instruments::isParam(cible)) {
+        const float v = Instruments::inOctaves(cible) ? spreadOctaves(x, mn, mx) : etaler(x, mn, mx);
+        Instruments::setParam(cible, v, AudioEngine::masqueSlots(pour), groupe);
         return;
     }
-    const float v = etaler(valeur, e.min, e.max);
+    const float v = etaler(x, mn, mx);
     /* A block's gain (§271): "gain@<block>" — a sample player's, a play list's, a kit's or the
      * synth voice's volume, by the fader's living path (MESURES §165). */
-    if (!strncmp(e.cible, "gain@", 5)) {
-        AudioEngine::fixerGainBloc((uint32_t)strtoul(e.cible + 5, nullptr, 10), v);
+    if (!strncmp(cible, "gain@", 5)) {
+        AudioEngine::fixerGainBloc((uint32_t)strtoul(cible + 5, nullptr, 10), v);
         return;
     }
-    if (!estParamAudio(e.cible)) {
+    if (!estParamAudio(cible)) {
         // Parametre de script : meme chemin que /api/midi/script?params=.
-        FluxRegistry::update(e.cible, v);
+        FluxRegistry::update(cible, v);
         return;
     }
-    if (!strcmp(e.cible, "engine")) {
+    if (!strcmp(cible, "engine")) {
         // Un CC qui balaie les moteurs demande une allocation a chaque cran :
         // setEngine s'en garde lui-meme (il refuse sous le seuil de tas).
         AudioEngine::setEngine((int)lroundf(v));
         return;
     }
     /* The synth voice of the cue the CC is for (§212). */
-    AudioEngine::fixerParamSynth(e.cible, v, pour);
+    AudioEngine::fixerParamSynth(cible, v, pour);
+}
+
+static void poser(const Entree& e, uint8_t valeur, AudioEngine::Pour pour = AudioEngine::Pour::TOUS) {
+    applyTarget(e.cible, float(valeur) / 127.0f, e.min, e.max, e.groupe, pour);
 }
 
 int appliquer(uint8_t canal, uint8_t cc, uint8_t valeur, AudioEngine::Pour pour, uint8_t groupe) {
