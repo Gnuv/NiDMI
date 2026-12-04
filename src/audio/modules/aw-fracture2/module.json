@@ -1,0 +1,66 @@
+{
+  "id": "aw-fracture2",
+  "label": "Fracture 2",
+  "role": "fx",
+  "family": "distortion",
+  "external": true,
+  "kind": "cpp",
+  "class": "AwFracture2",
+  "header": "AwFracture2.h",
+  "sources": [],
+  "prefix": "awfr2",
+  "inputs": 2,
+  "outputs": 2,
+  "params": [
+    {
+      "id": "drive",
+      "label": "Drive",
+      "min": 0,
+      "max": 1,
+      "def": 0.1,
+      "step": 0.01
+    },
+    {
+      "id": "stages",
+      "label": "Fracture",
+      "min": 0,
+      "max": 8,
+      "def": 0,
+      "step": 1
+    },
+    {
+      "id": "thresh",
+      "label": "Seuil",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "output",
+      "label": "Sortie",
+      "min": 0,
+      "max": 1,
+      "def": 1,
+      "step": 0.01
+    },
+    {
+      "id": "dry_wet",
+      "label": "Mélange",
+      "min": 0,
+      "max": 1,
+      "def": 1,
+      "step": 0.01
+    }
+  ],
+  "provenance": {
+    "tool": "cpp",
+    "origin": "upstream",
+    "upstream": "https://github.com/airwindows/airwindows",
+    "upstreamModule": "Fracture2",
+    "commit": "3db867bb543dc19a334e77736873a3010e7ffa97",
+    "license": "mit",
+    "author": "Chris Johnson",
+    "notes": "Ported by AIRWINDOWS_CATALOGUE §3: float, no fpd dither, the rate the card's. Its stage count says 0 to 8 directly (upstream: 0-1, ×8). Its stages stop past 10¹⁵ (float would overflow; upstream’s double goes on to 10²⁶¹ — its sine of either is as arbitrary)."
+  }
+}
