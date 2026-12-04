@@ -1,0 +1,42 @@
+{
+  "id": "aw-pressure6",
+  "label": "Pression 6",
+  "role": "fx",
+  "family": "dynamics",
+  "external": true,
+  "kind": "cpp",
+  "class": "AwPressure6",
+  "header": "AwPressure6.h",
+  "sources": [],
+  "prefix": "awpr6",
+  "inputs": 2,
+  "outputs": 2,
+  "params": [
+    {
+      "id": "compress",
+      "label": "Compression",
+      "min": 0,
+      "max": 1,
+      "def": 0,
+      "step": 0.01
+    },
+    {
+      "id": "ratio",
+      "label": "Ratio",
+      "min": 0,
+      "max": 1,
+      "def": 1,
+      "step": 0.01
+    }
+  ],
+  "provenance": {
+    "tool": "cpp",
+    "origin": "upstream",
+    "upstream": "https://github.com/airwindows/airwindows",
+    "upstreamModule": "Pressure6",
+    "commit": "3db867bb543dc19a334e77736873a3010e7ffa97",
+    "license": "mit",
+    "author": "Chris Johnson",
+    "notes": "Ported by AIRWINDOWS_CATALOGUE §3: float, no fpd dither, the rate the card's. fmin/fmax are not among the externals’ imports: written as comparisons."
+  }
+}
