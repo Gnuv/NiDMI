@@ -1,0 +1,42 @@
+{
+  "id": "aw-hull",
+  "label": "Hull",
+  "role": "fx",
+  "family": "filter",
+  "external": true,
+  "kind": "cpp",
+  "class": "AwHull",
+  "header": "AwHull.h",
+  "sources": [],
+  "prefix": "awhul",
+  "inputs": 2,
+  "outputs": 2,
+  "params": [
+    {
+      "id": "freq",
+      "label": "Fréquence",
+      "min": 0,
+      "max": 1,
+      "def": 0,
+      "step": 0.01
+    },
+    {
+      "id": "bright",
+      "label": "Sombre/Brillant",
+      "min": -1,
+      "max": 1,
+      "def": 0,
+      "step": 0.01
+    }
+  ],
+  "provenance": {
+    "tool": "cpp",
+    "origin": "upstream",
+    "upstream": "https://github.com/airwindows/airwindows",
+    "upstreamModule": "Hull",
+    "commit": "3db867bb543dc19a334e77736873a3010e7ffa97",
+    "license": "mit",
+    "author": "Chris Johnson",
+    "notes": "Ported by AIRWINDOWS_CATALOGUE §3: float, no fpd dither, the rate the card's. Its averages are running sums, recounted whenever their length changes and every 2000 samples (upstream: summed again at each sample, up to two thousand terms). Its second knob says −1 to 1 directly (upstream: 0-1, ×2 − 1, and inverted)."
+  }
+}
