@@ -1,0 +1,173 @@
+{
+  "id": "simple-synth",
+  "label": "Simple Synth",
+  "role": "inst",
+  "family": "subtractive",
+  "kind": "faust",
+  "source": "simplesynth.dsp",
+  "class": "FaustSimpleSynth",
+  "header": "FaustSimpleSynth.h",
+  "prefix": "ss",
+  "inputs": 0,
+  "outputs": 1,
+  "params": [
+    {
+      "id": "wave",
+      "zone": "wave",
+      "label": "Forme",
+      "min": 0,
+      "max": 2,
+      "def": 0,
+      "step": 1,
+      "options": [
+        "Scie",
+        "Carré",
+        "Sinus"
+      ]
+    },
+    {
+      "id": "cutoff",
+      "zone": "cutoff",
+      "label": "Coupure (Hz)",
+      "min": 30,
+      "max": 18000,
+      "def": 2000,
+      "step": 1,
+      "unit": "Hz",
+      "scale": "log"
+    },
+    {
+      "id": "reso",
+      "zone": "reso",
+      "label": "Résonance",
+      "min": 0.5,
+      "max": 12,
+      "def": 0.707,
+      "step": 0.01
+    },
+    {
+      "id": "envamt",
+      "zone": "envamt",
+      "label": "Env → filtre",
+      "min": 0,
+      "max": 1,
+      "def": 0.3,
+      "step": 0.01
+    },
+    {
+      "id": "attack",
+      "zone": "attack",
+      "label": "Attaque",
+      "min": 0.001,
+      "max": 4,
+      "def": 0.005,
+      "step": 0.001,
+      "unit": "s",
+      "scale": "log"
+    },
+    {
+      "id": "decay",
+      "zone": "decay",
+      "label": "Déclin",
+      "min": 0.005,
+      "max": 4,
+      "def": 0.3,
+      "step": 0.001,
+      "unit": "s",
+      "scale": "log"
+    },
+    {
+      "id": "sustain",
+      "zone": "sustain",
+      "label": "Maintien",
+      "min": 0,
+      "max": 1,
+      "def": 0.6,
+      "step": 0.01
+    },
+    {
+      "id": "release",
+      "zone": "release",
+      "label": "Relâchement",
+      "min": 0.005,
+      "max": 6,
+      "def": 0.3,
+      "step": 0.001,
+      "unit": "s",
+      "scale": "log"
+    },
+    {
+      "id": "level",
+      "zone": "level",
+      "label": "Niveau",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    }
+  ],
+  "voices": {
+    "def": 4,
+    "max": 8
+  },
+  "ui": {
+    "sections": [
+      {
+        "label": "Oscillateur",
+        "params": [
+          "wave"
+        ]
+      },
+      {
+        "label": "Filtre",
+        "view": {
+          "type": "filter",
+          "f": "cutoff",
+          "q": "reso"
+        },
+        "params": [
+          "cutoff",
+          {
+            "id": "reso",
+            "label": "Réso"
+          },
+          {
+            "id": "envamt",
+            "label": "Env"
+          }
+        ]
+      },
+      {
+        "label": "Enveloppe",
+        "view": {
+          "type": "adsr",
+          "a": "attack",
+          "d": "decay",
+          "s": "sustain",
+          "r": "release"
+        },
+        "params": [
+          "attack",
+          "decay",
+          "sustain",
+          "release"
+        ]
+      },
+      {
+        "label": "Sortie",
+        "params": [
+          "level",
+          "volume"
+        ]
+      }
+    ]
+  },
+  "provenance": {
+    "tool": "faust",
+    "origin": "own",
+    "license": "proprietary",
+    "author": "NiDMI",
+    "compiler": "FAUST Version 2.88.0",
+    "notes": "Le synthétiseur de base de la carte : un oscillateur (scie, carré à bande limitée, sinus), un passe-bas résonant, une ADSR qui règle le volume et, par « Env → filtre », la coupure. Léger : g = pi·fc/SR, une division par échantillon. Un module de la base (§409)."
+  }
+}
