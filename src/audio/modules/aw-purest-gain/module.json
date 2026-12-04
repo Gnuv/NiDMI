@@ -1,0 +1,43 @@
+{
+  "id": "aw-purest-gain",
+  "label": "Gain pur",
+  "role": "fx",
+  "family": "gain-vca",
+  "external": true,
+  "kind": "cpp",
+  "class": "AwPurestGain",
+  "header": "AwPurestGain.h",
+  "sources": [],
+  "prefix": "awpg",
+  "inputs": 2,
+  "outputs": 2,
+  "params": [
+    {
+      "id": "gain",
+      "label": "Gain",
+      "min": -40,
+      "max": 24,
+      "def": 0,
+      "step": 0.1,
+      "unit": "dB"
+    },
+    {
+      "id": "slow_fade",
+      "label": "Fondu lent",
+      "min": 0,
+      "max": 1,
+      "def": 1,
+      "step": 0.01
+    }
+  ],
+  "provenance": {
+    "tool": "cpp",
+    "origin": "upstream",
+    "upstream": "https://github.com/airwindows/airwindows",
+    "upstreamModule": "PurestGain",
+    "commit": "3db867bb543dc19a334e77736873a3010e7ffa97",
+    "license": "mit",
+    "author": "Chris Johnson",
+    "notes": "Ported by AIRWINDOWS_CATALOGUE §3: float, no fpd dither, the rate the card's. Its gain bounded at +24 dB (upstream +40: beyond the bench's +36 dB)."
+  }
+}
