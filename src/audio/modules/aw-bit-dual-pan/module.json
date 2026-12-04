@@ -1,0 +1,58 @@
+{
+  "id": "aw-bit-dual-pan",
+  "label": "Double pan bits",
+  "role": "fx",
+  "family": "spatial",
+  "external": true,
+  "kind": "cpp",
+  "class": "AwBitDualPan",
+  "header": "AwBitDualPan.h",
+  "sources": [],
+  "prefix": "awbdp",
+  "inputs": 2,
+  "outputs": 2,
+  "params": [
+    {
+      "id": "l_vol",
+      "label": "Volume G",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "l_pan",
+      "label": "Pan G",
+      "min": 0,
+      "max": 1,
+      "def": 0,
+      "step": 0.01
+    },
+    {
+      "id": "r_vol",
+      "label": "Volume D",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "r_pan",
+      "label": "Pan D",
+      "min": 0,
+      "max": 1,
+      "def": 1,
+      "step": 0.01
+    }
+  ],
+  "provenance": {
+    "tool": "cpp",
+    "origin": "upstream",
+    "upstream": "https://github.com/airwindows/airwindows",
+    "upstreamModule": "BitDualPan",
+    "commit": "3db867bb543dc19a334e77736873a3010e7ffa97",
+    "license": "mit",
+    "author": "Chris Johnson",
+    "notes": "Ported by AIRWINDOWS_CATALOGUE §3: float, no fpd dither, the rate the card's."
+  }
+}
