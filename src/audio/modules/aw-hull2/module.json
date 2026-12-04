@@ -1,0 +1,50 @@
+{
+  "id": "aw-hull2",
+  "label": "Hull 2",
+  "role": "fx",
+  "family": "filter",
+  "external": true,
+  "kind": "cpp",
+  "class": "AwHull2",
+  "header": "AwHull2.h",
+  "sources": [],
+  "prefix": "awhu2",
+  "inputs": 2,
+  "outputs": 2,
+  "params": [
+    {
+      "id": "treble",
+      "label": "Aigus",
+      "min": 0,
+      "max": 2,
+      "def": 1,
+      "step": 0.01
+    },
+    {
+      "id": "mid",
+      "label": "Médiums",
+      "min": 0,
+      "max": 2,
+      "def": 1,
+      "step": 0.01
+    },
+    {
+      "id": "bass",
+      "label": "Graves",
+      "min": 0,
+      "max": 2,
+      "def": 1,
+      "step": 0.01
+    }
+  ],
+  "provenance": {
+    "tool": "cpp",
+    "origin": "upstream",
+    "upstream": "https://github.com/airwindows/airwindows",
+    "upstreamModule": "Hull2",
+    "commit": "3db867bb543dc19a334e77736873a3010e7ffa97",
+    "license": "mit",
+    "author": "Chris Johnson",
+    "notes": "Ported by AIRWINDOWS_CATALOGUE §3: float, no fpd dither, the rate the card's. Its knobs say their gain directly, 0 to 2 (upstream: 0-1, ×2)."
+  }
+}
