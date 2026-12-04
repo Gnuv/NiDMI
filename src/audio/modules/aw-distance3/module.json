@@ -1,0 +1,51 @@
+{
+  "id": "aw-distance3",
+  "label": "Distance 3",
+  "role": "fx",
+  "family": "filter",
+  "external": true,
+  "kind": "cpp",
+  "class": "AwDistance3",
+  "header": "AwDistance3.h",
+  "sources": [],
+  "prefix": "awds3",
+  "inputs": 2,
+  "outputs": 2,
+  "params": [
+    {
+      "id": "distance",
+      "label": "Distance",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "top_db",
+      "label": "Niveau de référence",
+      "min": 70,
+      "max": 140,
+      "def": 105,
+      "step": 0.5,
+      "unit": "dB"
+    },
+    {
+      "id": "dry_wet",
+      "label": "Mélange",
+      "min": 0,
+      "max": 1,
+      "def": 1,
+      "step": 0.01
+    }
+  ],
+  "provenance": {
+    "tool": "cpp",
+    "origin": "upstream",
+    "upstream": "https://github.com/airwindows/airwindows",
+    "upstreamModule": "Distance3",
+    "commit": "3db867bb543dc19a334e77736873a3010e7ffa97",
+    "license": "mit",
+    "author": "Chris Johnson",
+    "notes": "Ported by AIRWINDOWS_CATALOGUE §3: float, no fpd dither, the rate the card's. Its level says dB directly (upstream: 0-1, ×70 + 70); its delay lines are rescaled when it changes (Discontinuity, §424). Like upstream, its first stage never updates its last sample."
+  }
+}
