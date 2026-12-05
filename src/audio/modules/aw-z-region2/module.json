@@ -1,0 +1,66 @@
+{
+  "id": "aw-z-region2",
+  "label": "Région Z 2",
+  "role": "fx",
+  "family": "filter",
+  "external": true,
+  "kind": "cpp",
+  "class": "AwZRegion2",
+  "header": "AwZRegion2.h",
+  "sources": [],
+  "prefix": "awzrg2",
+  "inputs": 2,
+  "outputs": 2,
+  "params": [
+    {
+      "id": "input",
+      "label": "Entrée",
+      "min": 0,
+      "max": 1,
+      "def": 0.1,
+      "step": 0.01
+    },
+    {
+      "id": "first",
+      "label": "Premier",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "last",
+      "label": "Dernier",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "poles",
+      "label": "Pôles",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "dry_wet",
+      "label": "Mélange",
+      "min": 0,
+      "max": 1,
+      "def": 1,
+      "step": 0.01
+    }
+  ],
+  "provenance": {
+    "tool": "cpp",
+    "origin": "upstream",
+    "upstream": "https://github.com/airwindows/airwindows",
+    "upstreamModule": "ZRegion2",
+    "commit": "3db867bb543dc19a334e77736873a3010e7ffa97",
+    "license": "mit",
+    "author": "Chris Johnson",
+    "notes": "Ported by AIRWINDOWS_CATALOGUE §3: float, no fpd dither, the rate the card's. Band frequencies are kept under 0.49 of the sample rate."
+  }
+}
