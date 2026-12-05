@@ -1,0 +1,58 @@
+{
+  "id": "aw-melt",
+  "label": "Fonte",
+  "role": "fx",
+  "family": "modulation",
+  "external": true,
+  "kind": "cpp",
+  "class": "AwMelt",
+  "header": "AwMelt.h",
+  "sources": [],
+  "prefix": "awmelt",
+  "inputs": 2,
+  "outputs": 2,
+  "params": [
+    {
+      "id": "depth",
+      "label": "Profondeur",
+      "min": 0,
+      "max": 1,
+      "def": 0.25,
+      "step": 0.01
+    },
+    {
+      "id": "range",
+      "label": "Étendue",
+      "min": 0,
+      "max": 1,
+      "def": 0.75,
+      "step": 0.01
+    },
+    {
+      "id": "output",
+      "label": "Sortie",
+      "min": 0,
+      "max": 1,
+      "def": 1,
+      "step": 0.01
+    },
+    {
+      "id": "dry_wet",
+      "label": "Mélange",
+      "min": 0,
+      "max": 1,
+      "def": 1,
+      "step": 0.01
+    }
+  ],
+  "provenance": {
+    "tool": "cpp",
+    "origin": "upstream",
+    "upstream": "https://github.com/airwindows/airwindows",
+    "upstreamModule": "Melt",
+    "commit": "3db867bb543dc19a334e77736873a3010e7ffa97",
+    "license": "mit",
+    "author": "Chris Johnson",
+    "notes": "Ported by AIRWINDOWS_CATALOGUE §3: float, no fpd dither, the rate the card's. About 256 KB of delay line."
+  }
+}
