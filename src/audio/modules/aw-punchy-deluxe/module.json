@@ -1,0 +1,106 @@
+{
+  "id": "aw-punchy-deluxe",
+  "label": "Punchy de luxe",
+  "role": "fx",
+  "family": "amp",
+  "external": true,
+  "kind": "cpp",
+  "class": "AwPunchyDeluxe",
+  "header": "AwPunchyDeluxe.h",
+  "sources": [],
+  "prefix": "awpdx",
+  "inputs": 2,
+  "outputs": 2,
+  "params": [
+    {
+      "id": "hell",
+      "label": "Hell",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "fizz",
+      "label": "Fizz",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "pick",
+      "label": "Pick",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "satan",
+      "label": "Satan",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "danger",
+      "label": "Danger",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "critical",
+      "label": "Critical",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "h_meat",
+      "label": "H Meat",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "l_meat",
+      "label": "L Meat",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "swing",
+      "label": "Swing",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "rarely",
+      "label": "Rarely",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    }
+  ],
+  "provenance": {
+    "tool": "cpp",
+    "origin": "upstream",
+    "upstream": "https://github.com/airwindows/airwindows",
+    "upstreamModule": "PunchyDeluxe",
+    "commit": "3db867bb543dc19a334e77736873a3010e7ffa97",
+    "license": "mit",
+    "author": "Chris Johnson",
+    "notes": "Ported by AIRWINDOWS_CATALOGUE §3: float, no fpd dither, the rate the card's. Heavy: 11 to 15 poles of 12 band splits and a sine, per sample and side."
+  }
+}
