@@ -1,0 +1,64 @@
+{
+  "id": "aw-every-console",
+  "label": "Toutes les consoles",
+  "role": "fx",
+  "family": "gain-vca",
+  "external": true,
+  "kind": "cpp",
+  "class": "AwEveryConsole",
+  "header": "AwEveryConsole.h",
+  "sources": [],
+  "prefix": "awevc",
+  "inputs": 2,
+  "outputs": 2,
+  "params": [
+    {
+      "id": "type",
+      "label": "Type",
+      "min": 0,
+      "max": 11,
+      "def": 0,
+      "step": 1,
+      "options": [
+        "Channel",
+        "Buss",
+        "Sin",
+        "Asin",
+        "Sin grossier",
+        "Asin grossier",
+        "Console7 Channel",
+        "Console7 Buss",
+        "Sin polynôme",
+        "Asin polynôme",
+        "Zero Channel",
+        "Zero Buss"
+      ]
+    },
+    {
+      "id": "in_trim",
+      "label": "Entrée",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "out_trim",
+      "label": "Sortie",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    }
+  ],
+  "provenance": {
+    "tool": "cpp",
+    "origin": "upstream",
+    "upstream": "https://github.com/airwindows/airwindows",
+    "upstreamModule": "EveryConsole",
+    "commit": "3db867bb543dc19a334e77736873a3010e7ffa97",
+    "license": "mit",
+    "author": "Chris Johnson",
+    "notes": "Ported by AIRWINDOWS_CATALOGUE §3: float, no fpd dither, the rate the card's. Its type is a selector of the twelve curves (upstream: (int)A*11.999 casts before multiplying, so only the\n * first and the last are reachable)."
+  }
+}
