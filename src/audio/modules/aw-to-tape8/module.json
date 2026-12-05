@@ -1,0 +1,98 @@
+{
+  "id": "aw-to-tape8",
+  "label": "Vers la bande 8",
+  "role": "fx",
+  "family": "distortion",
+  "external": true,
+  "kind": "cpp",
+  "class": "AwToTape8",
+  "header": "AwToTape8.h",
+  "sources": [],
+  "prefix": "awtt8",
+  "inputs": 2,
+  "outputs": 2,
+  "params": [
+    {
+      "id": "input",
+      "label": "Entrée",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "tilt",
+      "label": "Inclinaison",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "shape",
+      "label": "Forme",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "flutter",
+      "label": "Pleurage",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "flut_spd",
+      "label": "Vit. pleurage",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "bias",
+      "label": "Biais",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "head_bmp",
+      "label": "Bosse tête",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "head_frq",
+      "label": "Fréq. bosse",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "output",
+      "label": "Sortie",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    }
+  ],
+  "provenance": {
+    "tool": "cpp",
+    "origin": "upstream",
+    "upstream": "https://github.com/airwindows/airwindows",
+    "upstreamModule": "ToTape8",
+    "commit": "3db867bb543dc19a334e77736873a3010e7ffa97",
+    "license": "mit",
+    "author": "Chris Johnson",
+    "notes": "Ported by AIRWINDOWS_CATALOGUE §3: float, no fpd dither, the rate the card's."
+  }
+}
