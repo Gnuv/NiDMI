@@ -37,7 +37,7 @@ def gen(m):
         q = {'id': p[0], 'label': p[1], 'min': p[2], 'max': p[3], 'def': p[4], 'step': p[5]}
         if len(p) > 6: q.update(p[6])
         params.append(q)
-    mj = {'id': mid, 'label': label, 'role': 'fx', 'family': e['fxFamily'], 'external': True, 'kind': 'cpp',
+    mj = {'id': mid, 'label': label, 'role': 'fx', 'family': m.get('family') or e.get('fxFamily'), 'external': True, 'kind': 'cpp',
           'class': cls, 'header': cls + '.h', 'sources': [], 'prefix': m['prefix'], 'inputs': 2, 'outputs': 2,
           'params': params,
           'provenance': {'tool': 'cpp', 'origin': 'upstream', 'upstream': 'https://github.com/airwindows/airwindows',
