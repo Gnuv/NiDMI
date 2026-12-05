@@ -1,0 +1,106 @@
+{
+  "id": "aw-dub-center",
+  "label": "Centre dub",
+  "role": "fx",
+  "family": "filter",
+  "external": true,
+  "kind": "cpp",
+  "class": "AwDubCenter",
+  "header": "AwDubCenter.h",
+  "sources": [],
+  "prefix": "awdbc",
+  "inputs": 2,
+  "outputs": 2,
+  "params": [
+    {
+      "id": "grind",
+      "label": "Grain",
+      "min": 0,
+      "max": 1,
+      "def": 0.9,
+      "step": 0.01
+    },
+    {
+      "id": "grd_out",
+      "label": "Grain sortie",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "xover",
+      "label": "Coupure",
+      "min": 0,
+      "max": 1,
+      "def": 0.74,
+      "step": 0.01
+    },
+    {
+      "id": "bs_drive",
+      "label": "Graves drive",
+      "min": 0,
+      "max": 1,
+      "def": 1,
+      "step": 0.01
+    },
+    {
+      "id": "bs_voice",
+      "label": "Graves voix",
+      "min": 0,
+      "max": 1,
+      "def": 0.95,
+      "step": 0.01
+    },
+    {
+      "id": "bs_out",
+      "label": "Graves sortie",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "sb_drive",
+      "label": "Sub drive",
+      "min": 0,
+      "max": 1,
+      "def": 0.2,
+      "step": 0.01
+    },
+    {
+      "id": "sb_voice",
+      "label": "Sub voix",
+      "min": 0,
+      "max": 1,
+      "def": 0.2,
+      "step": 0.01
+    },
+    {
+      "id": "sb_out",
+      "label": "Sub sortie",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "dry_wet",
+      "label": "Mélange",
+      "min": 0,
+      "max": 1,
+      "def": 1,
+      "step": 0.01
+    }
+  ],
+  "provenance": {
+    "tool": "cpp",
+    "origin": "upstream",
+    "upstream": "https://github.com/airwindows/airwindows",
+    "upstreamModule": "DubCenter",
+    "commit": "3db867bb543dc19a334e77736873a3010e7ffa97",
+    "license": "mit",
+    "author": "Chris Johnson",
+    "notes": "Ported by AIRWINDOWS_CATALOGUE §3: float, no fpd dither, the rate the card's. Its slight randomness comes from a xorshift of its own."
+  }
+}
