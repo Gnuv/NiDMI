@@ -1,0 +1,58 @@
+{
+  "id": "aw-bright-ambience3",
+  "label": "Ambiance brillante 3",
+  "role": "fx",
+  "family": "reverb",
+  "external": true,
+  "kind": "cpp",
+  "class": "AwBrightAmbience3",
+  "header": "AwBrightAmbience3.h",
+  "sources": [],
+  "prefix": "awbam3",
+  "inputs": 2,
+  "outputs": 2,
+  "params": [
+    {
+      "id": "start",
+      "label": "Début",
+      "min": 0,
+      "max": 1,
+      "def": 1,
+      "step": 0.01
+    },
+    {
+      "id": "length",
+      "label": "Longueur",
+      "min": 0,
+      "max": 1,
+      "def": 0,
+      "step": 0.01
+    },
+    {
+      "id": "feedback",
+      "label": "Réinjection",
+      "min": 0,
+      "max": 1,
+      "def": 0,
+      "step": 0.01
+    },
+    {
+      "id": "dry_wet",
+      "label": "Mélange",
+      "min": 0,
+      "max": 1,
+      "def": 1,
+      "step": 0.01
+    }
+  ],
+  "provenance": {
+    "tool": "cpp",
+    "origin": "upstream",
+    "upstream": "https://github.com/airwindows/airwindows",
+    "upstreamModule": "BrightAmbience3",
+    "commit": "3db867bb543dc19a334e77736873a3010e7ffa97",
+    "license": "mit",
+    "author": "Chris Johnson",
+    "notes": "Ported by AIRWINDOWS_CATALOGUE §3: float, no fpd dither, the rate the card's. Heavy: up to 488 taps per sample and side. 256 KB of state, in PSRAM."
+  }
+}
