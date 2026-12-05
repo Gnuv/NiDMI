@@ -1,0 +1,66 @@
+{
+  "id": "aw-compresaturator",
+  "label": "Compresaturateur",
+  "role": "fx",
+  "family": "dynamics",
+  "external": true,
+  "kind": "cpp",
+  "class": "AwCompresaturator",
+  "header": "AwCompresaturator.h",
+  "sources": [],
+  "prefix": "awcsat",
+  "inputs": 2,
+  "outputs": 2,
+  "params": [
+    {
+      "id": "drive",
+      "label": "Drive",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "clamp",
+      "label": "Serrage",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "expand",
+      "label": "Expansion",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "output",
+      "label": "Sortie",
+      "min": 0,
+      "max": 1,
+      "def": 1,
+      "step": 0.01
+    },
+    {
+      "id": "dry_wet",
+      "label": "Mélange",
+      "min": 0,
+      "max": 1,
+      "def": 1,
+      "step": 0.01
+    }
+  ],
+  "provenance": {
+    "tool": "cpp",
+    "origin": "upstream",
+    "upstream": "https://github.com/airwindows/airwindows",
+    "upstreamModule": "Compresaturator",
+    "commit": "3db867bb543dc19a334e77736873a3010e7ffa97",
+    "license": "mit",
+    "author": "Chris Johnson",
+    "notes": "Ported by AIRWINDOWS_CATALOGUE §3: float, no fpd dither, the rate the card's. Each side keeps its own overspill (upstream one variable served both, the right one winning); its random window walk is a xorshift (upstream: the dither state). 88 KB of state, in PSRAM."
+  }
+}
