@@ -832,7 +832,12 @@ bool remove(const char* id, String& reason) {
   if (!s) {
     // Not loaded: a stored image, deleted all the same.
     size_t size = 0;
-    if (shelved(id) || (fileId(id) && StorageIndex::fileSize(storedPath(id).c_str(), size))) { forgetLocked(id); return true; }
+    if (shelved(id) || (fileId(id) && StorageIndex::fileSize(storedPath(id).c_str(), size))) {
+      const bool sdToo = kept && kept->alsoSd;
+      forgetLocked(id);
+      if (sdToo) SdCard::rescanExternals();   // the SD's reserve still holds it
+      return true;
+    }
     reason = String("aucun external chargé ni rangé pour ") + id;
     return false;
   }
