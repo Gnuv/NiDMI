@@ -1,0 +1,106 @@
+{
+  "id": "aw-pafnuty2",
+  "label": "Pafnuty 2 (Tchebychev)",
+  "role": "fx",
+  "family": "distortion",
+  "external": true,
+  "kind": "cpp",
+  "class": "AwPafnuty2",
+  "header": "AwPafnuty2.h",
+  "sources": [],
+  "prefix": "awpaf2",
+  "inputs": 2,
+  "outputs": 2,
+  "params": [
+    {
+      "id": "h2",
+      "label": "2e",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "h3",
+      "label": "3e",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "h4",
+      "label": "4e",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "h5",
+      "label": "5e",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "h6",
+      "label": "6e",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "h7",
+      "label": "7e",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "h8",
+      "label": "8e",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "h9",
+      "label": "9e",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "h10",
+      "label": "10e",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "amount",
+      "label": "Inv/Mélange",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    }
+  ],
+  "provenance": {
+    "tool": "cpp",
+    "origin": "upstream",
+    "upstream": "https://github.com/airwindows/airwindows",
+    "upstreamModule": "Pafnuty2",
+    "commit": "3db867bb543dc19a334e77736873a3010e7ffa97",
+    "license": "mit",
+    "author": "Chris Johnson",
+    "notes": "Ported by AIRWINDOWS_CATALOGUE §3: float, no fpd dither, the rate the card's."
+  }
+}
