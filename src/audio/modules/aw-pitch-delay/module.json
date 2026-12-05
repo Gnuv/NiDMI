@@ -1,0 +1,74 @@
+{
+  "id": "aw-pitch-delay",
+  "label": "Délai à hauteur",
+  "role": "fx",
+  "family": "delay",
+  "external": true,
+  "kind": "cpp",
+  "class": "AwPitchDelay",
+  "header": "AwPitchDelay.h",
+  "sources": [],
+  "prefix": "awpdl",
+  "inputs": 2,
+  "outputs": 2,
+  "params": [
+    {
+      "id": "time",
+      "label": "Temps",
+      "min": 0,
+      "max": 1,
+      "def": 1,
+      "step": 0.01
+    },
+    {
+      "id": "regen",
+      "label": "Régén.",
+      "min": 0,
+      "max": 1,
+      "def": 0,
+      "step": 0.01
+    },
+    {
+      "id": "freq",
+      "label": "Fréquence",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "reso",
+      "label": "Résonance",
+      "min": 0,
+      "max": 1,
+      "def": 0,
+      "step": 0.01
+    },
+    {
+      "id": "pitch",
+      "label": "Hauteur",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "dry_wet",
+      "label": "Mélange",
+      "min": 0,
+      "max": 1,
+      "def": 1,
+      "step": 0.01
+    }
+  ],
+  "provenance": {
+    "tool": "cpp",
+    "origin": "upstream",
+    "upstream": "https://github.com/airwindows/airwindows",
+    "upstreamModule": "PitchDelay",
+    "commit": "3db867bb543dc19a334e77736873a3010e7ffa97",
+    "license": "mit",
+    "author": "Chris Johnson",
+    "notes": "Ported by AIRWINDOWS_CATALOGUE §3: float, no fpd dither, the rate the card's. About 706 KB of delay line (two seconds at 44.1 kHz per side)."
+  }
+}
