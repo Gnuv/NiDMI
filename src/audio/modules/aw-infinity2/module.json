@@ -1,0 +1,74 @@
+{
+  "id": "aw-infinity2",
+  "label": "Infini 2",
+  "role": "fx",
+  "family": "reverb",
+  "external": true,
+  "kind": "cpp",
+  "class": "AwInfinity2",
+  "header": "AwInfinity2.h",
+  "sources": [],
+  "prefix": "awinf2",
+  "inputs": 2,
+  "outputs": 2,
+  "params": [
+    {
+      "id": "filter",
+      "label": "Filtre",
+      "min": 0,
+      "max": 1,
+      "def": 1,
+      "step": 0.01
+    },
+    {
+      "id": "size",
+      "label": "Taille",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "damping",
+      "label": "Amorti",
+      "min": 0,
+      "max": 1,
+      "def": 0,
+      "step": 0.01
+    },
+    {
+      "id": "allpass",
+      "label": "Allpass",
+      "min": 0,
+      "max": 1,
+      "def": 1,
+      "step": 0.01
+    },
+    {
+      "id": "feedback",
+      "label": "Réinjection",
+      "min": 0,
+      "max": 1,
+      "def": 1,
+      "step": 0.01
+    },
+    {
+      "id": "dry_wet",
+      "label": "Mélange",
+      "min": 0,
+      "max": 1,
+      "def": 1,
+      "step": 0.01
+    }
+  ],
+  "provenance": {
+    "tool": "cpp",
+    "origin": "upstream",
+    "upstream": "https://github.com/airwindows/airwindows",
+    "upstreamModule": "Infinity2",
+    "commit": "3db867bb543dc19a334e77736873a3010e7ffa97",
+    "license": "mit",
+    "author": "Chris Johnson",
+    "notes": "Ported by AIRWINDOWS_CATALOGUE §3: float, no fpd dither, the rate the card's. About 536 KB of delay lines. Delay lengths are in samples, as upstream (longer rooms at lower rates)."
+  }
+}
