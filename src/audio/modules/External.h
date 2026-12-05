@@ -39,11 +39,27 @@ namespace Modules {
 namespace External {
 
 constexpr const char* FOLDER = "/externals";   // in storage
+/* THE RESERVE ON THE SD CARD (MESURES §427). One composes before knowing which externals one will use: the
+ * reserve must always be at hand — the server's (the Salle), and the SD card's when there is one, to compose
+ * on the card with no server. SD_FOLDER/<id>.external, filled from a computer or through the card (POST
+ * /api/fichier volume=sd, written by the sd-card task). The card indexes it in that task once the card is
+ * mounted (each image's head read, a tick's pause between two), DECLARES it with what storage keeps, and loads
+ * from it what the open composition names, in the storage task — storage then holds only what was sent to it.
+ * A file storage keeps wins over the SD's of the same id. Nothing is deleted on the SD by the card. */
+constexpr const char* SD_FOLDER = "/externals";   // on the SD card
+/* What storage keeps free (§427): an external that would leave less is refused — after the stored externals the
+ * open composition does not name have made room, those the SD also holds first. A full LittleFS walked itself
+ * for free blocks at every boot, past the task watchdog. */
+constexpr size_t STORAGE_MARGIN = 256 * 1024;
 
 /* At boot, once storage is mounted and its task started: the index of what is stored, then the
  * externals the open composition names, loaded by that task — or not (`restoreStored` false:
  * crashes in a row). */
 void begin(bool restoreStored);
+/* The SD card's reserve, indexed again: new or changed files read, gone ones forgotten; then what the open
+ * composition names is loaded. In the sd-card task only (SdCard.cpp). */
+void scanSd();
+
 /* The open composition's cues changed (a list arrived, a composition opened): load the
  * externals they name, in the storage task; returns once done. */
 void follow();

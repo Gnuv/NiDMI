@@ -11,8 +11,8 @@
 //     of storage: same store (SampleStore), same names in the cues. A name that
 //     storage already holds wins. Sounds too long for PSRAM are STREAMED instead
 //     (SdStream.h);
-//   - it WRITES one thing: the SFZ kits the editor saves — a `.sfz` or a `.wav` under /sfz
-//     (requestWrite, MESURES §248). No delete, no composition or .instrument on the card
+//   - it WRITES two things: the SFZ kits the editor saves — a `.sfz` or a `.wav` under /sfz
+//     (requestWrite, MESURES §248) — and the externals' reserve, `/externals/*.external` (§427). No delete, no composition or .instrument on the card
 //     (CONVERGENCE §9.7, later); the rest is filled from a computer.
 //
 // ITS OWN TASK, never the loop nor the web server. Mounting a card means SPI
@@ -76,6 +76,9 @@ void loadSounds();
 bool soundsSettled();
 /* HEADS of streamed clips were requested (SdStream.h): the task reads them, one by one. */
 void loadHeads();
+/* The externals' reserve on the card (External.h, SD_FOLDER, MESURES §427) to be indexed again: at each
+ * mount, after a file written under it, and when storage forgot one the SD holds too. Callable from ANY task. */
+void rescanExternals();
 /* The SFZ store has a wish or housekeeping waiting (SfzStore.h): the task serves it —
  * reads the kit, retires what no cue names. Callable from ANY task; never waits. */
 void requestSfz();

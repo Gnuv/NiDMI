@@ -12,6 +12,7 @@
 #include "../audio/SdStream.h"
 #include "../audio/SfzStore.h"
 #include "../audio/SdClusters.h"
+#include "../audio/modules/External.h"   // the externals' reserve (§427)
 #include "../server/WebDebugConsole.h"
 #include "../server/ServerCore.h"       // nidmi_ws_pousser: the board ANNOUNCES the card's state
 
@@ -34,6 +35,7 @@ volatile bool     _wantMeasure = false;
 volatile bool     _wantWiring  = false;
 volatile bool     _wantHeads   = false;
 volatile bool     _wantSfz     = false;
+volatile bool     _wantExternals = false;   // the externals' reserve to index (§427)
 /* THE JOB (§248): one at a time — a kit's file WRITTEN (the editor saves) or READ (the editor opens
  * it, a waveform). The web server posts it, the task does it: the SD is never read from async_tcp — a
  * multi-sector read from there made the card stop answering (it was declared lost, then remounted),
@@ -368,6 +370,7 @@ void _mount() {
   _wantLoad = true;
   _wantHeads = true;                                    // clip heads may have been waiting for the card
   _wantSfz = true;                                      // so may an SFZ kit that was asked for (SfzStore::servir)
+  _wantExternals = true;                                // the externals' reserve (§427), before the sounds settle
 }
 
 /* The card's sounds, one by one: each goes through echantillonArrive(), the same
@@ -570,6 +573,7 @@ void _job() {
     heap_caps_free(_jobData);
     _jobData = nullptr;
     _jobReloaded = ok ? SfzStore::refresh(_jobPath) : 0;
+    if (ok && !strncmp(_jobPath, "/externals/", 11)) _wantExternals = true;   // the reserve grew (§427)
     /* The card reset under the write (its supply sags under the programming current, MESURES
      * §248): the driver initialised it again, but FatFs still holds what it read before and
      * what it failed to write. Mounted again from the card itself. */
@@ -604,6 +608,7 @@ void _task(void*) {
     if (_wantMeasure) { _wantMeasure = false; _measure();  continue; }
     if (_wantWiring)  { _wantWiring  = false; if (_declared && !_mounted) _probeWiring(); continue; }
     if (_wantHeads)   { _wantHeads   = false; SdStream::loadHeads(); continue; }
+    if (_wantExternals) { _wantExternals = false; Modules::External::scanSd(); continue; }
     if (_wantLoad)    { _wantLoad    = false; _loadSounds(); continue; }
     if (_wantSfz)     { _wantSfz     = false; SfzStore::servir(); continue; }
     if (_wantJob)     { _wantJob     = false; _job();      continue; }
@@ -611,7 +616,7 @@ void _task(void*) {
     // A flag raised between the last turn and the release: back to work, unless its
     // raiser already took the flag — then its notification wakes us at once.
     if ((_wantRebuild || _wantVerify || _wantCheck || _wantUnmount || _wantMount || _wantLoad || _wantMeasure
-         || _wantWiring || _wantHeads || _wantSfz || _wantJob) && !__sync_lock_test_and_set(&_taskAlive, 1)) continue;
+         || _wantWiring || _wantHeads || _wantSfz || _wantJob || _wantExternals) && !__sync_lock_test_and_set(&_taskAlive, 1)) continue;
     ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
   }
 }
@@ -738,6 +743,12 @@ void loadHeads() {
 
 void requestSfz() {
   _wantSfz = true;
+  _startTask();
+}
+
+void rescanExternals() {
+  if (!_mounted) return;
+  _wantExternals = true;
   _startTask();
 }
 

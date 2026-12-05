@@ -299,8 +299,24 @@ bool volumeSd(AsyncWebServerRequest* r) {
   return r->hasParam("volume") && r->getParam("volume")->value() == SdCard::VOLUME_ID;
 }
 
-/* Under /sfz, a `.sfz` or a `.wav`, a name FAT takes and a cue can say. */
+/* Under /sfz, a `.sfz` or a `.wav`, a name FAT takes and a cue can say — or the externals' reserve (§427):
+ * /externals/<id>.external, nothing below it. */
+bool cheminReserve(const String& c) {
+  const String dossier = String(Modules::External::SD_FOLDER) + "/";
+  if (!c.startsWith(dossier) || !c.endsWith(".external") || c.length() >= 80) return false;
+  const String base = c.substring(dossier.length(), c.length() - strlen(".external"));
+  if (!base.length()) return false;
+  for (size_t i = 0; i < base.length(); i++)
+    if (!isalnum((unsigned char)base[i]) && base[i] != '-' && base[i] != '_') return false;
+  return true;
+}
+/* The largest file the SD takes from the app, by kind. */
+size_t maxSd(const String& c) {
+  String bas = c; bas.toLowerCase();
+  return cheminReserve(c) ? EXTERNAL_MAX : bas.endsWith(".wav") ? SD_WAV_MAX : SD_SFZ_MAX;
+}
 bool cheminKit(const String& c, String& raison) {
+  if (cheminReserve(c)) return true;
   String bas = c; bas.toLowerCase();
   const String dossier = String(SfzStore::DOSSIER) + "/";
   if (!c.startsWith(dossier) || c.length() <= dossier.length() || c.length() >= 180) {
@@ -557,7 +573,7 @@ void setupFichiersAPI(AsyncWebServer& server) {
         uint8_t* corps = (uint8_t*)request->_tempObject;
         const size_t n = request->contentLength();
         String bas = nom; bas.toLowerCase();
-        const size_t max = bas.endsWith(".wav") ? SD_WAV_MAX : SD_SFZ_MAX;
+        const size_t max = maxSd(nom);
         if (!cheminKit(nom, raison)) { repondre(request, 400, raison); return; }
         if (!n || n > max) { repondre(request, 413, "fichier vide ou trop gros (" + String((unsigned)(max / 1024)) + " Ko au plus)"); return; }
         if (!corps) { repondre(request, 507, "memoire : la carte n'a pas pu garder le fichier"); return; }
@@ -623,8 +639,7 @@ void setupFichiersAPI(AsyncWebServer& server) {
     [](AsyncWebServerRequest* request, uint8_t* data, size_t len, size_t index, size_t total) {
       const String nom = request->hasParam("nom") ? request->getParam("nom")->value() : String();
       if (volumeSd(request)) {
-        String bas = nom; bas.toLowerCase();
-        const size_t max = bas.endsWith(".wav") ? SD_WAV_MAX : SD_SFZ_MAX;
+        const size_t max = maxSd(nom);
         if (index == 0 && total && total <= max
             && heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM) > total
             && heap_caps_get_free_size(MALLOC_CAP_SPIRAM) > total + SD_PSRAM_MARGIN)
