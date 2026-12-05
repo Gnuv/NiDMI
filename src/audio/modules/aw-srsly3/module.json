@@ -1,0 +1,74 @@
+{
+  "id": "aw-srsly3",
+  "label": "Srsly 3",
+  "role": "fx",
+  "family": "spatial",
+  "external": true,
+  "kind": "cpp",
+  "class": "AwSrsly3",
+  "header": "AwSrsly3.h",
+  "sources": [],
+  "prefix": "awsrs3",
+  "inputs": 2,
+  "outputs": 2,
+  "params": [
+    {
+      "id": "center",
+      "label": "Centre",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "space",
+      "label": "Espace",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "level",
+      "label": "Niveau",
+      "min": 0,
+      "max": 1,
+      "def": 1,
+      "step": 0.01
+    },
+    {
+      "id": "q",
+      "label": "Q",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "nonlin",
+      "label": "Non-linéaire",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "dry_wet",
+      "label": "Mélange",
+      "min": 0,
+      "max": 1,
+      "def": 1,
+      "step": 0.01
+    }
+  ],
+  "provenance": {
+    "tool": "cpp",
+    "origin": "upstream",
+    "upstream": "https://github.com/airwindows/airwindows",
+    "upstreamModule": "Srsly3",
+    "commit": "3db867bb543dc19a334e77736873a3010e7ffa97",
+    "license": "mit",
+    "author": "Chris Johnson",
+    "notes": "Ported by AIRWINDOWS_CATALOGUE §3: float, no fpd dither, the rate the card's."
+  }
+}
