@@ -1,0 +1,74 @@
+{
+  "id": "aw-desk4",
+  "label": "Pupitre 4",
+  "role": "fx",
+  "family": "distortion",
+  "external": true,
+  "kind": "cpp",
+  "class": "AwDesk4",
+  "header": "AwDesk4.h",
+  "sources": [],
+  "prefix": "awdk4",
+  "inputs": 2,
+  "outputs": 2,
+  "params": [
+    {
+      "id": "drive",
+      "label": "Overdrive",
+      "min": 0,
+      "max": 1,
+      "def": 0.27,
+      "step": 0.01
+    },
+    {
+      "id": "hi_choke",
+      "label": "Hi Choke",
+      "min": 0,
+      "max": 1,
+      "def": 0.18,
+      "step": 0.01
+    },
+    {
+      "id": "sag",
+      "label": "Power Sag",
+      "min": 0,
+      "max": 1,
+      "def": 0.26,
+      "step": 0.01
+    },
+    {
+      "id": "freq",
+      "label": "Fréquence",
+      "min": 0,
+      "max": 1,
+      "def": 0.54,
+      "step": 0.01
+    },
+    {
+      "id": "trim",
+      "label": "Sortie",
+      "min": 0,
+      "max": 1,
+      "def": 0.84,
+      "step": 0.01
+    },
+    {
+      "id": "dry_wet",
+      "label": "Mélange",
+      "min": 0,
+      "max": 1,
+      "def": 1,
+      "step": 0.01
+    }
+  ],
+  "provenance": {
+    "tool": "cpp",
+    "origin": "upstream",
+    "upstream": "https://github.com/airwindows/airwindows",
+    "upstreamModule": "Desk4",
+    "commit": "3db867bb543dc19a334e77736873a3010e7ffa97",
+    "license": "mit",
+    "author": "Chris Johnson",
+    "notes": "Ported by AIRWINDOWS_CATALOGUE §3: float, no fpd dither, the rate the card's."
+  }
+}
