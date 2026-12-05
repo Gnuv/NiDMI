@@ -1,0 +1,58 @@
+{
+  "id": "aw-chamber2",
+  "label": "Chambre 2",
+  "role": "fx",
+  "family": "reverb",
+  "external": true,
+  "kind": "cpp",
+  "class": "AwChamber2",
+  "header": "AwChamber2.h",
+  "sources": [],
+  "prefix": "awcha2",
+  "inputs": 2,
+  "outputs": 2,
+  "params": [
+    {
+      "id": "delay",
+      "label": "Délai",
+      "min": 0,
+      "max": 1,
+      "def": 0.34,
+      "step": 0.01
+    },
+    {
+      "id": "regen",
+      "label": "Régén.",
+      "min": 0,
+      "max": 1,
+      "def": 0.31,
+      "step": 0.01
+    },
+    {
+      "id": "thick",
+      "label": "Épaisseur",
+      "min": 0,
+      "max": 1,
+      "def": 0.28,
+      "step": 0.01
+    },
+    {
+      "id": "wet",
+      "label": "Mélange",
+      "min": 0,
+      "max": 1,
+      "def": 0.25,
+      "step": 0.01
+    }
+  ],
+  "provenance": {
+    "tool": "cpp",
+    "origin": "upstream",
+    "upstream": "https://github.com/airwindows/airwindows",
+    "upstreamModule": "Chamber2",
+    "commit": "3db867bb543dc19a334e77736873a3010e7ffa97",
+    "license": "mit",
+    "author": "Chris Johnson",
+    "notes": "Ported by AIRWINDOWS_CATALOGUE §3: float, no fpd dither, the rate the card's. About 950 KB of delay lines: with Thick at 0 the twelve lines are all 9 900 samples long."
+  }
+}
