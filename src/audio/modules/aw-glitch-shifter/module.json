@@ -1,0 +1,66 @@
+{
+  "id": "aw-glitch-shifter",
+  "label": "Décaleur glitch",
+  "role": "fx",
+  "family": "pitch-time",
+  "external": true,
+  "kind": "cpp",
+  "class": "AwGlitchShifter",
+  "header": "AwGlitchShifter.h",
+  "sources": [],
+  "prefix": "awgsh",
+  "inputs": 2,
+  "outputs": 2,
+  "params": [
+    {
+      "id": "note",
+      "label": "Note",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "trim",
+      "label": "Ajuste",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "tighten",
+      "label": "Resserrer",
+      "min": 0,
+      "max": 1,
+      "def": 0,
+      "step": 0.01
+    },
+    {
+      "id": "feedback",
+      "label": "Réinjection",
+      "min": 0,
+      "max": 1,
+      "def": 0,
+      "step": 0.01
+    },
+    {
+      "id": "dry_wet",
+      "label": "Mélange",
+      "min": 0,
+      "max": 1,
+      "def": 1,
+      "step": 0.01
+    }
+  ],
+  "provenance": {
+    "tool": "cpp",
+    "origin": "upstream",
+    "upstream": "https://github.com/airwindows/airwindows",
+    "upstreamModule": "GlitchShifter",
+    "commit": "3db867bb543dc19a334e77736873a3010e7ffa97",
+    "license": "mit",
+    "author": "Chris Johnson",
+    "notes": "Ported by AIRWINDOWS_CATALOGUE §3: float, no fpd dither, the rate the card's. Its buffer holds 56 000 samples (upstream: 65 536), Tighten scaled to it — 0.9 MB, under the 1 MB a module may take."
+  }
+}
