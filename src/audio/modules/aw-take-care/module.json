@@ -1,0 +1,90 @@
+{
+  "id": "aw-take-care",
+  "label": "Take Care",
+  "role": "fx",
+  "family": "modulation",
+  "external": true,
+  "kind": "cpp",
+  "class": "AwTakeCare",
+  "header": "AwTakeCare.h",
+  "sources": [],
+  "prefix": "awtkc",
+  "inputs": 2,
+  "outputs": 2,
+  "params": [
+    {
+      "id": "speed",
+      "label": "Vitesse",
+      "min": 0,
+      "max": 1,
+      "def": 0.15,
+      "step": 0.01
+    },
+    {
+      "id": "rando",
+      "label": "Hasard",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "depth",
+      "label": "Profondeur",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "regen",
+      "label": "Réinjection",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "derez",
+      "label": "Dérés.",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "buffer",
+      "label": "Tampon",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "output",
+      "label": "Sortie",
+      "min": 0,
+      "max": 1,
+      "def": 1,
+      "step": 0.01
+    },
+    {
+      "id": "dry_wet",
+      "label": "Mélange",
+      "min": 0,
+      "max": 1,
+      "def": 1,
+      "step": 0.01
+    }
+  ],
+  "provenance": {
+    "tool": "cpp",
+    "origin": "upstream",
+    "upstream": "https://github.com/airwindows/airwindows",
+    "upstreamModule": "TakeCare",
+    "commit": "3db867bb543dc19a334e77736873a3010e7ffa97",
+    "license": "mit",
+    "author": "Chris Johnson",
+    "notes": "Ported by AIRWINDOWS_CATALOGUE §3: float, no fpd dither, the rate the card's. Its lines hold 13 000 samples (upstream: 32 767), Buffer scaled to them: 0.94 MB instead of 2.4 (the card refuses a module over 1 MB)."
+  }
+}
