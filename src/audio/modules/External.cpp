@@ -689,12 +689,22 @@ bool roomFor(size_t len, const String& id, String& why) {
   if (Stored* old = shelved(id.c_str()); old && !old->sd) need -= (long)blocksOf(old->bytes);   // replaced: its blocks go
   auto fits = [&] { return (long)st.used + pending + need + (long)STORAGE_MARGIN <= (long)st.total; };
   const std::vector<String> want = named();
-  for (int pass = 0; pass < 2 && !fits(); pass++)
+  // Passes: unloaded ones the SD keeps too, then unloaded ones, then loaded ones (an upload loads its external at
+  // once): unloaded first, if no voice holds them — never one a cue names.
+  for (int pass = 0; pass < 3 && !fits(); pass++)
     for (size_t i = 0; i < shelf.size() && !fits();) {
       Stored& y = shelf[i];
-      const bool spare = !y.sd && y.id != id && !slotOf(y.id.c_str()) &&
-                         std::find(want.begin(), want.end(), y.id) == want.end() && (pass == 1 || y.alsoSd);
+      Slot* s = slotOf(y.id.c_str());
+      const bool spare = !y.sd && y.id != id && (pass == 2 ? (s && !s->builtin) : !s) &&
+                         std::find(want.begin(), want.end(), y.id) == want.end() && (pass != 0 || y.alsoSd);
       if (!spare) { i++; continue; }
+      if (s) {
+        if (!releaseVoices(*s)) { i++; continue; }           // held by a voice: kept
+        s->ready = false;
+        __sync_synchronize();
+        vTaskDelay(pdMS_TO_TICKS(20));
+        release(*s);
+      }
       const String gone = y.id;
       const bool sdToo = y.alsoSd;
       pending -= (long)blocksOf(y.bytes);
