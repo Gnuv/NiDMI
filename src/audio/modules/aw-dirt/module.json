@@ -1,0 +1,66 @@
+{
+  "id": "aw-dirt",
+  "label": "Crasse",
+  "role": "fx",
+  "family": "distortion",
+  "external": true,
+  "kind": "cpp",
+  "class": "AwDirt",
+  "header": "AwDirt.h",
+  "sources": [],
+  "prefix": "awdirt",
+  "inputs": 2,
+  "outputs": 2,
+  "params": [
+    {
+      "id": "gain",
+      "label": "Gain",
+      "min": 0,
+      "max": 1,
+      "def": 0.1,
+      "step": 0.01
+    },
+    {
+      "id": "lowpass",
+      "label": "Passe-bas",
+      "min": 0,
+      "max": 1,
+      "def": 1,
+      "step": 0.01
+    },
+    {
+      "id": "highpass",
+      "label": "Passe-haut",
+      "min": 0,
+      "max": 1,
+      "def": 0,
+      "step": 0.01
+    },
+    {
+      "id": "output",
+      "label": "Sortie",
+      "min": 0,
+      "max": 1,
+      "def": 1,
+      "step": 0.01
+    },
+    {
+      "id": "dry_wet",
+      "label": "Mélange",
+      "min": 0,
+      "max": 1,
+      "def": 1,
+      "step": 0.01
+    }
+  ],
+  "provenance": {
+    "tool": "cpp",
+    "origin": "upstream",
+    "upstream": "https://github.com/airwindows/airwindows",
+    "upstreamModule": "Dirt",
+    "commit": "3db867bb543dc19a334e77736873a3010e7ffa97",
+    "license": "mit",
+    "author": "Chris Johnson",
+    "notes": "Ported by AIRWINDOWS_CATALOGUE §3: float, no fpd dither, the rate the card's. Each square-law stage is fed within ±1 (upstream: unbounded, it turns over past ±2 and ran away), its biquads are direct form I and its cutoff glides block by block (upstream: transposed II, set at once — a cutoff jumping back and forth pumped it without bound)."
+  }
+}
