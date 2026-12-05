@@ -1,0 +1,90 @@
+{
+  "id": "aw-smooth-eq2",
+  "label": "EQ lisse 2",
+  "role": "fx",
+  "family": "filter",
+  "external": true,
+  "kind": "cpp",
+  "class": "AwSmoothEQ2",
+  "header": "AwSmoothEQ2.h",
+  "sources": [],
+  "prefix": "awseq2",
+  "inputs": 2,
+  "outputs": 2,
+  "params": [
+    {
+      "id": "high",
+      "label": "Aigus",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "h_mid",
+      "label": "Haut-médium",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "l_mid",
+      "label": "Bas-médium",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "bass",
+      "label": "Graves",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "high_f",
+      "label": "Fréq. aigus",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "h_mid_f",
+      "label": "Fréq. h-méd.",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "l_mid_f",
+      "label": "Fréq. b-méd.",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "bass_f",
+      "label": "Fréq. graves",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    }
+  ],
+  "provenance": {
+    "tool": "cpp",
+    "origin": "upstream",
+    "upstream": "https://github.com/airwindows/airwindows",
+    "upstreamModule": "SmoothEQ2",
+    "commit": "3db867bb543dc19a334e77736873a3010e7ffa97",
+    "license": "mit",
+    "author": "Chris Johnson",
+    "notes": "Ported by AIRWINDOWS_CATALOGUE §3: float, no fpd dither, the rate the card's."
+  }
+}
