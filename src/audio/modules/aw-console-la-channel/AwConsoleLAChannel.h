@@ -1,0 +1,150 @@
+#pragma once
+/* CONSOLELACHANNEL (MESURES §426) — Airwindows' ConsoleLAChannel (Chris Johnson, MIT: LICENSE), as an EFFECT of the card: ConsoleLAChannel: a console channel — a hull filter splits off the treble, pear filters the mid from the
+ * bass, each by one sine (boost) or cosine (cut) stage; a bit-shift pan, a smoothed fader, a subsonic
+ * follower added back, and its own saturation.
+ * An EXTERNAL (Gaël 04/12). Ported by AIRWINDOWS_CATALOGUE §3: float, no fpd dither, overallscale on the card's rate. */
+#include <math.h>
+#include <new>
+#include <stdint.h>
+#include <string.h>
+#include "../Module.h"
+
+struct AwConsoleLAChannel {
+  enum { P_TREBLE, P_MID, P_BASS, P_PAN, P_FADER, P_COUNT };
+  struct State {
+    float p[P_COUNT]; float rate;
+    float hull[2][225]; int hullp; float pB[2][5][2]; float sub[2][3]; float midA, bassA, gainA; bool init;
+  };
+
+  static constexpr uint32_t bytes() { return sizeof(State); }
+
+  static void* create(void* mem, int sampleRate, const Modules::Module& self) {
+    if (!mem) return nullptr;
+    State* s = new (mem) State();
+    s->rate = (float)(sampleRate > 0 ? sampleRate : 48000);
+    for (uint8_t i = 0; i < self.paramCount && i < P_COUNT; i++) s->p[i] = self.params[i].def;
+    clear(s);
+    return s;
+  }
+  static void clear(void* h) {
+    State* s = static_cast<State*>(h);
+    float keep[P_COUNT]; memcpy(keep, s->p, sizeof keep);
+    const float rate = s->rate;
+    new (s) State();                     // the state from zero, then upstream's starting values
+    memcpy(s->p, keep, sizeof keep); s->rate = rate;
+    State& z = *s; (void)z;
+
+  }
+  static void set(void* h, uint8_t i, float v) { if (i < P_COUNT) static_cast<State*>(h)->p[i] = v; }
+  static inline float cnPear(float* p, float x, float f) {
+    const float slew = ((x - p[0]) + p[1]) * f * 0.5f;
+    p[0] = (f * x) + ((1.0f - f) * (p[0] + p[1]));
+    p[1] = slew;
+    return p[0];
+  }
+  static inline float cnSine3(float x, float amt, float k1, float k2, float k3) {   // up to three sine stages
+    float w = amt > 1.0f ? 1.0f : amt;
+    x = (x * (1.0f - w)) + (sinf(x * 1.57079633f) * w * k1);
+    if (amt > 1.0f) {
+      w = amt - 1.0f; if (w > 1.0f) w = 1.0f;
+      x = (x * (1.0f - w)) + (sinf(x * 1.57079633f) * w * k2);
+      if (amt > 2.0f) { w = amt - 2.0f; x = (x * (1.0f - w)) + (sinf(x * 1.57079633f) * w * k3); }
+    }
+    return x;
+  }
+  static inline float cnCos(float x, float amt) {   // the cosine stage: expansion
+    float w = amt > 1.0f ? 1.0f : amt;
+    return x > 0.0f ? (x * (1.0f - w)) + ((1.0f - cosf(x)) * sinf(w)) : (x * (1.0f - w)) + ((-1.0f + cosf(-x)) * sinf(w));
+  }
+  static inline float cnPanGain(int bits) { return bits >= 17 ? 0.0f : 1.0f / (float)(1 << bits); }
+
+  static inline float claBand(float x, float amt) {   // one sine stage up, one cosine stage down
+    if (amt > 0.0f) { const float w = amt > 1.0f ? 1.0f : amt; return (x * (1.0f - w)) + (sinf(x * 1.57079633f) * amt); }
+    if (amt < 0.0f) {
+      float w = -amt; if (w > 1.0f) w = 1.0f;
+      return x > 0.0f ? (x * (1.0f - w)) + ((1.0f - cosf(x * w)) * (1.0f - w)) : (x * (1.0f - w)) + ((-1.0f + cosf(-x * w)) * (1.0f - w));
+    }
+    return x;
+  }
+  static inline float claHull(const float* h, int from, int limit, float divisor) {
+    int x = from; float b = 0.0f;
+    while (x < from + (limit / 2)) { b += h[x] * divisor; x++; }
+    b += b * 0.125f;
+    while (x < from + limit) { b -= h[x] * 0.125f * divisor; x++; }
+    return b;
+  }
+  static inline float claSub(float s, float& st) {
+    const float scale = 0.5f + fabsf(s * 0.5f);
+    s = st + (sinf(st - s) * scale);
+    st = s * scale;
+    return s;
+  }
+  static void compute(void* h, int frames, float** in, float** out) {
+    State* s = static_cast<State*>(h);
+    State& z = *s; (void)z;
+    const float overallscale = s->rate / 44100.0f; (void)overallscale;
+    const float treble = s->p[P_TREBLE]; (void)treble;
+    const float mid = s->p[P_MID]; (void)mid;
+    const float bass = s->p[P_BASS]; (void)bass;
+    const float pan = s->p[P_PAN]; (void)pan;
+    const float fader = s->p[P_FADER]; (void)fader;
+    int cycleEnd = (int)floorf(overallscale); if (cycleEnd < 1) cycleEnd = 1; if (cycleEnd > 4) cycleEnd = 4;
+    const int limit = 4 * cycleEnd;
+    const float divisor = 2.0f / limit;
+    float tre = (treble * 6.0f) - 3.0f; if (tre < 0.0f) tre /= 3.0f;
+    float midB = (mid * 6.0f) - 3.0f; if (midB < 0.0f) midB /= 3.0f;
+    float bassB = (bass * 6.0f) - 3.0f; if (bassB < 0.0f) bassB /= 3.0f;
+    const float fM = cycleEnd == 1 ? 0.024f : (cycleEnd == 2 ? 0.012f : 0.006f);
+    const float panC = (pan * 2.0f) - 1.0f, panAtt = 1.0f - fabsf(panC);
+    int panBits = 20; if (panAtt > 0.0f) panBits = (int)floorf(1.0f / panAtt);
+    int bl = 0, br = 0; if (panC > 0.25f) bl += panBits; if (panC < -0.25f) br += panBits;
+    bl = bl > 17 ? 17 : bl; br = br > 17 ? 17 : br;
+    const float pg[2] = {cnPanGain(bl), cnPanGain(br)};
+    const float gainB = fader * 2.0f;
+    const float subTrim = 0.0011f / overallscale;
+    if (!z.init) { z.midA = midB; z.bassA = bassB; z.gainA = gainB; z.init = true; }
+    const float midA = z.midA, bassA = z.bassA, gainA = z.gainA;
+    z.midA = midB; z.bassA = bassB; z.gainA = gainB;
+    for (int c = 0; c < 2; c++) for (int k = 0; k < 3; k++) if (fabsf(z.sub[c][k]) < 1e-30f) z.sub[c][k] = 0.0f;
+    for (int i = 0; i < frames; i++) {
+      float l = in[0][i], r = in[1][i];
+      if (fabsf(l) < 1.18e-23f) l = 1.18e-17f;   // upstream's denormal guard (its noise: a constant here)
+      if (fabsf(r) < 1.18e-23f) r = 1.18e-17f;
+      const float tm = (float)(frames - 1 - i) / (float)frames;
+      const float gain = (gainA * tm) + (gainB * (1.0f - tm));
+      const float md = (midA * tm) + (midB * (1.0f - tm));
+      const float bs = (bassA * tm) + (bassB * (1.0f - tm));
+      z.hullp--; if (z.hullp < 0) z.hullp += 60;
+      const int hp = z.hullp;
+      float io[2] = {l, r};
+      for (int c = 0; c < 2; c++) {
+        float* H = z.hull[c];
+        H[hp] = H[hp + 60] = io[c];
+        float b = claHull(H, hp, limit, divisor);
+        H[hp + 20] = H[hp + 80] = b;
+        b = claHull(H, hp + 20, limit, divisor);
+        H[hp + 40] = H[hp + 100] = b;
+        b = claHull(H, hp + 40, limit, divisor);
+        float tr = io[c] - b; float v = b;
+        for (int k = 0; k < 5; k++) b = cnPear(z.pB[c][k], b, fM);
+        float mi = v - b;
+        if (tre < 0.0f) tr = tr > 1.0f ? 1.0f : (tr < -1.0f ? -1.0f : tr);
+        tr = claBand(tr, tre);
+        mi = mi > 1.0f ? 1.0f : (mi < -1.0f ? -1.0f : mi);
+        mi = claBand(mi, md);
+        b = b > 1.0f ? 1.0f : (b < -1.0f ? -1.0f : b);
+        b = claBand(b, bs);
+        v = (b + mi + tr) * pg[c] * gain;
+        float s = v * subTrim;
+        for (int k = 0; k < 3; k++) s = claSub(s, z.sub[c][k]);
+        s = s > 0.25f ? 0.25f : (s < -0.25f ? -0.25f : s);
+        v += s * 16.0f;
+        v = v > 1.097f ? 1.097f : (v < -1.097f ? -1.097f : v);
+        const float a = fabsf(v);
+        io[c] = ((sinf(v * a) / (a == 0.0f ? 1.0f : a)) * 0.8f) + (sinf(v) * 0.2f);
+      }
+      l = io[0]; r = io[1];
+      out[0][i] = l; out[1][i] = r;
+    }
+  }
+};
