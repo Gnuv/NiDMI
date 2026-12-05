@@ -1,0 +1,77 @@
+{
+  "id": "aw-crunch-coat",
+  "label": "Vernis crunch",
+  "role": "fx",
+  "family": "reverb",
+  "external": true,
+  "kind": "cpp",
+  "class": "AwCrunchCoat",
+  "header": "AwCrunchCoat.h",
+  "sources": [],
+  "prefix": "awcrc",
+  "inputs": 2,
+  "outputs": 2,
+  "params": [
+    {
+      "id": "room",
+      "label": "Salle",
+      "min": 0,
+      "max": 16,
+      "def": 8,
+      "step": 1,
+      "options": [
+        "Salle 1",
+        "Salle 2",
+        "Salle 3",
+        "Salle 4",
+        "Salle 5",
+        "Salle 6",
+        "Salle 7",
+        "Salle 8",
+        "Salle 9",
+        "Salle 10",
+        "Salle 11",
+        "Salle 12",
+        "Salle 13",
+        "Salle 14",
+        "Salle 15",
+        "Salle 16",
+        "Salle 17"
+      ]
+    },
+    {
+      "id": "regen",
+      "label": "Régén.",
+      "min": 0,
+      "max": 1,
+      "def": 0,
+      "step": 0.01
+    },
+    {
+      "id": "derez",
+      "label": "DeRez",
+      "min": 0,
+      "max": 1,
+      "def": 1,
+      "step": 0.01
+    },
+    {
+      "id": "dry_wet",
+      "label": "Mélange",
+      "min": 0,
+      "max": 1,
+      "def": 1,
+      "step": 0.01
+    }
+  ],
+  "provenance": {
+    "tool": "cpp",
+    "origin": "upstream",
+    "upstream": "https://github.com/airwindows/airwindows",
+    "upstreamModule": "CrunchCoat",
+    "commit": "3db867bb543dc19a334e77736873a3010e7ffa97",
+    "license": "mit",
+    "author": "Chris Johnson",
+    "notes": "Ported by AIRWINDOWS_CATALOGUE §3: float, no fpd dither, the rate the card's. Room is a list of the 17 upstream presets. About 160 KB of delay lines."
+  }
+}
