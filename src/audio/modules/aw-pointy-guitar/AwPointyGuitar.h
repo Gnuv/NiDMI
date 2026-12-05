@@ -64,6 +64,10 @@ struct AwPointyGuitar {
     const float release = 0.028331119964586f, absmax = 220.9f;
     const int nL = (int)ceilf(3.0f + (lF * 32.0f)), nH = (int)ceilf(3.0f + (hF * 32.0f));
     const float lDiv = 1.0f / (3.0f + (lF * 32.0f));
+    for (int c = 0; c < 2; c++) for (int n = 0; n < 37; n++) {   // the speaker filters fade into denormals in silence
+      if (fabsf(z.hP[c][n]) < 1e-30f) z.hP[c][n] = 0.0f; if (fabsf(z.hA[c][n]) < 1e-30f) z.hA[c][n] = 0.0f;
+      if (fabsf(z.bP[c][n]) < 1e-30f) z.bP[c][n] = 0.0f; if (fabsf(z.bA[c][n]) < 1e-30f) z.bA[c][n] = 0.0f;
+    }
     for (int i = 0; i < frames; i++) {
       float l = in[0][i], r = in[1][i];
       if (fabsf(l) < 1.18e-23f) l = 1.18e-17f;   // upstream's denormal guard (its noise: a constant here)
@@ -89,9 +93,10 @@ struct AwPointyGuitar {
           float* S = z.angS[c][x]; float* A = z.angA[c][x];
           for (int y = 0; y < 9; y++) {
             A[y] = (A[y] * (1.0f - fr)) + ((band - S[y]) * fr);
+            const float q = (S[y] + (A[y] * fr)) * (1.0f - fr);
             const float temp = band;
-            band = ((S[y] + (A[y] * fr)) * (1.0f - fr)) + (band * fr);
-            S[y] = band;
+            band = q + (band * fr);
+            S[y] = q + (band * fr);
             v += (temp - band) * g[y];
             fr *= 0.618033988749894f;
           }
@@ -110,14 +115,16 @@ struct AwPointyGuitar {
         float lo = v;
         for (int n = 0; n < nL; n++) {
           z.bA[c][n] = (z.bA[c][n] * (1.0f - lF)) + ((lo - z.bP[c][n]) * lF);
-          lo = ((z.bP[c][n] + (z.bA[c][n] * lF)) * (1.0f - lF)) + (lo * lF);
-          z.bP[c][n] = lo;
+          const float q = (z.bP[c][n] + (z.bA[c][n] * lF)) * (1.0f - lF);
+          lo = q + (lo * lF);
+          z.bP[c][n] = q + (lo * lF);
           v -= lo * lDiv;
         }
         for (int n = 0; n < nH; n++) {
           z.hA[c][n] = (z.hA[c][n] * (1.0f - hF)) + ((v - z.hP[c][n]) * hF);
-          v = ((z.hP[c][n] + (z.hA[c][n] * hF)) * (1.0f - hF)) + (v * hF);
-          z.hP[c][n] = v;
+          const float q = (z.hP[c][n] + (z.hA[c][n] * hF)) * (1.0f - hF);
+          v = q + (v * hF);
+          z.hP[c][n] = q + (v * hF);
         }
         io[c] = v * output;
       }
