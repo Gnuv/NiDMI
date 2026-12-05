@@ -585,6 +585,9 @@ void scan() {
     if (!f.isDirectory() && String(f.name()).endsWith(".external")) files.push_back(f.name());
   dir.close();
   for (const String& file : files) {
+    /* A tick's pause per file, as the walk of storage (§242): a hundred externals read in one go held
+     * core 0 past the task watchdog's 5 s (IDLE0), and the card rebooted at every start. */
+    vTaskDelay(1);
     Stored x;
     x.file = file;
     std::shared_ptr<char> image;
