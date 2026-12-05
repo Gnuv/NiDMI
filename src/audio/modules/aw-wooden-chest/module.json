@@ -1,0 +1,69 @@
+{
+  "id": "aw-wooden-chest",
+  "label": "Coffre en bois",
+  "role": "fx",
+  "family": "resonator",
+  "external": true,
+  "kind": "cpp",
+  "class": "AwWoodenChest",
+  "header": "AwWoodenChest.h",
+  "sources": [],
+  "prefix": "awwdch",
+  "inputs": 2,
+  "outputs": 2,
+  "params": [
+    {
+      "id": "box",
+      "label": "Boîte",
+      "min": 0,
+      "max": 16,
+      "def": 0,
+      "step": 1,
+      "options": [
+        "Boîte 1",
+        "Boîte 2",
+        "Boîte 3",
+        "Boîte 4",
+        "Boîte 5",
+        "Boîte 6",
+        "Boîte 7",
+        "Boîte 8",
+        "Boîte 9",
+        "Boîte 10",
+        "Boîte 11",
+        "Boîte 12",
+        "Boîte 13",
+        "Boîte 14",
+        "Boîte 15",
+        "Boîte 16",
+        "Boîte 17"
+      ]
+    },
+    {
+      "id": "reso",
+      "label": "Réso.",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "depth",
+      "label": "Profondeur",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    }
+  ],
+  "provenance": {
+    "tool": "cpp",
+    "origin": "upstream",
+    "upstream": "https://github.com/airwindows/airwindows",
+    "upstreamModule": "WoodenChest",
+    "commit": "3db867bb543dc19a334e77736873a3010e7ffa97",
+    "license": "mit",
+    "author": "Chris Johnson",
+    "notes": "Ported by AIRWINDOWS_CATALOGUE §3: float, no fpd dither, the rate the card's. Box is a list of the 17 upstream presets. About 47 KB of delay lines."
+  }
+}
