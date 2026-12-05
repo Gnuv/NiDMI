@@ -1,0 +1,57 @@
+{
+  "id": "aw-channel-x",
+  "label": "Tranche X",
+  "role": "fx",
+  "family": "distortion",
+  "external": true,
+  "kind": "cpp",
+  "class": "AwChannelX",
+  "header": "AwChannelX.h",
+  "sources": [],
+  "prefix": "awchx",
+  "inputs": 2,
+  "outputs": 2,
+  "params": [
+    {
+      "id": "type",
+      "label": "Type de console",
+      "min": 0,
+      "max": 4,
+      "def": 0,
+      "step": 1,
+      "options": [
+        "Type 1",
+        "Type 2",
+        "Type 3",
+        "Type 4",
+        "Type 5"
+      ]
+    },
+    {
+      "id": "drive",
+      "label": "Drive",
+      "min": 0,
+      "max": 1,
+      "def": 0,
+      "step": 0.01
+    },
+    {
+      "id": "output",
+      "label": "Sortie",
+      "min": 0,
+      "max": 1,
+      "def": 1,
+      "step": 0.01
+    }
+  ],
+  "provenance": {
+    "tool": "cpp",
+    "origin": "upstream",
+    "upstream": "https://github.com/airwindows/airwindows",
+    "upstreamModule": "ChannelX",
+    "commit": "3db867bb543dc19a334e77736873a3010e7ffa97",
+    "license": "mit",
+    "author": "Chris Johnson",
+    "notes": "Ported by AIRWINDOWS_CATALOGUE §3: float, no fpd dither, the rate the card's. Its Taylor-series sines are sinf."
+  }
+}
