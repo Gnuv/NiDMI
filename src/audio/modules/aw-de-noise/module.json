@@ -1,0 +1,90 @@
+{
+  "id": "aw-de-noise",
+  "label": "Débruiteur",
+  "role": "fx",
+  "family": "dynamics",
+  "external": true,
+  "kind": "cpp",
+  "class": "AwDeNoise",
+  "header": "AwDeNoise.h",
+  "sources": [],
+  "prefix": "awdnz",
+  "inputs": 2,
+  "outputs": 2,
+  "params": [
+    {
+      "id": "high",
+      "label": "Aigus",
+      "min": 0,
+      "max": 1,
+      "def": 0,
+      "step": 0.01
+    },
+    {
+      "id": "hmid",
+      "label": "Haut-médium",
+      "min": 0,
+      "max": 1,
+      "def": 0,
+      "step": 0.01
+    },
+    {
+      "id": "mid",
+      "label": "Médium",
+      "min": 0,
+      "max": 1,
+      "def": 0,
+      "step": 0.01
+    },
+    {
+      "id": "lmid",
+      "label": "Bas-médium",
+      "min": 0,
+      "max": 1,
+      "def": 0,
+      "step": 0.01
+    },
+    {
+      "id": "bass",
+      "label": "Graves",
+      "min": 0,
+      "max": 1,
+      "def": 0,
+      "step": 0.01
+    },
+    {
+      "id": "sub",
+      "label": "Sub",
+      "min": 0,
+      "max": 1,
+      "def": 0,
+      "step": 0.01
+    },
+    {
+      "id": "speed",
+      "label": "Vitesse",
+      "min": 0,
+      "max": 1,
+      "def": 0.25,
+      "step": 0.01
+    },
+    {
+      "id": "dry_wet",
+      "label": "Mélange",
+      "min": 0,
+      "max": 1,
+      "def": 1,
+      "step": 0.01
+    }
+  ],
+  "provenance": {
+    "tool": "cpp",
+    "origin": "upstream",
+    "upstream": "https://github.com/airwindows/airwindows",
+    "upstreamModule": "DeNoise",
+    "commit": "3db867bb543dc19a334e77736873a3010e7ffa97",
+    "license": "mit",
+    "author": "Chris Johnson",
+    "notes": "Ported by AIRWINDOWS_CATALOGUE §3: float, no fpd dither, the rate the card's. Heavy: 45 filter steps and 54 gates per sample and side, as upstream."
+  }
+}
