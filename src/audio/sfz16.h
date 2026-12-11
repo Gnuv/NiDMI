@@ -22,7 +22,7 @@
  *     inside the instrument: an instrument is PSRAM and swappable per cue
  *     (loaded on the cue that names it, unloaded when no cue does — decision
  *     of 6 October), while the engine and its voices persist;
- *   - regions are lean (~150 o against 772): the locc/hicc arrays are gone,
+ *   - regions are lean (~180 o against 772): the locc/hicc arrays are gone,
  *     replaced by at most SFZ16_MAX_CC_CONDS sparse entries (and the CC
  *     crossfades by SFZ16_MAX_XF_CC);
  *   - limits REFUSE with a message (sfz16_parse/add_sample/link fill `err`),
@@ -78,6 +78,23 @@ typedef enum { SFZ16_XF_POWER = 0, SFZ16_XF_GAIN } sfz16_xf_curve;
 /* How a voice choked by another group's note goes (off_mode). */
 typedef enum { SFZ16_OFF_FAST = 0, SFZ16_OFF_NORMAL, SFZ16_OFF_TIME } sfz16_off_mode;
 
+/* When a region sounds (trigger, MESURES §437). The kernel has no sustain pedal: release and release_key
+ * are the same (both at the note-off). */
+typedef enum {
+    SFZ16_TRIG_ATTACK = 0,   /* at the note-on (default)                          */
+    SFZ16_TRIG_RELEASE,      /* at the note-off, with the note-on's velocity      */
+    SFZ16_TRIG_RELEASE_KEY,  /* the same, whatever a pedal says                   */
+    SFZ16_TRIG_FIRST,        /* at the note-on, when no other key is down         */
+    SFZ16_TRIG_LEGATO        /* at the note-on, when another key is down          */
+} sfz16_trigger;
+
+/* A region's filter (fil_type, MESURES §437) — the SFZ 1 types; a region filters only with a cutoff. */
+typedef enum {
+    SFZ16_FIL_LPF_2P = 0,    /* the SFZ default                                   */
+    SFZ16_FIL_LPF_1P, SFZ16_FIL_HPF_1P, SFZ16_FIL_HPF_2P, SFZ16_FIL_BPF_2P, SFZ16_FIL_BRF_2P,
+    SFZ16_FIL_UNSUPPORTED    /* named in the report, the region plays unfiltered  */
+} sfz16_fil_type;
+
 /* ── A decoded sample buffer, host-owned (PSRAM on the card) ─────────────── */
 typedef struct {
     const int16_t *data;           /* interleaved frames                      */
@@ -87,7 +104,7 @@ typedef struct {
     char           path[SFZ16_PATH_LEN];
 } sfz16_sample;
 
-/* ── A region: one playable zone (~150 o) ─────────────────────────────────── */
+/* ── A region: one playable zone (~180 o) ─────────────────────────────────── */
 typedef struct {
     uint8_t  lokey, hikey;
     uint8_t  lovel, hivel;
@@ -145,6 +162,18 @@ typedef struct {
     int8_t   sw_last;
     int8_t   sw_lokey, sw_hikey, sw_default;            /* -1 = unset         */
 
+    /* MESURES §437 — standard SFZ opcodes the prism of sound needs (PROPOSITION_PRISME §9):
+     * a layer with its own release matter, a layer shifted in time, a layer in its band. */
+    uint8_t  trigger;              /* sfz16_trigger                           */
+    float    rt_decay;             /* dB per second held, taken off a release-triggered region */
+    float    delay, delay_random;  /* seconds before the region starts: nothing plays or advances */
+    uint8_t  fil_type;             /* sfz16_fil_type                          */
+    uint8_t  fil_keycenter;
+    float    cutoff;               /* Hz, 0 = no filter                       */
+    float    resonance;            /* dB (2-pole types)                       */
+    int16_t  fil_keytrack;         /* cents per key from fil_keycenter        */
+    int16_t  fil_veltrack;         /* cents at velocity 127                   */
+
     int16_t  sample_index;         /* filled by sfz16_link, -1 until then     */
 } sfz16_region;
 
@@ -200,6 +229,12 @@ typedef struct {
     uint8_t  env_stage;           /* 0 delay 1 attack 2 hold 3 decay 4 sustain 5 release */
     uint32_t stage_samples;
     float    sustain_level;
+
+    uint32_t wait;                /* frames of the region's delay still to wait (§437) */
+    uint8_t  release_after_attack;/* note-off came during the delay: release at the attack's top */
+    uint8_t  fil;                 /* sfz16_fil_type + 1, 0 = no filter       */
+    float    fa1, fa2, fa3, fk;   /* the filter's coefficients, set at the note */
+    float    fs[4];               /* its state: two per channel              */
 } sfz16_voice_state;
 
 typedef struct {
@@ -210,6 +245,13 @@ typedef struct {
     uint32_t          clock;        /* note-on counter, for the voices' age   */
     uint8_t           cc[128];      /* CC state survives instrument swaps     */
     float             host_sample_rate;
+
+    /* The keys, for trigger=release / first / legato and rt_decay (§437): 400 bytes, not 900 —
+     * the engine is internal RAM on the card. */
+    uint8_t           key_down[16];  /* one bit per key                       */
+    uint8_t           key_vel[128];  /* the velocity of its note-on           */
+    uint16_t          key_on[128];   /* when: the frame clock / 256 (5.3 ms; wraps at 349 s) */
+    uint32_t          frames;        /* frames rendered, the clock of key_on   */
 } sfz16_engine;
 
 /* ── Public API ──────────────────────────────────────────────────────────── */
@@ -241,6 +283,8 @@ void sfz16_engine_init(sfz16_engine *eng, float host_sample_rate);
  * keeps a stream for the fading clip. */
 void sfz16_set_instrument(sfz16_engine *eng, sfz16_instrument *inst);
 
+/* note-on plays the regions of trigger attack / first / legato; note-off releases them and plays those of
+ * trigger release / release_key, at the note-on's velocity, rt_decay taken off for the time it was held. */
 void sfz16_note_on(sfz16_engine *eng, uint8_t note, uint8_t velocity);
 void sfz16_note_off(sfz16_engine *eng, uint8_t note);
 void sfz16_all_notes_off(sfz16_engine *eng);

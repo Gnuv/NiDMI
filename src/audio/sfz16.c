@@ -99,6 +99,7 @@ static void region_set_defaults(sfz16_region *r) {
     }
     r->off_time = 0.006f;
     r->sw_last = r->sw_lokey = r->sw_hikey = r->sw_default = -1;
+    r->fil_keycenter = 60;           /* trigger, fil_type (lpf_2p), cutoff 0 = none: the zeros */
 }
 
 /* The slot of a CC crossfade entry for controller `cc`, created on first use.
@@ -339,7 +340,39 @@ static int apply_opcode(sfz16_instrument *inst, sfz16_region *t,
     } else if (!strcmp(key, "sw_lokey"))   { t->sw_lokey   = s16_key_or_unset(val);
     } else if (!strcmp(key, "sw_hikey"))   { t->sw_hikey   = s16_key_or_unset(val);
     } else if (!strcmp(key, "sw_default")) { t->sw_default = s16_key_or_unset(val);
+    } else if (!strcmp(key, "trigger")) {
+        if      (!strcmp(val, "attack"))      t->trigger = SFZ16_TRIG_ATTACK;
+        else if (!strcmp(val, "release"))     t->trigger = SFZ16_TRIG_RELEASE;
+        else if (!strcmp(val, "release_key")) t->trigger = SFZ16_TRIG_RELEASE_KEY;
+        else if (!strcmp(val, "first"))       t->trigger = SFZ16_TRIG_FIRST;
+        else if (!strcmp(val, "legato"))      t->trigger = SFZ16_TRIG_LEGATO;
+        else goto unknown;                    /* a value the kernel does not know: named, not guessed */
+    } else if (!strcmp(key, "rt_decay")) {
+        float v = (float)atof(val); t->rt_decay = v < 0.0f ? 0.0f : v > 200.0f ? 200.0f : v;
+    } else if (!strcmp(key, "delay")) {
+        float v = (float)atof(val); t->delay = v < 0.0f ? 0.0f : v > 100.0f ? 100.0f : v;
+    } else if (!strcmp(key, "delay_random")) {
+        float v = (float)atof(val); t->delay_random = v < 0.0f ? 0.0f : v > 100.0f ? 100.0f : v;
+    } else if (!strcmp(key, "fil_type") || !strcmp(key, "filtype")) {
+        if      (!strcmp(val, "lpf_2p")) t->fil_type = SFZ16_FIL_LPF_2P;
+        else if (!strcmp(val, "lpf_1p")) t->fil_type = SFZ16_FIL_LPF_1P;
+        else if (!strcmp(val, "hpf_1p")) t->fil_type = SFZ16_FIL_HPF_1P;
+        else if (!strcmp(val, "hpf_2p")) t->fil_type = SFZ16_FIL_HPF_2P;
+        else if (!strcmp(val, "bpf_2p")) t->fil_type = SFZ16_FIL_BPF_2P;
+        else if (!strcmp(val, "brf_2p")) t->fil_type = SFZ16_FIL_BRF_2P;
+        else { t->fil_type = SFZ16_FIL_UNSUPPORTED; goto unknown; }   /* lpf_4p, pkf_2p…: unfiltered, SAID */
+    } else if (!strcmp(key, "cutoff")) {
+        float v = (float)atof(val); t->cutoff = v < 0.0f ? 0.0f : v;
+    } else if (!strcmp(key, "resonance")) {
+        float v = (float)atof(val); t->resonance = v < 0.0f ? 0.0f : v > 40.0f ? 40.0f : v;
+    } else if (!strcmp(key, "fil_keytrack")) {
+        int v = atoi(val); t->fil_keytrack = (int16_t)(v < -1200 ? -1200 : v > 1200 ? 1200 : v);
+    } else if (!strcmp(key, "fil_veltrack")) {
+        int v = atoi(val); t->fil_veltrack = (int16_t)(v < -9600 ? -9600 : v > 9600 ? 9600 : v);
+    } else if (!strcmp(key, "fil_keycenter")) {
+        t->fil_keycenter = (uint8_t)s16_note_to_midi(val);
     } else if (strcmp(key, "default_path") != 0) {
+      unknown:
         /* unknown opcode: counted and named, never fatal — a filter the core
          * does not implement must be VISIBLE, not silently dropped */
         if (rep) {
@@ -666,36 +699,34 @@ static void voice_release_in(sfz16_voice_state *v, float seconds, float sr) {
     v->env_inc = -v->env / (seconds * sr);
 }
 
-void sfz16_note_on(sfz16_engine *eng, uint8_t note, uint8_t velocity) {
-    sfz16_instrument *inst = eng->inst;
-    if (!inst) return;
-
-    /* a key of the switch range chooses the regions' state (sw_last); it
-     * still plays whatever region covers it, as SFZ players do */
-    if (inst->sw_lokey >= 0 && note >= inst->sw_lokey && note <= inst->sw_hikey)
-        inst->sw_current = (int8_t)note;
-
-    /* retrigger: quick-release existing held voices on the same note, unless
-       the new hit is weaker - then both sound (SFZ's note_selfmask=on). A
-       drum pad behind stripnote() never sends a note-off, so every voice
-       stays held: a pad's weak double trigger, 10 ms after the hit, cut the
-       hit in 5 ms and left only itself ("the sounds get sucked away") */
-    for (int i = 0; i < SFZ16_MAX_VOICES; i++) {
-        sfz16_voice_state *v = &eng->voices[i];
-        if (v->active && v->note == note && v->held && velocity >= v->velocity) {
-            v->held = 0;
-            v->releasing = 1;
-            v->env_stage = S16_ENV_RELEASE;
-            const float rel = 0.005f;
-            v->env_inc = -v->env / (rel * eng->host_sample_rate);
-        }
+/* Is a key (not a switch key) down, other than `note`? For trigger=first / legato. */
+static int other_key_down(const sfz16_engine *eng, const sfz16_instrument *inst, uint8_t note) {
+    for (int k = 0; k < 128; k++) {
+        if (k == note || !(eng->key_down[k >> 3] & (1u << (k & 7)))) continue;
+        if (inst->sw_lokey >= 0 && k >= inst->sw_lokey && k <= inst->sw_hikey) continue;
+        return 1;
     }
+    return 0;
+}
 
+/* Starts the voices of every region `note` reaches in this phase: at the note-on (release = 0: trigger
+ * attack, first or legato) or at the note-off (release = 1: trigger release / release_key, the note-on's
+ * velocity, `held_s` seconds held for rt_decay). Returns whether one started. */
+static int fire_regions(sfz16_engine *eng, sfz16_instrument *inst, uint8_t note, uint8_t velocity,
+                        int release, int others_down, float held_s) {
     /* [0, 1): hirand=1 takes the top of the range (rand()/RAND_MAX reached 1.0 and lost it) */
     const float roll = (float)((double)rand() / ((double)RAND_MAX + 1.0));
     int any_fired = 0;
     for (int r = 0; r < inst->region_count; r++) {
         const sfz16_region *reg = &inst->regions[r];
+        const uint8_t tr = reg->trigger;
+        if (release) {
+            if (tr != SFZ16_TRIG_RELEASE && tr != SFZ16_TRIG_RELEASE_KEY) continue;
+        } else {
+            if (tr == SFZ16_TRIG_RELEASE || tr == SFZ16_TRIG_RELEASE_KEY) continue;
+            if (tr == SFZ16_TRIG_FIRST  &&  others_down) continue;
+            if (tr == SFZ16_TRIG_LEGATO && !others_down) continue;
+        }
         if (!region_matches(eng, reg, note, velocity)) continue;
         if (reg->sample_index < 0) continue;
         if (reg->sw_last >= 0 && reg->sw_last != inst->sw_current) continue;
@@ -750,7 +781,7 @@ void sfz16_note_on(sfz16_engine *eng, uint8_t note, uint8_t velocity) {
         v->note = note;
         v->velocity = velocity;
         v->releasing = 0;
-        v->held = 1;
+        v->held = release ? 0 : 1;   /* a release-triggered voice plays out its sample: no note-off for it */
         v->stolen = 0;
         v->age = ++eng->clock;
         v->region = reg;
@@ -791,7 +822,8 @@ void sfz16_note_on(sfz16_engine *eng, uint8_t note, uint8_t velocity) {
         float veltrack = reg->amp_veltrack;
         float vel_gain = 1.0f - (veltrack / 100.0f) * (1.0f - (float)velocity / 127.0f);
         float vol_db   = reg->volume_db
-                       + (reg->amp_random > 0.0f ? s16_roll() * reg->amp_random : 0.0f);
+                       + (reg->amp_random > 0.0f ? s16_roll() * reg->amp_random : 0.0f)
+                       - (release ? reg->rt_decay * held_s : 0.0f);
         float vol_lin  = powf(10.0f, vol_db / 20.0f);
         v->amp = vel_gain * vol_lin * xf_static;
         v->xfcc = xf_dyn;
@@ -800,6 +832,37 @@ void sfz16_note_on(sfz16_engine *eng, uint8_t note, uint8_t velocity) {
         float theta = (p + 100.0f) / 200.0f * 1.57079633f;
         v->gain_l = cosf(theta);
         v->gain_r = sinf(theta);
+
+        /* the region's delay (§437): before it, nothing plays and nothing advances — the layer is SHIFTED */
+        {
+            const float d = reg->delay + (reg->delay_random > 0.0f ? s16_roll() * reg->delay_random : 0.0f);
+            v->wait = d > 0.0f ? (uint32_t)(d * eng->host_sample_rate + 0.5f) : 0;
+            v->release_after_attack = 0;
+        }
+
+        /* the region's filter (§437): coefficients once, at the note */
+        v->fil = 0;
+        if (reg->cutoff > 0.0f && reg->fil_type != SFZ16_FIL_UNSUPPORTED) {
+            const float cents = (float)reg->fil_keytrack * ((float)note - (float)reg->fil_keycenter)
+                              + (float)reg->fil_veltrack * (float)velocity / 127.0f;
+            float fc = reg->cutoff * powf(2.0f, cents / 1200.0f);
+            const float nyq = 0.49f * eng->host_sample_rate;
+            if (fc < 5.0f) fc = 5.0f;
+            if (fc > nyq) fc = nyq;
+            const float g = tanf(3.14159265f * fc / eng->host_sample_rate);
+            v->fil = (uint8_t)(reg->fil_type + 1);
+            if (reg->fil_type == SFZ16_FIL_LPF_1P || reg->fil_type == SFZ16_FIL_HPF_1P) {
+                v->fa1 = g / (1.0f + g);                            /* one-pole, trapezoidal */
+            } else {
+                /* state-variable, trapezoidal (Zavalishin): stable when it moves; 0 dB = Butterworth */
+                const float q = 0.70710678f * powf(10.0f, reg->resonance / 20.0f);
+                v->fk  = 1.0f / q;
+                v->fa1 = 1.0f / (1.0f + g * (g + v->fk));
+                v->fa2 = g * v->fa1;
+                v->fa3 = g * v->fa2;
+            }
+            v->fs[0] = v->fs[1] = v->fs[2] = v->fs[3] = 0.0f;
+        }
 
         /* DAHDSR init */
         v->sustain_level = reg->ampeg_sustain;
@@ -816,24 +879,75 @@ void sfz16_note_on(sfz16_engine *eng, uint8_t note, uint8_t velocity) {
         }
         any_fired = 1;
     }
+    return any_fired;
+}
+
+void sfz16_note_on(sfz16_engine *eng, uint8_t note, uint8_t velocity) {
+    sfz16_instrument *inst = eng->inst;
+    note &= 127;
+    if (!inst) return;
+
+    /* a key of the switch range chooses the regions' state (sw_last); it
+     * still plays whatever region covers it, as SFZ players do */
+    if (inst->sw_lokey >= 0 && note >= inst->sw_lokey && note <= inst->sw_hikey)
+        inst->sw_current = (int8_t)note;
+
+    /* retrigger: quick-release existing held voices on the same note, unless
+       the new hit is weaker - then both sound (SFZ's note_selfmask=on). A
+       drum pad behind stripnote() never sends a note-off, so every voice
+       stays held: a pad's weak double trigger, 10 ms after the hit, cut the
+       hit in 5 ms and left only itself ("the sounds get sucked away") */
+    for (int i = 0; i < SFZ16_MAX_VOICES; i++) {
+        sfz16_voice_state *v = &eng->voices[i];
+        if (v->active && v->note == note && v->held && velocity >= v->velocity) {
+            v->held = 0;
+            v->releasing = 1;
+            v->env_stage = S16_ENV_RELEASE;
+            const float rel = 0.005f;
+            v->env_inc = -v->env / (rel * eng->host_sample_rate);
+        }
+    }
+
+    const int others = other_key_down(eng, inst, note);
+    const int any_fired = fire_regions(eng, inst, note, velocity, 0, others, 0.0f);
     if (any_fired || inst->seq_counter[note]) inst->seq_counter[note]++;
+
+    eng->key_down[note >> 3] |= (uint8_t)(1u << (note & 7));
+    eng->key_vel[note] = velocity;
+    eng->key_on[note]  = (uint16_t)(eng->frames >> 8);
 }
 
 void sfz16_note_off(sfz16_engine *eng, uint8_t note) {
+    note &= 127;
     for (int i = 0; i < SFZ16_MAX_VOICES; i++) {
         sfz16_voice_state *v = &eng->voices[i];
         if (!v->active || v->note != note || !v->held) continue;
         v->held = 0;
         if (v->region->loop_mode == SFZ16_LOOP_ONESHOT) continue;
+        if (v->wait > 0) {                /* still in its delay: it sounds, then leaves at the top of its attack */
+            v->release_after_attack = 1;
+            continue;
+        }
         v->releasing = 1;
         v->env_stage = S16_ENV_RELEASE;
         float rel = v->region->ampeg_release < 0.0001f ? 0.0001f
                                                         : v->region->ampeg_release;
         v->env_inc = -v->env / (rel * eng->host_sample_rate);
     }
+
+    /* the release matter (trigger=release): at the note-on's velocity, quieter the longer it was held */
+    const uint8_t bit = (uint8_t)(1u << (note & 7));
+    if (!(eng->key_down[note >> 3] & bit)) return;      /* no note-on seen: nothing to release */
+    eng->key_down[note >> 3] &= (uint8_t)~bit;
+    sfz16_instrument *inst = eng->inst;
+    if (!inst) return;
+    const uint16_t held_units = (uint16_t)((uint16_t)(eng->frames >> 8) - eng->key_on[note]);
+    const float held_s = (float)held_units * 256.0f / eng->host_sample_rate;
+    fire_regions(eng, inst, note, eng->key_vel[note], 1, 0, held_s);
 }
 
 void sfz16_all_notes_off(sfz16_engine *eng) {
+    memset(eng->key_down, 0, sizeof(eng->key_down));   /* no release matter for a panic */
     for (int i = 0; i < SFZ16_MAX_VOICES; i++) {
         sfz16_voice_state *v = &eng->voices[i];
         if (!v->active) continue;
@@ -863,7 +977,12 @@ static inline void env_step16(sfz16_voice_state *v, float sr) {
             if (v->env >= 1.0f) {
                 v->env = 1.0f;
                 const sfz16_region *reg = v->region;
-                if (reg->ampeg_hold > 0.0f) {
+                if (v->release_after_attack) {        /* released during its delay (§437) */
+                    float rel = reg->ampeg_release < 0.0001f ? 0.0001f : reg->ampeg_release;
+                    v->releasing = 1;
+                    v->env_stage = S16_ENV_RELEASE;
+                    v->env_inc = -1.0f / (rel * sr);
+                } else if (reg->ampeg_hold > 0.0f) {
                     v->env_stage = S16_ENV_HOLD;
                     v->stage_samples = (uint32_t)(reg->ampeg_hold * sr);
                 } else {
@@ -922,6 +1041,14 @@ void sfz16_render(sfz16_engine *eng, float *out_l, float *out_r, uint32_t frames
         const uint32_t inc_int = v->inc_int, inc_frac = v->inc_frac;
         const uint32_t ls = v->loop_start, le = v->loop_end, pe = v->play_end;
 
+        /* the region's delay (§437): nothing plays and nothing advances before it */
+        uint32_t n0 = 0;
+        if (v->wait) {
+            if (v->wait >= frames) { v->wait -= frames; continue; }
+            n0 = v->wait;
+            v->wait = 0;
+        }
+
         /* CC crossfade: its new value ramps over the block (no zipper) */
         float xfcc = v->xfcc, xfcc_inc = 0.0f;
         if (reg->xf_cc_count) {
@@ -929,7 +1056,11 @@ void sfz16_render(sfz16_engine *eng, float *out_l, float *out_r, uint32_t frames
             xfcc_inc = (target - xfcc) / (float)(frames ? frames : 1);
         }
 
-        for (uint32_t n = 0; n < frames; n++) {
+        const uint8_t fil = v->fil;
+        const float fa1 = v->fa1, fa2 = v->fa2, fa3 = v->fa3, fk = v->fk;
+        float f0 = v->fs[0], f1 = v->fs[1], f2 = v->fs[2], f3 = v->fs[3];
+
+        for (uint32_t n = n0; n < frames; n++) {
             env_step16(v, sr);
             if (!v->active) break;
 
@@ -948,6 +1079,39 @@ void sfz16_render(sfz16_engine *eng, float *out_l, float *out_r, uint32_t frames
                 const int32_t bl = d[i1 * 2],    br = d[i1 * 2 + 1];
                 l = (float)(al + ((w * (bl - al)) >> 15)) * (1.0f / 32768.0f);
                 r = (float)(ar + ((w * (br - ar)) >> 15)) * (1.0f / 32768.0f);
+            }
+
+            /* the region's filter (§437): f0/f1 hold the left (or mono) channel, f2/f3 the right */
+            if (fil) {
+                if (fil == SFZ16_FIL_LPF_1P + 1 || fil == SFZ16_FIL_HPF_1P + 1) {
+                    const float vl = (l - f0) * fa1, yl = vl + f0; f0 = yl + vl;
+                    float ol = fil == SFZ16_FIL_LPF_1P + 1 ? yl : l - yl, orr = ol;
+                    if (stride == 2) {
+                        const float vr = (r - f2) * fa1, yr = vr + f2; f2 = yr + vr;
+                        orr = fil == SFZ16_FIL_LPF_1P + 1 ? yr : r - yr;
+                    }
+                    l = ol; r = orr;
+                } else {
+                    float v3 = l - f1;
+                    float v1 = fa1 * f0 + fa2 * v3, v2 = f1 + fa2 * f0 + fa3 * v3;
+                    f0 = 2.0f * v1 - f0; f1 = 2.0f * v2 - f1;
+                    const float xl = l;
+                    float ol = fil == SFZ16_FIL_LPF_2P + 1 ? v2
+                             : fil == SFZ16_FIL_HPF_2P + 1 ? xl - fk * v1 - v2
+                             : fil == SFZ16_FIL_BPF_2P + 1 ? fk * v1           /* unity at the centre */
+                             :                               xl - fk * v1;     /* band-reject */
+                    float orr = ol;
+                    if (stride == 2) {
+                        v3 = r - f3;
+                        v1 = fa1 * f2 + fa2 * v3; v2 = f3 + fa2 * f2 + fa3 * v3;
+                        f2 = 2.0f * v1 - f2; f3 = 2.0f * v2 - f3;
+                        orr = fil == SFZ16_FIL_LPF_2P + 1 ? v2
+                            : fil == SFZ16_FIL_HPF_2P + 1 ? r - fk * v1 - v2
+                            : fil == SFZ16_FIL_BPF_2P + 1 ? fk * v1
+                            :                               r - fk * v1;
+                    }
+                    l = ol; r = orr;
+                }
             }
 
             const float g = v->env * v->amp * xfcc;
@@ -969,5 +1133,7 @@ void sfz16_render(sfz16_engine *eng, float *out_l, float *out_r, uint32_t frames
         v->ipos = ipos;
         v->fpos = fpos;
         v->xfcc = xfcc;
+        v->fs[0] = f0; v->fs[1] = f1; v->fs[2] = f2; v->fs[3] = f3;
     }
+    eng->frames += frames;
 }
