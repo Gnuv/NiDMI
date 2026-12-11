@@ -768,6 +768,9 @@ bool rendreBloc(uint8_t m, float* g, float* d, uint32_t trames) {
   if (!sfz16_needs_render(eng)) { _costKernel = 0; return false; }
   uint32_t voices = 0;                    // what the block renders: a kit voice's cost is its share (§231)
   for (int i = 0; i < SFZ16_MAX_VOICES; i++) voices += eng->voices[i].active ? 1 : 0;
+  /* The CC crossfades (§433) follow the controller while a voice sounds: the
+   * kernel reads the CC state at each render too, not only at the note. */
+  for (int i = 0; i < 128; i++) eng->cc[i] = _ccEntrant[m][i];
   const uint32_t c0 = ESP.getCycleCount();
   memset(g, 0, trames * sizeof(float));
   memset(d, 0, trames * sizeof(float));

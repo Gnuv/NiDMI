@@ -22,8 +22,9 @@
  *     inside the instrument: an instrument is PSRAM and swappable per cue
  *     (loaded on the cue that names it, unloaded when no cue does — decision
  *     of 6 October), while the engine and its voices persist;
- *   - regions are lean (~80 o against 772): the locc/hicc arrays are gone,
- *     replaced by at most SFZ16_MAX_CC_CONDS sparse entries;
+ *   - regions are lean (~150 o against 772): the locc/hicc arrays are gone,
+ *     replaced by at most SFZ16_MAX_CC_CONDS sparse entries (and the CC
+ *     crossfades by SFZ16_MAX_XF_CC);
  *   - limits REFUSE with a message (sfz16_parse/add_sample/link fill `err`),
  *     they never truncate in silence;
  *   - <global> inherits into <region> even with no <group> in between (the
@@ -57,6 +58,9 @@ extern "C" {
 #ifndef SFZ16_MAX_CC_CONDS
 #define SFZ16_MAX_CC_CONDS  4      /* distinct locc/hicc controllers per region */
 #endif
+#ifndef SFZ16_MAX_XF_CC
+#define SFZ16_MAX_XF_CC     2      /* distinct xfin/xfout controllers per region */
+#endif
 #ifndef SFZ16_PATH_LEN
 #define SFZ16_PATH_LEN      160
 #endif
@@ -68,6 +72,12 @@ typedef enum {
     SFZ16_LOOP_SUSTAIN
 } sfz16_loop_mode;
 
+/* Crossfade curves (xf_velcurve, xf_keycurve, xf_cccurve). */
+typedef enum { SFZ16_XF_POWER = 0, SFZ16_XF_GAIN } sfz16_xf_curve;
+
+/* How a voice choked by another group's note goes (off_mode). */
+typedef enum { SFZ16_OFF_FAST = 0, SFZ16_OFF_NORMAL, SFZ16_OFF_TIME } sfz16_off_mode;
+
 /* ── A decoded sample buffer, host-owned (PSRAM on the card) ─────────────── */
 typedef struct {
     const int16_t *data;           /* interleaved frames                      */
@@ -77,7 +87,7 @@ typedef struct {
     char           path[SFZ16_PATH_LEN];
 } sfz16_sample;
 
-/* ── A region: one playable zone (~80 o) ─────────────────────────────────── */
+/* ── A region: one playable zone (~150 o) ─────────────────────────────────── */
 typedef struct {
     uint8_t  lokey, hikey;
     uint8_t  lovel, hivel;
@@ -109,6 +119,32 @@ typedef struct {
     uint8_t  cc_lo[SFZ16_MAX_CC_CONDS];
     uint8_t  cc_hi[SFZ16_MAX_CC_CONDS];
 
+    /* Crossfades (MESURES §433) — what turns a sequence of recorded hits into
+     * layers that blend instead of switching. Velocity and key crossfades are
+     * fixed at the note; CC crossfades follow the controller while the voice
+     * sounds. xfin_lo = xfin_hi = 0 and xfout_lo = xfout_hi = 127: none. */
+    uint8_t  xfin_lovel, xfin_hivel, xfout_lovel, xfout_hivel;
+    uint8_t  xfin_lokey, xfin_hikey, xfout_lokey, xfout_hikey;
+    uint8_t  xf_velcurve, xf_keycurve, xf_cccurve;      /* sfz16_xf_curve     */
+    uint8_t  xf_cc_count;
+    uint8_t  xf_cc[SFZ16_MAX_XF_CC];
+    uint8_t  xfin_locc[SFZ16_MAX_XF_CC],  xfin_hicc[SFZ16_MAX_XF_CC];
+    uint8_t  xfout_locc[SFZ16_MAX_XF_CC], xfout_hicc[SFZ16_MAX_XF_CC];
+
+    /* Variation per hit: the end of the machine-gun effect. */
+    float    amp_random;           /* dB, 0..value added at each note         */
+    float    pitch_random;         /* cents, ±value at each note              */
+    int32_t  offset_random;        /* frames, 0..value added to offset        */
+
+    uint8_t  note_polyphony;       /* voices of one note in one group, 0 = no limit */
+    uint8_t  off_mode;             /* sfz16_off_mode, when off_by chokes it   */
+    float    off_time;             /* seconds, off_mode=time                  */
+
+    /* Keyswitches: the region sounds only while the last key pressed in the
+     * instrument's switch range is sw_last (-1 = any). */
+    int8_t   sw_last;
+    int8_t   sw_lokey, sw_hikey, sw_default;            /* -1 = unset         */
+
     int16_t  sample_index;         /* filled by sfz16_link, -1 until then     */
 } sfz16_region;
 
@@ -121,6 +157,10 @@ typedef struct {
     int          sample_count;
 
     uint8_t      seq_counter[128];  /* round-robin, per note                  */
+
+    /* Keyswitch range and state, gathered from the regions at parse time. */
+    int8_t       sw_lokey, sw_hikey;  /* -1 = no keyswitch in this instrument */
+    int8_t       sw_current;          /* last switch key pressed, -1 = none   */
 
     float        host_sample_rate;  /* engine rate, set from the loader       */
 } sfz16_instrument;
@@ -153,7 +193,8 @@ typedef struct {
 
     uint32_t loop_start, loop_end, play_end;
 
-    float    amp;                 /* velocity × volume                     */
+    float    amp;                 /* velocity × volume × vel/key crossfades */
+    float    xfcc;                /* CC crossfade gain, ramped per block    */
     float    gain_l, gain_r;      /* after pan                            */
     float    env, env_inc;
     uint8_t  env_stage;           /* 0 delay 1 attack 2 hold 3 decay 4 sustain 5 release */
@@ -203,6 +244,8 @@ void sfz16_set_instrument(sfz16_engine *eng, sfz16_instrument *inst);
 void sfz16_note_on(sfz16_engine *eng, uint8_t note, uint8_t velocity);
 void sfz16_note_off(sfz16_engine *eng, uint8_t note);
 void sfz16_all_notes_off(sfz16_engine *eng);
+/* The CC state is read at the note (locc/hicc gates, CC crossfades) AND at
+ * each render (CC crossfades follow the controller): keep eng->cc current. */
 void sfz16_cc(sfz16_engine *eng, uint8_t cc, uint8_t value);
 int  sfz16_active_voices(const sfz16_engine *eng);
 

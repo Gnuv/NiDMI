@@ -91,6 +91,41 @@ static void region_set_defaults(sfz16_region *r) {
     for (int i = 0; i < SFZ16_MAX_CC_CONDS; i++) {
         r->cc[i] = 0; r->cc_lo[i] = 0; r->cc_hi[i] = 127; /* no constraint */
     }
+    /* no crossfade: fully in from 0, fully out only past 127 */
+    r->xfout_lovel = r->xfout_hivel = 127;
+    r->xfout_lokey = r->xfout_hikey = 127;
+    for (int i = 0; i < SFZ16_MAX_XF_CC; i++) {
+        r->xfout_locc[i] = r->xfout_hicc[i] = 127;
+    }
+    r->off_time = 0.006f;
+    r->sw_last = r->sw_lokey = r->sw_hikey = r->sw_default = -1;
+}
+
+/* The slot of a CC crossfade entry for controller `cc`, created on first use.
+ * -1 when the sparse table is full (a refusal, named by the caller). */
+static int xf_cc_slot(sfz16_region *t, int cc) {
+    for (int i = 0; i < t->xf_cc_count; i++)
+        if (t->xf_cc[i] == (uint8_t)cc) return i;
+    if (t->xf_cc_count >= SFZ16_MAX_XF_CC) return -1;
+    const int slot = t->xf_cc_count++;
+    t->xf_cc[slot] = (uint8_t)cc;
+    t->xfin_locc[slot] = t->xfin_hicc[slot] = 0;
+    t->xfout_locc[slot] = t->xfout_hicc[slot] = 127;
+    return slot;
+}
+
+static uint8_t s16_u7(const char *val) {
+    int v = atoi(val); if (v < 0) v = 0; if (v > 127) v = 127;
+    return (uint8_t)v;
+}
+
+static int8_t s16_key_or_unset(const char *val) {
+    int k = s16_note_to_midi(val);
+    return (int8_t)(k < 0 ? -1 : k > 127 ? 127 : k);
+}
+
+static uint8_t s16_curve(const char *val) {
+    return !strcmp(val, "gain") ? SFZ16_XF_GAIN : SFZ16_XF_POWER;
 }
 
 /* ── sample table: distinct paths, registered as they are named ──────────── */
@@ -249,6 +284,61 @@ static int apply_opcode(sfz16_instrument *inst, sfz16_region *t,
             }
             if ((uint8_t)v < t->cc_hi[slot]) t->cc_hi[slot] = (uint8_t)v;
         }
+    } else if (!strcmp(key, "xfin_lovel"))  { t->xfin_lovel  = s16_u7(val);
+    } else if (!strcmp(key, "xfin_hivel"))  { t->xfin_hivel  = s16_u7(val);
+    } else if (!strcmp(key, "xfout_lovel")) { t->xfout_lovel = s16_u7(val);
+    } else if (!strcmp(key, "xfout_hivel")) { t->xfout_hivel = s16_u7(val);
+    } else if (!strcmp(key, "xfin_lokey"))  { t->xfin_lokey  = (uint8_t)s16_note_to_midi(val);
+    } else if (!strcmp(key, "xfin_hikey"))  { t->xfin_hikey  = (uint8_t)s16_note_to_midi(val);
+    } else if (!strcmp(key, "xfout_lokey")) { t->xfout_lokey = (uint8_t)s16_note_to_midi(val);
+    } else if (!strcmp(key, "xfout_hikey")) { t->xfout_hikey = (uint8_t)s16_note_to_midi(val);
+    } else if (!strcmp(key, "xf_velcurve")) { t->xf_velcurve = s16_curve(val);
+    } else if (!strcmp(key, "xf_keycurve")) { t->xf_keycurve = s16_curve(val);
+    } else if (!strcmp(key, "xf_cccurve"))  { t->xf_cccurve  = s16_curve(val);
+    } else if ((!strncmp(key, "xfin_locc", 9) || !strncmp(key, "xfin_hicc", 9))
+               && isdigit((unsigned char)key[9])) {
+        int cc = atoi(key + 9);
+        if (cc >= 0 && cc < 128) {
+            int slot = xf_cc_slot(t, cc);
+            if (slot < 0) {
+                snprintf(err, err_len, "trop de controleurs xfin/xfout distincts (max %d)",
+                         SFZ16_MAX_XF_CC);
+                return -1;
+            }
+            if (key[5] == 'l') t->xfin_locc[slot] = s16_u7(val);
+            else               t->xfin_hicc[slot] = s16_u7(val);
+        }
+    } else if ((!strncmp(key, "xfout_locc", 10) || !strncmp(key, "xfout_hicc", 10))
+               && isdigit((unsigned char)key[10])) {
+        int cc = atoi(key + 10);
+        if (cc >= 0 && cc < 128) {
+            int slot = xf_cc_slot(t, cc);
+            if (slot < 0) {
+                snprintf(err, err_len, "trop de controleurs xfin/xfout distincts (max %d)",
+                         SFZ16_MAX_XF_CC);
+                return -1;
+            }
+            if (key[6] == 'l') t->xfout_locc[slot] = s16_u7(val);
+            else               t->xfout_hicc[slot] = s16_u7(val);
+        }
+    } else if (!strcmp(key, "amp_random")) {
+        float v = (float)atof(val); t->amp_random = v < 0.0f ? 0.0f : v > 24.0f ? 24.0f : v;
+    } else if (!strcmp(key, "pitch_random")) {
+        float v = (float)atof(val); t->pitch_random = v < 0.0f ? 0.0f : v > 9600.0f ? 9600.0f : v;
+    } else if (!strcmp(key, "offset_random")) {
+        int v = atoi(val); t->offset_random = v < 0 ? 0 : v;
+    } else if (!strcmp(key, "note_polyphony")) {
+        int v = atoi(val); t->note_polyphony = (uint8_t)(v < 0 ? 0 : v > SFZ16_MAX_VOICES ? SFZ16_MAX_VOICES : v);
+    } else if (!strcmp(key, "off_mode")) {
+        t->off_mode = !strcmp(val, "normal") ? SFZ16_OFF_NORMAL
+                    : !strcmp(val, "time")   ? SFZ16_OFF_TIME : SFZ16_OFF_FAST;
+    } else if (!strcmp(key, "off_time")) {
+        float v = (float)atof(val); t->off_time = v < 0.0f ? 0.0f : v;
+        t->off_mode = SFZ16_OFF_TIME;    /* an off_time says how: the ARIA reading */
+    } else if (!strcmp(key, "sw_last"))    { t->sw_last    = s16_key_or_unset(val);
+    } else if (!strcmp(key, "sw_lokey"))   { t->sw_lokey   = s16_key_or_unset(val);
+    } else if (!strcmp(key, "sw_hikey"))   { t->sw_hikey   = s16_key_or_unset(val);
+    } else if (!strcmp(key, "sw_default")) { t->sw_default = s16_key_or_unset(val);
     } else if (strcmp(key, "default_path") != 0) {
         /* unknown opcode: counted and named, never fatal — a filter the core
          * does not implement must be VISIBLE, not silently dropped */
@@ -392,6 +482,21 @@ int sfz16_parse(sfz16_instrument *inst, const char *text, size_t len,
         inst->regions[inst->region_count++] = current;
     }
     if (rep) rep->regions = inst->region_count;
+
+    /* keyswitches: one range per instrument, the union of what regions say;
+     * the starting state is the first sw_default met */
+    inst->sw_lokey = inst->sw_hikey = inst->sw_current = -1;
+    for (int r = 0; r < inst->region_count; r++) {
+        const sfz16_region *reg = &inst->regions[r];
+        if (reg->sw_lokey >= 0 && (inst->sw_lokey < 0 || reg->sw_lokey < inst->sw_lokey))
+            inst->sw_lokey = reg->sw_lokey;
+        if (reg->sw_hikey >= 0 && reg->sw_hikey > inst->sw_hikey)
+            inst->sw_hikey = reg->sw_hikey;
+        if (reg->sw_default >= 0 && inst->sw_current < 0)
+            inst->sw_current = reg->sw_default;
+    }
+    if (inst->sw_lokey >= 0 && inst->sw_hikey < 0) inst->sw_hikey = inst->sw_lokey;
+    if (inst->sw_hikey >= 0 && inst->sw_lokey < 0) inst->sw_lokey = inst->sw_hikey;
     return 0;
 }
 
@@ -413,6 +518,7 @@ int sfz16_link(sfz16_instrument *inst, char *err, size_t err_len) {
 void sfz16_init(sfz16_instrument *inst, float host_sample_rate) {
     memset(inst, 0, sizeof(*inst));
     inst->host_sample_rate = host_sample_rate > 0 ? host_sample_rate : 48000.0f;
+    inst->sw_lokey = inst->sw_hikey = inst->sw_current = -1;
 }
 
 void sfz16_engine_init(sfz16_engine *eng, float host_sample_rate) {
@@ -510,9 +616,63 @@ static int region_seq_ok(sfz16_instrument *inst, const sfz16_region *r, uint8_t 
 enum { S16_ENV_DELAY = 0, S16_ENV_ATTACK, S16_ENV_HOLD, S16_ENV_DECAY,
        S16_ENV_SUSTAIN, S16_ENV_RELEASE };
 
+/* ── crossfades (MESURES §433) ───────────────────────────────────────────── */
+
+/* Gain of a fade-in over [lo, hi]: 0 at or below lo, 1 at or above hi. The
+ * order of the tests makes the default (lo = hi = 0) a full 1 everywhere. */
+static float xf_in(uint8_t v, uint8_t lo, uint8_t hi, uint8_t curve) {
+    if (v >= hi) return 1.0f;
+    if (v <= lo) return 0.0f;
+    const float x = (float)(v - lo) / (float)(hi - lo);
+    return curve == SFZ16_XF_GAIN ? x : sqrtf(x);
+}
+
+/* Gain of a fade-out over [lo, hi]: 1 at or below lo, 0 at or above hi; the
+ * default (lo = hi = 127) is a full 1 everywhere. */
+static float xf_out(uint8_t v, uint8_t lo, uint8_t hi, uint8_t curve) {
+    if (v <= lo) return 1.0f;
+    if (v >= hi) return 0.0f;
+    const float x = (float)(hi - v) / (float)(hi - lo);
+    return curve == SFZ16_XF_GAIN ? x : sqrtf(x);
+}
+
+static float xf_vel_key(const sfz16_region *r, uint8_t note, uint8_t vel) {
+    return xf_in (vel,  r->xfin_lovel,  r->xfin_hivel,  r->xf_velcurve)
+         * xf_out(vel,  r->xfout_lovel, r->xfout_hivel, r->xf_velcurve)
+         * xf_in (note, r->xfin_lokey,  r->xfin_hikey,  r->xf_keycurve)
+         * xf_out(note, r->xfout_lokey, r->xfout_hikey, r->xf_keycurve);
+}
+
+static float xf_cc_gain(const sfz16_engine *eng, const sfz16_region *r) {
+    float g = 1.0f;
+    for (int i = 0; i < r->xf_cc_count; i++) {
+        const uint8_t v = eng->cc[r->xf_cc[i]];
+        g *= xf_in (v, r->xfin_locc[i],  r->xfin_hicc[i],  r->xf_cccurve)
+           * xf_out(v, r->xfout_locc[i], r->xfout_hicc[i], r->xf_cccurve);
+    }
+    return g;
+}
+
+/* 0..1, the same rand() the round-robin draws from */
+static float s16_roll(void) { return (float)rand() / (float)RAND_MAX; }
+
+/* A voice leaves in `seconds` from wherever its envelope is. */
+static void voice_release_in(sfz16_voice_state *v, float seconds, float sr) {
+    if (seconds < 0.0001f) seconds = 0.0001f;
+    v->held = 0;
+    v->releasing = 1;
+    v->env_stage = S16_ENV_RELEASE;
+    v->env_inc = -v->env / (seconds * sr);
+}
+
 void sfz16_note_on(sfz16_engine *eng, uint8_t note, uint8_t velocity) {
     sfz16_instrument *inst = eng->inst;
     if (!inst) return;
+
+    /* a key of the switch range chooses the regions' state (sw_last); it
+     * still plays whatever region covers it, as SFZ players do */
+    if (inst->sw_lokey >= 0 && note >= inst->sw_lokey && note <= inst->sw_hikey)
+        inst->sw_current = (int8_t)note;
 
     /* retrigger: quick-release existing held voices on the same note, unless
        the new hit is weaker - then both sound (SFZ's note_selfmask=on). A
@@ -535,21 +695,49 @@ void sfz16_note_on(sfz16_engine *eng, uint8_t note, uint8_t velocity) {
         const sfz16_region *reg = &inst->regions[r];
         if (!region_matches(eng, reg, note, velocity)) continue;
         if (reg->sample_index < 0) continue;
+        if (reg->sw_last >= 0 && reg->sw_last != inst->sw_current) continue;
         if (!region_seq_ok(inst, reg, note)) continue;
         const sfz16_sample *smp = &inst->samples[reg->sample_index];
         if (!smp->data || smp->frames == 0) continue;
 
-        /* exclusion groups */
+        /* A layer silent at this note does not take a voice (DELIBERATE, unlike
+         * players that start it muted): N zones crossfaded along one CC would
+         * cost N voices a hit, and the card has 32 for every kit of the cue.
+         * A sustained layer therefore does not fade in by moving the CC after
+         * the note — a hit, the case this is for, is the same either way. */
+        const float xf_static = xf_vel_key(reg, note, velocity);
+        const float xf_dyn    = xf_cc_gain(eng, reg);
+        if (xf_static <= 0.0f || xf_dyn <= 0.0f) continue;
+
+        /* exclusion groups: the choked voice leaves as ITS region says */
         if (reg->group != 0) {
             for (int i = 0; i < SFZ16_MAX_VOICES; i++) {
                 sfz16_voice_state *ov = &eng->voices[i];
                 if (ov->active && ov->region && ov->region->off_by == reg->group) {
-                    ov->held = 0;
-                    ov->releasing = 1;
-                    ov->env_stage = S16_ENV_RELEASE;
-                    const float rel = 0.003f;
-                    ov->env_inc = -ov->env / (rel * eng->host_sample_rate);
+                    const sfz16_region *orr = ov->region;
+                    const float rel = orr->off_mode == SFZ16_OFF_NORMAL ? orr->ampeg_release
+                                    : orr->off_mode == SFZ16_OFF_TIME   ? orr->off_time
+                                    : 0.003f;
+                    voice_release_in(ov, rel, eng->host_sample_rate);
                 }
+            }
+        }
+
+        /* note_polyphony: past it, the oldest voice of this note in this
+         * group leaves in 5 ms (a roll on one pad no longer piles up) */
+        if (reg->note_polyphony > 0) {
+            for (;;) {
+                int n = 0;
+                sfz16_voice_state *oldest = NULL;
+                for (int i = 0; i < SFZ16_MAX_VOICES; i++) {
+                    sfz16_voice_state *ov = &eng->voices[i];
+                    if (!ov->active || ov->releasing || ov->note != note || !ov->region
+                        || ov->region->group != reg->group) continue;
+                    n++;
+                    if (!oldest || ov->age < oldest->age) oldest = ov;
+                }
+                if (n < reg->note_polyphony || !oldest) break;
+                voice_release_in(oldest, 0.005f, eng->host_sample_rate);
             }
         }
 
@@ -568,8 +756,10 @@ void sfz16_note_on(sfz16_engine *eng, uint8_t note, uint8_t velocity) {
         uint32_t last = smp->frames > 0 ? smp->frames - 1 : 0;
         v->play_end = (reg->end >= 0 && (uint32_t)reg->end <= last)
                       ? (uint32_t)reg->end : last;
-        v->ipos = (reg->offset > 0 && (uint32_t)reg->offset <= last)
-                  ? (uint32_t)reg->offset : 0;
+        int64_t start = reg->offset > 0 ? reg->offset : 0;
+        if (reg->offset_random > 0)
+            start += (int64_t)(s16_roll() * (float)reg->offset_random);
+        v->ipos = (start > 0 && (uint64_t)start <= last) ? (uint32_t)start : 0;
         v->fpos = 0;
         v->loop_start = (reg->loop_start >= 0) ? (uint32_t)reg->loop_start : 0;
         v->loop_end   = (reg->loop_end >= 0 && (uint32_t)reg->loop_end <= last)
@@ -582,7 +772,10 @@ void sfz16_note_on(sfz16_engine *eng, uint8_t note, uint8_t velocity) {
         double kt = (double)reg->pitch_keytrack / 100.0;
         double semis = ((double)note - (double)reg->pitch_keycenter) * kt
                      + (double)reg->transpose
-                     + (double)reg->tune / 100.0;
+                     + (double)reg->tune / 100.0
+                     + (reg->pitch_random > 0.0f
+                        ? (double)((s16_roll() * 2.0f - 1.0f) * reg->pitch_random) / 100.0
+                        : 0.0);
         double pitch_ratio = pow(2.0, semis / 12.0);
         double sr_ratio = (double)smp->sample_rate / (double)eng->host_sample_rate;
         double inc = pitch_ratio * sr_ratio;
@@ -594,8 +787,11 @@ void sfz16_note_on(sfz16_engine *eng, uint8_t note, uint8_t velocity) {
         /* amplitude: velocity tracking × volume(dB) — same formulas */
         float veltrack = reg->amp_veltrack;
         float vel_gain = 1.0f - (veltrack / 100.0f) * (1.0f - (float)velocity / 127.0f);
-        float vol_lin  = powf(10.0f, reg->volume_db / 20.0f);
-        v->amp = vel_gain * vol_lin;
+        float vol_db   = reg->volume_db
+                       + (reg->amp_random > 0.0f ? s16_roll() * reg->amp_random : 0.0f);
+        float vol_lin  = powf(10.0f, vol_db / 20.0f);
+        v->amp = vel_gain * vol_lin * xf_static;
+        v->xfcc = xf_dyn;
 
         float p = reg->pan; if (p < -100.0f) p = -100.0f; if (p > 100.0f) p = 100.0f;
         float theta = (p + 100.0f) / 200.0f * 1.57079633f;
@@ -723,6 +919,13 @@ void sfz16_render(sfz16_engine *eng, float *out_l, float *out_r, uint32_t frames
         const uint32_t inc_int = v->inc_int, inc_frac = v->inc_frac;
         const uint32_t ls = v->loop_start, le = v->loop_end, pe = v->play_end;
 
+        /* CC crossfade: its new value ramps over the block (no zipper) */
+        float xfcc = v->xfcc, xfcc_inc = 0.0f;
+        if (reg->xf_cc_count) {
+            const float target = xf_cc_gain(eng, reg);
+            xfcc_inc = (target - xfcc) / (float)(frames ? frames : 1);
+        }
+
         for (uint32_t n = 0; n < frames; n++) {
             env_step16(v, sr);
             if (!v->active) break;
@@ -744,7 +947,8 @@ void sfz16_render(sfz16_engine *eng, float *out_l, float *out_r, uint32_t frames
                 r = (float)(ar + ((w * (br - ar)) >> 15)) * (1.0f / 32768.0f);
             }
 
-            const float g = v->env * v->amp;
+            const float g = v->env * v->amp * xfcc;
+            xfcc += xfcc_inc;
             out_l[n] += l * g * v->gain_l;
             out_r[n] += r * g * v->gain_r;
 
@@ -761,5 +965,6 @@ void sfz16_render(sfz16_engine *eng, float *out_l, float *out_r, uint32_t frames
         }
         v->ipos = ipos;
         v->fpos = fpos;
+        v->xfcc = xfcc;
     }
 }
