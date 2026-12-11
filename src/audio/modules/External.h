@@ -64,6 +64,10 @@ void scanSd();
  * externals they name, in the storage task; returns once done. */
 void follow();
 
+/* From the loop: an external refused for want of a place while the playing cue still held the one it would
+ * replace is tried again — once a second while one waits, in the storage task (§429). */
+void retryTick(uint32_t nowMs);
+
 /* Take an image (`len` bytes); `id` says which module it was. A stand-in is loaded, never stored.
  * An external of its own is STORED, and loaded at once when a place is free (or freed: one no cue
  * names) — `loaded` says whether; otherwise when a composition that names it opens. Replaces the

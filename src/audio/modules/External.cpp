@@ -569,19 +569,30 @@ bool loadStored(Stored& x) {
   return ok;
 }
 
+/* An external refused for want of a place (§429): the places were held by externals the composition no longer
+ * names but a voice of the playing cue still holds — freed when that cue leaves. Tried again by retryTick. */
+volatile bool waiting = false;
+
 /* The externals the open composition names, loaded. Under the Guard. */
 void followLocked() {
   const std::vector<String> want = named();
+  bool wait = false;
   for (const String& id : want) {
     Stored* x = shelved(id.c_str());
     if (!x || x->refused.length() || slotOf(id.c_str())) continue;
     if (!makeRoom(want)) {
-      x->failed = String("la composition en nomme plus de ") + EXTERNALS_MAX;
-      NIDMI_WEB_LOG("[externals] %s non chargé : %s", id.c_str(), x->failed.c_str());
+      const size_t mine = std::count_if(want.begin(), want.end(), [](const String& w) { return shelved(w.c_str()) && !shelved(w.c_str())->refused.length(); });
+      // More than the places: said. Fewer: a place is held by one no cue names any more, until its cue leaves.
+      const String why = mine > EXTERNALS_MAX ? String("la composition en nomme plus de ") + EXTERNALS_MAX
+                                               : String("en attente d'une place : la cue qui joue tient encore un external qu'elle ne nomme plus");
+      if (x->failed != why) NIDMI_WEB_LOG("[externals] %s non chargé : %s", id.c_str(), why.c_str());
+      x->failed = why;
+      if (mine <= EXTERNALS_MAX) wait = true;
       continue;
     }
     loadStored(*x);
   }
+  waiting = wait;
   readRecord();
   bool dirty = false;
   for (const String& id : want) {
@@ -887,6 +898,13 @@ void begin(bool restoreStored) {
 
 void follow() {
   StorageIndex::run(followJob, true);
+}
+
+void retryTick(uint32_t nowMs) {
+  static uint32_t last = 0;
+  if (!waiting || nowMs - last < 1000) return;
+  last = nowMs;
+  StorageIndex::run(followJob, false);
 }
 
 bool use(const char* id, bool on, String& reason) {

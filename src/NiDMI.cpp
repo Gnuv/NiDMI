@@ -2014,6 +2014,7 @@ void nidmi_loop() {
         debutPrecedent = debut;
     }
     nidmi_section("tete");
+    Modules::External::retryTick(millis());   // an external waiting for a place the playing cue held (§429)
     /* Chargement du process audio mémorisé, sur un tas encore vierge : c'est
        l'ordre d'allocation qui décide (MESURES.md §15), et trois secondes après
        le boot on est très loin devant l'ouverture d'un navigateur.
