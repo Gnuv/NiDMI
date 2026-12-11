@@ -71,6 +71,7 @@ struct ModalModule {
     n = n < 4 ? 4 : n > MAX ? MAX : n;
     x->n = (n + 3) & ~3;
     const float nyq = 0.45f * x->sr;
+    float sum = 0.0f;
     for (int i = 0; i < x->n; i++) {
       const float f = x->freq * float(i + 1) * (1.0f + x->p[P_INHARM] * float(i));
       const float t = x->p[P_DECAY] / (1.0f + x->p[P_DAMP] * float(i));
@@ -79,7 +80,14 @@ struct ModalModule {
       x->rc[i] = r * cosf(w);
       x->rs[i] = r * sinf(w);
       x->amp[i] = f < nyq ? powf(float(i + 1), -x->p[P_TILT]) : 0.0f;
+      sum += x->amp[i];
     }
+    /* Every mode starts at its level at the strike, in phase: the sum is the peak. Normalised INTO the strike, the
+     * level does not jump with the count of modes or the tilt (64 modes at tilt 0 peaked at 32 x level, 5 on the
+     * bench) — and a setting changed while the modes ring does not rescale them (normalised at the output, a tilt
+     * moved from 0 to 3 multiplied the ringing by 50). */
+    const float norm = sum > 0.0f ? 1.0f / sum : 0.0f;
+    for (int i = 0; i < x->n; i++) x->amp[i] *= norm;
     x->relMul = expf(-6.9077553f / (x->p[P_RELEASE] * x->sr));
     x->dirty = 0;
   }
@@ -88,7 +96,12 @@ struct ModalModule {
     State* x = static_cast<State*>(h);
     if (x->dirty) coefficients(x);
     if (x->strike) {
-      for (int i = 0; i < x->n; i++) x->s[i] += x->amp[i] * x->gain;
+      /* the mallet touches what still rings and halves it, then adds its strike: strikes in a row stay under twice
+       * the level (added in full, a roll on a long decay piled up to 4 x on the bench) */
+      for (int i = 0; i < x->n; i++) {
+        x->s[i] = 0.5f * x->s[i] + x->amp[i] * x->gain;
+        x->q[i] *= 0.5f;
+      }
       x->strike = 0;
       x->env = 1.0f;
     }
@@ -113,10 +126,10 @@ struct ModalModule {
       x->s[i] = s0; x->s[i + 1] = s1; x->s[i + 2] = s2; x->s[i + 3] = s3;
       x->q[i] = q0; x->q[i + 1] = q1; x->q[i + 2] = q2; x->q[i + 3] = q3;
     }
-    // the release, then the level (a mode's sum peaks near its count at tilt 0: halved, like the Faust ones)
+    // the release, then the level
     float env = x->env;
     const float mul = x->gate ? 1.0f : x->relMul;
-    const float lv = 0.5f * x->p[P_LEVEL];
+    const float lv = x->p[P_LEVEL];
     for (int n = 0; n < frames; n++) { env *= mul; o[n] *= env * lv; }
     x->env = env < 1e-6f ? 0.0f : env;
     if (x->env == 0.0f) { memset(x->s, 0, sizeof(float) * x->n); memset(x->q, 0, sizeof(float) * x->n); }
