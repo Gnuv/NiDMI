@@ -601,13 +601,14 @@ static void limit_voices(sfz16_engine *eng) {
     }
 }
 
-static int region_seq_ok(sfz16_instrument *inst, const sfz16_region *r, uint8_t note) {
+/* `roll`: ONE draw per note-on, in [0, 1), shared by every region the note reaches — the SFZ rule. Drawn per
+ * region, N alternates split over lorand/hirand played none, or two or three at once (MESURES §436). */
+static int region_seq_ok(sfz16_instrument *inst, const sfz16_region *r, uint8_t note, float roll) {
     if (r->seq_length > 1) {
         int pos = (inst->seq_counter[note] % r->seq_length) + 1;
         if (pos != r->seq_position) return 0;
     }
     if (r->rand_hi > r->rand_lo) {
-        float roll = (float)rand() / (float)RAND_MAX;
         if (roll < r->rand_lo || roll >= r->rand_hi) return 0;
     }
     return 1;
@@ -690,13 +691,15 @@ void sfz16_note_on(sfz16_engine *eng, uint8_t note, uint8_t velocity) {
         }
     }
 
+    /* [0, 1): hirand=1 takes the top of the range (rand()/RAND_MAX reached 1.0 and lost it) */
+    const float roll = (float)((double)rand() / ((double)RAND_MAX + 1.0));
     int any_fired = 0;
     for (int r = 0; r < inst->region_count; r++) {
         const sfz16_region *reg = &inst->regions[r];
         if (!region_matches(eng, reg, note, velocity)) continue;
         if (reg->sample_index < 0) continue;
         if (reg->sw_last >= 0 && reg->sw_last != inst->sw_current) continue;
-        if (!region_seq_ok(inst, reg, note)) continue;
+        if (!region_seq_ok(inst, reg, note, roll)) continue;
         const sfz16_sample *smp = &inst->samples[reg->sample_index];
         if (!smp->data || smp->frames == 0) continue;
 
