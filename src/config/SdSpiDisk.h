@@ -40,6 +40,12 @@ File open(const char* path);                     // read-only; empty when nothin
  * beside as `<path>.part`, then swapped in — a card pulled out half-way keeps the old file whole.
  * THE SD-CARD TASK ONLY (SdCard::requestWrite). False with `reason`. */
 bool writeFile(const char* path, const uint8_t* data, size_t n, String& reason);
+/* The same IN PIECES, for a file too big to hold whole (a long sound, MESURES §432): writeBegin opens
+ * `<path>.part`, writeMore appends, writeEnd(true) syncs and swaps it in, writeEnd(false) drops it. One
+ * file at a time; a failed writeMore has already dropped the `.part`. THE SD-CARD TASK ONLY. */
+bool writeBegin(const char* path, String& reason);
+bool writeMore(const uint8_t* data, size_t n, String& reason);
+bool writeEnd(bool commit, String& reason);
 uint32_t blocksWritten();        // 512-byte blocks written since boot
 uint32_t lastWriteBusyUs();      // the last written block's programming time
 uint32_t lastWriteSettleUs();    // from the end of its busy time until it answered CMD13

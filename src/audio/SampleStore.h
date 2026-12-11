@@ -136,6 +136,7 @@ bool            lisible(uint8_t i);            // faux : retiré, ou vide
 // An SD sound read AS A STREAM (SdStream): readable, with frames and a frequency — but no
 // data in PSRAM (`donnees` returns null). `dataOffset`: the byte where the data begins.
 bool            isStreamed(uint8_t i);
+bool            fromSdCard(uint8_t i);   // read from the SD card, not from storage (a name storage holds wins)
 uint32_t        dataOffset(uint8_t i);
 const int16_t*  donnees(uint8_t i);            // en PSRAM ; nul si pas lisible
 size_t          trames(uint8_t i);

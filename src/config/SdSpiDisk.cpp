@@ -534,50 +534,73 @@ static bool _makeParents(char* full) {
   return true;
 }
 
-bool writeFile(const char* path, const uint8_t* data, size_t n, String& reason) {
-  if (!_ready || _pdrv == 0xFF || !path || path[0] != '/') { reason = "carte SD non montee"; return false; }
-  _writeReset = false;
-  /* In PSRAM: a FIL and two long paths, the sd-card task's stack is 8 KB. */
-  struct Job { FIL fil; char full[200]; char temp[208]; };
-  Job* j = (Job*)heap_caps_calloc(1, sizeof(Job), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-  if (!j) { reason = "memoire"; return false; }
-  snprintf(j->full, sizeof j->full, "%c:%s", (char)('0' + _pdrv), path);
-  snprintf(j->temp, sizeof j->temp, "%s.part", j->full);
-  bool ok = false;
-  FRESULT r = FR_OK;
-  if (!_makeParents(j->full)) { reason = "dossier impossible a creer"; goto done; }
-  /* WRITTEN BESIDE, THEN SWAPPED: a card pulled out half-way leaves a `.part` and the old file whole. */
-  r = f_open(&j->fil, j->temp, FA_WRITE | FA_CREATE_ALWAYS);
-  if (r != FR_OK) { reason = "creation refusee (FatFs " + String((int)r) + ")"; goto done; }
-  {
-    size_t written = 0;
-    while (written < n && r == FR_OK) {
-      const UINT step = (UINT)((n - written) < 16384 ? (n - written) : 16384);
-      UINT wrote = 0;
-      r = f_write(&j->fil, data + written, step, &wrote);
-      if (r == FR_OK && wrote != step) { r = FR_DENIED; break; }   // the card is full
-      written += wrote;
-      vTaskDelay(1);                                              // core 0's IDLE task
-    }
-  }
-  if (r == FR_OK) r = f_sync(&j->fil);
-  f_close(&j->fil);
-  if (r != FR_OK) {
-    f_unlink(j->temp);
-    reason = r == FR_DENIED ? String("carte SD pleine") : "ecriture echouee (FatFs " + String((int)r) + ")";
-    goto done;
-  }
-  r = f_unlink(j->full);
-  if (r != FR_OK && r != FR_NO_FILE) { reason = "remplacement refuse (FatFs " + String((int)r) + ")"; goto done; }
-  r = f_rename(j->temp, j->full);
-  if (r != FR_OK) { reason = "renommage echoue (FatFs " + String((int)r) + ")"; goto done; }
-  ok = true;
-done:
-  heap_caps_free(j);
+/* ONE FILE BEING WRITTEN, in pieces (writeBegin / writeMore / writeEnd) — the sd-card task only.
+ * In PSRAM: a FIL and two long paths, the sd-card task's stack is 8 KB. */
+struct Writer { FIL fil; char full[200]; char temp[208]; bool open; };
+Writer* _w = nullptr;
+
+static String _writeError(FRESULT r, const char* what) {
   if (_writeReset)
-    reason = "la carte SD s'est remise a zero en ecrivant : son alimentation flanche sous le courant "
-             "d'ecriture (module, fils, voir EXIGENCES_PCB) — fichier non ecrit, la SD reste lisible";
-  return ok;
+    return "la carte SD s'est remise a zero en ecrivant : son alimentation flanche sous le courant "
+           "d'ecriture (module, fils, voir EXIGENCES_PCB) — fichier non ecrit, la SD reste lisible";
+  return r == FR_DENIED ? String("carte SD pleine") : String(what) + " (FatFs " + String((int)r) + ")";
+}
+
+bool writeBegin(const char* path, String& reason) {
+  if (!_ready || _pdrv == 0xFF || !path || path[0] != '/') { reason = "carte SD non montee"; return false; }
+  if (!_w) _w = (Writer*)heap_caps_calloc(1, sizeof(Writer), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  if (!_w) { reason = "memoire"; return false; }
+  if (_w->open) { f_close(&_w->fil); f_unlink(_w->temp); _w->open = false; }
+  _writeReset = false;
+  snprintf(_w->full, sizeof _w->full, "%c:%s", (char)('0' + _pdrv), path);
+  snprintf(_w->temp, sizeof _w->temp, "%s.part", _w->full);
+  if (!_makeParents(_w->full)) { reason = "dossier impossible a creer"; return false; }
+  /* WRITTEN BESIDE, THEN SWAPPED: a card pulled out half-way leaves a `.part` and the old file whole. */
+  const FRESULT r = f_open(&_w->fil, _w->temp, FA_WRITE | FA_CREATE_ALWAYS);
+  if (r != FR_OK) { reason = "creation refusee (FatFs " + String((int)r) + ")"; return false; }
+  _w->open = true;
+  return true;
+}
+
+bool writeMore(const uint8_t* data, size_t n, String& reason) {
+  if (!_w || !_w->open) { reason = "aucune ecriture ouverte"; return false; }
+  size_t written = 0;
+  FRESULT r = FR_OK;
+  while (written < n && r == FR_OK) {
+    const UINT step = (UINT)((n - written) < 16384 ? (n - written) : 16384);
+    UINT wrote = 0;
+    r = f_write(&_w->fil, data + written, step, &wrote);
+    if (r == FR_OK && wrote != step) r = FR_DENIED;   // the card is full
+    written += wrote;
+    vTaskDelay(1);                                    // core 0's IDLE task
+  }
+  if (r == FR_OK) return true;
+  f_close(&_w->fil); f_unlink(_w->temp); _w->open = false;
+  reason = _writeError(r, "ecriture echouee");
+  return false;
+}
+
+bool writeEnd(bool commit, String& reason) {
+  if (!_w || !_w->open) { if (commit) reason = "aucune ecriture ouverte"; return !commit; }
+  FRESULT r = commit ? f_sync(&_w->fil) : FR_OK;
+  f_close(&_w->fil);
+  _w->open = false;
+  if (!commit || r != FR_OK) {
+    f_unlink(_w->temp);
+    if (commit) reason = _writeError(r, "ecriture echouee");
+    return !commit;
+  }
+  r = f_unlink(_w->full);
+  if (r != FR_OK && r != FR_NO_FILE) { f_unlink(_w->temp); reason = "remplacement refuse (FatFs " + String((int)r) + ")"; return false; }
+  r = f_rename(_w->temp, _w->full);
+  if (r != FR_OK) { reason = "renommage echoue (FatFs " + String((int)r) + ")"; return false; }
+  return true;
+}
+
+bool writeFile(const char* path, const uint8_t* data, size_t n, String& reason) {
+  if (!writeBegin(path, reason)) return false;
+  if (!writeMore(data, n, reason)) return false;
+  return writeEnd(true, reason);
 }
 bool writeReset() { return _writeReset; }
 uint32_t blocksWritten() { return _blocksWritten; }

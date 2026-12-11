@@ -11,8 +11,9 @@
 //     of storage: same store (SampleStore), same names in the cues. A name that
 //     storage already holds wins. Sounds too long for PSRAM are STREAMED instead
 //     (SdStream.h);
-//   - it WRITES two things: the SFZ kits the editor saves — a `.sfz` or a `.wav` under /sfz
-//     (requestWrite, MESURES §248) — and the externals' reserve, `/externals/*.external` (§427). No delete, no composition or .instrument on the card
+//   - it WRITES three things: the SFZ kits the editor saves — a `.sfz` or a `.wav` under /sfz
+//     (requestWrite, MESURES §248) —, the externals' reserve, `/externals/*.external` (§427), and
+//     a sound sent to /samples, written in pieces (beginSoundWrite, §432). No delete, no composition or .instrument on the card
 //     (CONVERGENCE §9.7, later); the rest is filled from a computer.
 //
 // ITS OWN TASK, never the loop nor the web server. Mounting a card means SPI
@@ -104,6 +105,20 @@ bool   requestPeaks(const char* path, uint32_t dataOffset, uint32_t frames, uint
 int    takePeaks(uint32_t job, Peaks::Result& r, String& path, String& reason);
 bool   requestRead(const char* path, uint32_t& job, String& reason);
 int    takeRead(uint32_t job, uint8_t*& data, size_t& n, String& path, String& reason);
+/* A SOUND WRITTEN TO /samples BY THE NETWORK (MESURES §432) — the same slot, a fourth kind ("sound").
+ * The body is too big to hold whole (a long sound: 11.6 MB), so it is never kept: async_tcp pushes each
+ * piece into a 256 KB ring in PSRAM (pushSoundWrite WAITS, 1 ms at a time, when it is full — TCP then
+ * slows the sender), the task writes it to `/samples/<name>.part`, swaps it in, then declares it to the
+ * sound store like a sound found at mount (a long one is played as a stream). The header is checked
+ * BEFORE (FichiersAPI: 16-bit PCM, mono or stereo). Announced `NIDMI_SD_WRITE:ok|error:<path>`.
+ *   beginSoundWrite: takes the slot for `total` bytes; false with `reason` (card absent, slot busy).
+ *   pushSoundWrite:  async_tcp only; false (with the task's reason) once the job failed.
+ *   abortSoundWrite: the client went away before the last byte — the `.part` is dropped.
+ * The SD is not the flash: writing it does not stop the cache, so it does not wait for the silence;
+ * it shares the bus with the streams — refused while live (the lock: POST /api/fichier is no gesture). */
+bool   beginSoundWrite(const char* name, size_t total, uint32_t& job, String& reason);
+bool   pushSoundWrite(uint32_t job, const uint8_t* data, size_t n, String& reason);
+void   abortSoundWrite(uint32_t job);
 String jobStatus();
 
 // Opens a card file for reading; an empty File when the card is not mounted.

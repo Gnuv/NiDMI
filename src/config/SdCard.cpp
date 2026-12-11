@@ -43,6 +43,21 @@ volatile bool     _wantExternals = false;   // the externals' reserve to index (
 volatile bool     _wantJob     = false;
 volatile bool     _jobIsWrite  = false;
 volatile bool     _jobIsPeaks  = false;     // a waveform (§253): `_peaks` holds it, _jobData stays null
+/* A SOUND WRITTEN IN PIECES (§432): too big to hold whole (11.6 MB is more than the PSRAM), the body
+ * goes through a RING in PSRAM — async_tcp fills it (pushSoundWrite), this task empties it into
+ * `<path>.part`. Counters are absolute (bytes since the start); one writer and one reader each. The
+ * ring is kept once allocated: a producer still pushing after a failure only writes into it. */
+volatile bool     _jobIsStream = false;
+constexpr size_t  RING_BYTES   = 256 * 1024;
+constexpr uint32_t STREAM_IDLE_MS = 10000;  // nothing received for so long: the upload is dropped
+uint8_t*          _ring        = nullptr;
+volatile size_t   _ringIn      = 0;         // written by async_tcp
+volatile size_t   _ringOut     = 0;         // written by this task
+volatile uint32_t _ringInAt    = 0;         // when _ringIn last moved
+volatile bool     _streamAbort = false;     // the client went away before the end
+volatile bool     _streamFailed = false;    // the task gave up: the producer stops at once
+char              _soundName[SampleStore::NOM_MAX] = "";
+volatile bool     _jobStreamed = false;     // the sound written is played as a stream
 Peaks::Result     _peaks;
 uint32_t          _pkOffset = 0, _pkFrames = 0, _pkRate = 0;
 uint8_t           _pkChannels = 1;
@@ -561,18 +576,61 @@ void _readPeaks(String& reason) {
   if (dense && frame < _pkFrames) reason = "lecture incomplete";
 }
 
+/* THE RING EMPTIED INTO THE CARD (§432), then the file swapped in and declared to the sound store —
+ * the same path as a sound copied by hand and found at mount: echantillonArrive(..., fromSdCard), which
+ * streams it if it is long. Heads asked meanwhile are served between two pieces: a write of 11 MB
+ * must not leave a play list without its heads. */
+bool _streamWrite(String& reason) {
+  bool ok = SdSpiDisk::writeBegin(_jobPath, reason);
+  while (ok) {
+    if (_streamAbort) { reason = "envoi interrompu : le client est parti avant la fin"; ok = false; break; }
+    const size_t in = _ringIn, out = _ringOut, avail = in - out;
+    if (out >= _jobBytes) break;
+    if (_wantHeads) { _wantHeads = false; SdStream::loadHeads(); }
+    /* Pieces of 16 KB at least (FatFs writes whole sectors; a few hundred bytes at a time
+     * would cost a sector each), unless the end is there. */
+    if (avail < 16384 && in < _jobBytes) {
+      if (millis() - _ringInAt > STREAM_IDLE_MS) {
+        reason = "envoi arrete : plus rien recu depuis " + String((unsigned)(STREAM_IDLE_MS / 1000)) + " s";
+        ok = false; break;
+      }
+      vTaskDelay(1);
+      continue;
+    }
+    const size_t off = out % RING_BYTES;
+    size_t k = avail < RING_BYTES - off ? avail : RING_BYTES - off;
+    if (k > 32768) k = 32768;
+    ok = SdSpiDisk::writeMore(_ring + off, k, reason);
+    if (!ok) break;
+    __sync_synchronize();
+    _ringOut = out + k;
+  }
+  if (!ok) { _streamFailed = true; String ignored; SdSpiDisk::writeEnd(false, ignored); return false; }
+  if (!SdSpiDisk::writeEnd(true, reason)) { _streamFailed = true; return false; }
+  String why;
+  if (!AudioEngine::echantillonArrive(_soundName, why, true)) {
+    SampleStore::noteRefused(_soundName, why.c_str());
+    reason = "ecrit sur la SD, mais pas jouable : " + why;
+    return false;
+  }
+  const int i = SampleStore::indexDe(_soundName);
+  _jobStreamed = i >= 0 && SampleStore::isStreamed((uint8_t)i);   // played as a stream, never in PSRAM
+  return true;
+}
+
 void _job() {
   const uint32_t t0 = millis();
   String reason;
   bool ok = false;
   if (!_mounted) reason = "carte SD absente ou perdue";
   else if (_jobIsPeaks) { _readPeaks(reason); ok = reason.isEmpty(); }
+  else if (_jobIsStream) ok = _streamWrite(reason);
   else if (_jobIsWrite) ok = SdSpiDisk::writeFile(_jobPath, _jobData, _jobBytes, reason);
   else { _read(reason); ok = reason.isEmpty(); }
   if (_jobIsWrite) {
     heap_caps_free(_jobData);
     _jobData = nullptr;
-    _jobReloaded = ok ? SfzStore::refresh(_jobPath) : 0;
+    if (!_jobIsStream) _jobReloaded = ok ? SfzStore::refresh(_jobPath) : 0;
     if (ok && !strncmp(_jobPath, "/externals/", 11)) _wantExternals = true;   // the reserve grew (§427)
     /* The card reset under the write (its supply sags under the programming current, MESURES
      * §248): the driver initialised it again, but FatFs still holds what it read before and
@@ -825,6 +883,7 @@ static bool _post(bool write, const char* path, uint8_t* data, size_t n, uint32_
   strlcpy(_jobPath, path, sizeof _jobPath);
   _jobIsWrite = write;
   _jobIsPeaks = false;
+  _jobIsStream = false;
   _jobData = data; _jobBytes = n;
   _jobReason[0] = 0; _jobReloaded = 0; _jobMs = 0;
   job = _jobId = _jobId + 1;
@@ -840,6 +899,66 @@ bool requestWrite(const char* path, uint8_t* data, size_t n, uint32_t& job, Stri
   return false;
 }
 
+bool beginSoundWrite(const char* name, size_t total, uint32_t& job, String& reason) {
+  if (!_declared || !_mounted) { reason = "carte SD absente ou perdue"; return false; }
+  if (!name || !total) { reason = "fichier vide"; return false; }
+  if (!_ring) _ring = (uint8_t*)heap_caps_malloc(RING_BYTES, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  if (!_ring) { reason = "memoire : pas de tampon d'envoi en PSRAM"; return false; }
+  const String path = String(FOLDER) + "/" + name;
+  if (path.length() >= sizeof _jobPath || strlen(name) >= sizeof _soundName) { reason = "nom trop long"; return false; }
+  if (!_takeSlot(reason)) return false;
+  strlcpy(_jobPath, path.c_str(), sizeof _jobPath);
+  strlcpy(_soundName, name, sizeof _soundName);
+  _jobIsWrite = true;
+  _jobIsPeaks = false;
+  _jobIsStream = true;
+  _jobData = nullptr; _jobBytes = total;
+  _ringIn = 0; _ringOut = 0; _ringInAt = millis();
+  _streamAbort = false; _streamFailed = false; _jobStreamed = false;
+  _jobReason[0] = 0; _jobReloaded = 0; _jobMs = 0;
+  job = _jobId = _jobId + 1;
+  __sync_synchronize();
+  _wantJob = true;
+  _startTask();
+  return true;
+}
+
+bool pushSoundWrite(uint32_t job, const uint8_t* data, size_t n, String& reason) {
+  uint32_t waitedFrom = 0;
+  while (n) {
+    if (job != _jobId || !_jobIsStream || _jobState != 1 || _streamFailed) {
+      reason = _jobReason[0] ? String(_jobReason) : String("ecriture sur la SD interrompue");
+      return false;
+    }
+    const size_t in = _ringIn, room = RING_BYTES - (in - _ringOut);
+    if (!room) {
+      /* The ring is full: the card writes slower than the network brings. async_tcp waits here
+       * (1 ms at a time, it yields its core) — TCP's window then slows the sender down. */
+      if (!waitedFrom) waitedFrom = millis();
+      if (millis() - waitedFrom > STREAM_IDLE_MS) { reason = "la carte SD n'ecrit plus"; return false; }
+      vTaskDelay(1);
+      continue;
+    }
+    waitedFrom = 0;
+    const size_t off = in % RING_BYTES;
+    size_t k = n < room ? n : room;
+    if (k > RING_BYTES - off) k = RING_BYTES - off;
+    memcpy(_ring + off, data, k);
+    __sync_synchronize();
+    _ringIn = in + k;
+    _ringInAt = millis();
+    data += k; n -= k;
+  }
+  return true;
+}
+
+void abortSoundWrite(uint32_t job) {
+  if (job == _jobId && _jobIsStream && _jobState == 1 && _ringIn < _jobBytes) {
+    _streamAbort = true;
+    if (_taskHandle) xTaskNotifyGive(_taskHandle);
+  }
+}
+
 bool requestRead(const char* path, uint32_t& job, String& reason) {
   return _post(false, path, nullptr, 0, job, reason);
 }
@@ -852,6 +971,7 @@ bool requestPeaks(const char* path, uint32_t dataOffset, uint32_t frames, uint32
   strlcpy(_jobPath, path, sizeof _jobPath);
   _jobIsWrite = false;
   _jobIsPeaks = true;
+  _jobIsStream = false;
   _jobData = nullptr; _jobBytes = (size_t)frames * 2u * channels;
   _pkOffset = dataOffset; _pkFrames = frames; _pkRate = rate; _pkChannels = channels ? channels : 1;
   _jobReason[0] = 0; _jobReloaded = 0; _jobMs = 0;
@@ -897,10 +1017,12 @@ String jobStatus() {
   static const char* const states[] = { "none", "pending", "done", "failed" };
   String r = _jobReason; r.replace("\"", "'");
   String p = _jobPath;   p.replace("\"", "'");
-  return "{\"job\":" + String((unsigned long)_jobId) + ",\"kind\":\"" + (_jobIsPeaks ? "peaks" : _jobIsWrite ? "write" : "read")
+  return "{\"job\":" + String((unsigned long)_jobId) + ",\"kind\":\"" + (_jobIsPeaks ? "peaks" : _jobIsStream ? "sound" : _jobIsWrite ? "write" : "read")
        + "\",\"state\":\"" + states[_jobState & 3]
        + "\",\"path\":\"" + p + "\",\"bytes\":" + String((unsigned)_jobBytes)
        + ",\"ms\":" + String((unsigned long)_jobMs) + ",\"reloaded\":" + String(_jobReloaded)
+       + (_jobIsStream ? ",\"received\":" + String((unsigned)_ringIn) + ",\"written\":" + String((unsigned)_ringOut)
+                         + ",\"streamed\":" + (_jobStreamed ? "true" : "false") : String())
        + ",\"reason\":\"" + r + "\"}";
 }
 

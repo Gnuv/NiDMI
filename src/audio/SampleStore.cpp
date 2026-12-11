@@ -583,6 +583,7 @@ size_t         trames(uint8_t i)    { return lisible(i) ? _ech[i].trames : 0; }
 bool           stereo(uint8_t i)    { return (i < SAMPLES_MAX) ? _ech[i].stereo : false; }
 uint32_t       frequence(uint8_t i) { return (i < SAMPLES_MAX) ? _ech[i].freq   : 48000; }
 bool           isStreamed(uint8_t i)     { return i < SAMPLES_MAX && _ech[i].pret && _ech[i].streamed; }
+bool           fromSdCard(uint8_t i)     { return i < SAMPLES_MAX && _ech[i].pret && _ech[i].sd; }
 uint32_t       dataOffset(uint8_t i)     { return (i < SAMPLES_MAX) ? _ech[i].dataOffset : 0; }
 
 /* Retrouver un echantillon par son NOM — c'est ce que porte une ligne de cue.

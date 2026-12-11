@@ -34,6 +34,13 @@
 // multi-secteurs d'ici faisait tomber la carte —, GET /api/sd/job dit ou elle en
 // est, GET /api/sd/read?job= sert ce qu'elle a lu (une ecriture est annoncee aussi :
 // NIDMI_SD_WRITE). Pas de suppression sur la SD.
+//
+// UN SON ENVOYE A LA SD (MESURES §432). POST volume=sd&nom=<son>.wav (ou /samples/<son>.wav) : le
+// son va dans /samples de la SD, comme un son copie a la main, et la carte le joue — en flux s'il
+// est long. Le corps n'est JAMAIS garde entier (11,6 Mo depassent la PSRAM) : chaque morceau passe
+// par l'anneau de SdCard::pushSoundWrite, la tache `sd-card` l'ecrit a cote en `.part`, puis
+// l'echange. L'en-tete est verifie AVANT d'ecrire (PCM 16 bits, mono ou stereo) ; un nom que
+// storage porte est refuse (storage l'emporterait). 202, puis GET /api/sd/job.
 #include "APICommon.h"
 #include "../config/StorageIndex.h"
 #include "../config/Library.h"
@@ -332,6 +339,32 @@ bool cheminKit(const String& c, String& raison) {
   return true;
 }
 
+/* A SOUND FOR /samples OF THE SD (§432): a bare name (`x.wav`) or `/samples/x.wav`. `base` gets the bare
+ * name. False when `nom` is something else (a kit's file: cheminKit). */
+bool cheminSonSd(const String& nom, String& base) {
+  String bas = nom; bas.toLowerCase();
+  if (!bas.endsWith(".wav")) return false;
+  const String dossier = String(SdCard::FOLDER) + "/";
+  if (nom.startsWith(dossier)) base = nom.substring(dossier.length());
+  else if (nom.indexOf('/') < 0) base = nom;
+  else return false;
+  return base.indexOf('/') < 0;
+}
+
+/* What the body callback knows of a sound being sent to the SD (§432), kept in request->_tempObject
+ * (PSRAM; the request frees it). Its first HEAD bytes are held to check the header before anything is
+ * written; after that every piece goes straight to the card's ring. */
+struct EnvoiSonSd {
+  static constexpr size_t HEAD = 4096;
+  uint32_t job;
+  bool     commence;     // the job is open, the pieces go to the ring
+  int      code;         // a refusal (its HTTP status), 0 when none
+  size_t   recus;
+  size_t   tete;
+  char     raison[200];
+  uint8_t  entete[HEAD];
+};
+
 /* A WAV the SFZ store can read: RIFF/WAVE, PCM 16 bits, mono or stereo. */
 bool wavJouable(const uint8_t* d, size_t n, String& raison) {
   if (n < 44 || memcmp(d, "RIFF", 4) || memcmp(d + 8, "WAVE", 4)) { raison = "pas un fichier WAV"; return false; }
@@ -349,6 +382,57 @@ bool wavJouable(const uint8_t* d, size_t n, String& raison) {
     p += 8 + taille + (taille & 1);
   }
   raison = "WAV sans bloc fmt"; return false;
+}
+
+/* ONE PIECE OF A SOUND SENT TO THE SD (§432) — async_tcp. Refuses with a reason kept for the final
+ * handler; never keeps more than the header. */
+void envoyerSonSd(AsyncWebServerRequest* request, const String& base, uint8_t* data, size_t len,
+                  size_t index, size_t total) {
+  EnvoiSonSd* e = (EnvoiSonSd*)request->_tempObject;
+  if (index == 0 && !e) {
+    e = (EnvoiSonSd*)heap_caps_calloc(1, sizeof(EnvoiSonSd), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    request->_tempObject = e;
+    if (!e) return;                                // 400 at the end
+    String raison;
+    if (!total) { e->code = 400; raison = "fichier vide"; }
+    else if (!SampleStore::nomValide(base.c_str(), raison)) e->code = 400;
+    else if (!SdCard::mounted()) { e->code = 409; raison = "carte SD absente ou perdue"; }
+    else {
+      const int i = SampleStore::indexDe(base.c_str());
+      if (i >= 0 && !SampleStore::fromSdCard((uint8_t)i)) {
+        e->code = 409;
+        raison = "un son de ce nom est dans la memoire interne : il l'emporterait sur celui de la SD";
+      }
+    }
+    if (e->code) strlcpy(e->raison, raison.c_str(), sizeof e->raison);
+  }
+  if (!e || e->code) return;
+  if (index != e->recus) { e->code = 400; strlcpy(e->raison, "morceaux dans le desordre", sizeof e->raison); return; }
+  e->recus += len;
+  String raison;
+  if (!e->commence) {
+    /* The header first: nothing is written before it says the card will play it. */
+    const size_t prendre = len < EnvoiSonSd::HEAD - e->tete ? len : EnvoiSonSd::HEAD - e->tete;
+    memcpy(e->entete + e->tete, data, prendre);
+    e->tete += prendre;
+    data += prendre; len -= prendre;
+    if (e->tete < EnvoiSonSd::HEAD && e->recus < total) return;
+    if (!wavJouable(e->entete, e->tete, raison)) {
+      e->code = 422; strlcpy(e->raison, raison.c_str(), sizeof e->raison); return;
+    }
+    if (!SdCard::beginSoundWrite(base.c_str(), total, e->job, raison)) {
+      e->code = 409; strlcpy(e->raison, raison.c_str(), sizeof e->raison); return;
+    }
+    e->commence = true;
+    const uint32_t job = e->job;
+    request->onDisconnect([job]() { SdCard::abortSoundWrite(job); });   // no effect once all is received
+    if (!SdCard::pushSoundWrite(job, e->entete, e->tete, raison)) {
+      e->code = 500; strlcpy(e->raison, raison.c_str(), sizeof e->raison); return;
+    }
+  }
+  if (len && !SdCard::pushSoundWrite(e->job, data, len, raison)) {
+    e->code = 500; strlcpy(e->raison, raison.c_str(), sizeof e->raison);
+  }
 }
 
 }  // namespace
@@ -568,6 +652,17 @@ void setupFichiersAPI(AsyncWebServer& server) {
     [](AsyncWebServerRequest* request) {
       const String nom = request->hasParam("nom") ? request->getParam("nom")->value() : String();
       String raison;
+      String baseSon;
+      if (volumeSd(request) && cheminSonSd(nom, baseSon)) {
+        /* A sound for /samples (§432): the body already went to the card, piece by piece. */
+        EnvoiSonSd* e = (EnvoiSonSd*)request->_tempObject;
+        if (!e) { repondre(request, 400, "corps vide"); return; }
+        if (e->code) { repondre(request, e->code, e->raison); return; }
+        if (!e->commence || e->recus != request->contentLength()) { repondre(request, 400, "corps incomplet"); return; }
+        request->send(202, "application/json", "{\"status\":\"pending\",\"job\":" + String((unsigned long)e->job)
+                      + ",\"chemin\":\"" + String(SdCard::FOLDER) + "/" + baseSon + "\"}");
+        return;
+      }
       if (volumeSd(request)) {
         /* A kit's file (§248): the body is in PSRAM, the sd-card task writes it. */
         uint8_t* corps = (uint8_t*)request->_tempObject;
@@ -638,6 +733,11 @@ void setupFichiersAPI(AsyncWebServer& server) {
     nullptr,
     [](AsyncWebServerRequest* request, uint8_t* data, size_t len, size_t index, size_t total) {
       const String nom = request->hasParam("nom") ? request->getParam("nom")->value() : String();
+      String baseSon;
+      if (volumeSd(request) && cheminSonSd(nom, baseSon)) {
+        envoyerSonSd(request, baseSon, data, len, index, total);
+        return;
+      }
       if (volumeSd(request)) {
         const size_t max = maxSd(nom);
         if (index == 0 && total && total <= max
