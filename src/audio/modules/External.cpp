@@ -3,6 +3,7 @@
 #include "Imports.h"
 #include "../Instruments.h"
 #include "../Effects.h"
+#include "../PsramArray.h"
 #include "../ProcessCosts.h"
 #include "../../config/EcrituresDifferees.h"
 #include "../../config/StorageIndex.h"
@@ -81,8 +82,9 @@ struct Slot {
   int64_t       loadUs = 0;
   size_t        psramTaken = 0;
   bool          stored = false;     // a module of its own: its image is kept in storage
+  uint32_t      usedMs = 0;         // the last time the cue that plays or the armed cue named it (§431)
 };
-Slot slots[EXTERNALS_MAX];
+Slot (&slots)[EXTERNALS_MAX] = psramArray<Slot, EXTERNALS_MAX>();   // in PSRAM (§431)
 const Module* volatile standingInst[INST_COUNT > 0 ? INST_COUNT : 1] = {};
 const Module* volatile standingFx[FX_COUNT > 0 ? FX_COUNT : 1] = {};
 
@@ -491,46 +493,77 @@ String paramOf(const String& params, const char* key) {
   }
   return String();
 }
+/* The module ids a cue's parameters name (fx=, inst=), each once, into `ids`; `shelfOnly`: those the
+ * card stores alone (under the Guard). */
+void idsOf(const String& params, std::vector<String>& ids, bool shelfOnly) {
+  for (const char* key : {"fx", "inst"}) {
+    const String list = paramOf(params, key);
+    for (int at = 0; at < (int)list.length();) {
+      int end = list.indexOf(',', at);
+      if (end < 0) end = list.length();
+      String item = list.substring(at, end);
+      item.trim();
+      const int colon = item.indexOf(':');
+      const String id = colon < 0 ? item : item.substring(0, colon);
+      if (id.length() && (!shelfOnly || shelved(id.c_str())) && std::find(ids.begin(), ids.end(), id) == ids.end())
+        ids.push_back(id);
+      at = end + 1;
+    }
+  }
+}
 std::vector<String> named() {
   std::vector<String> ids;
   const int n = Cues::nombre();
   for (int i = 0; i < n; i++) {
     Cues::Cue c;
-    if (!Cues::lire(i, c)) continue;
-    for (const char* key : {"fx", "inst"}) {
-      const String list = paramOf(c.params, key);
-      for (int at = 0; at < (int)list.length();) {
-        int end = list.indexOf(',', at);
-        if (end < 0) end = list.length();
-        String item = list.substring(at, end);
-        item.trim();
-        const int colon = item.indexOf(':');
-        const String id = colon < 0 ? item : item.substring(0, colon);
-        if (shelved(id.c_str()) && std::find(ids.begin(), ids.end(), id) == ids.end()) ids.push_back(id);
-        at = end + 1;
-      }
-    }
+    if (Cues::lire(i, c)) idsOf(c.params, ids, true);
+  }
+  return ids;
+}
+/* WHAT THE CARD LOADS (§431): the externals of the cue that plays, of the ARMED cue — the one GO plays —
+ * and of a cue a jump waits for. Not every cue of the composition: a long piece that changes engine at
+ * every cue names as many as it likes. Under the Guard. */
+std::vector<String> wanted() {
+  std::vector<String> ids;
+  int idx[3];
+  Cues::preparedIndices(idx);
+  for (int i : idx) {
+    Cues::Cue c;
+    if (i >= 0 && Cues::lire(i, c)) idsOf(c.params, ids, true);
   }
   return ids;
 }
 
 /* A place for one more external: a free one, or one whose external none of `keep` is and no cue
  * holds — unloaded. False if none. */
-bool makeRoom(const std::vector<String>& keep) {
-  for (Slot& z : slots) if (!z.data) return true;
-  for (Slot& z : slots) {
-    if (z.builtin || std::find(keep.begin(), keep.end(), String(z.loaded.id)) != keep.end()) continue;
-    if (!releaseVoices(z)) continue;
-    const String gone = z.loaded.id;
-    z.ready = false;
+/* Unload the external none of `keep` is, no cue holds, the least recently named (§431). False if none. */
+bool evictOne(const std::vector<String>& keep) {
+  bool tried[EXTERNALS_MAX] = {};
+  for (;;) {
+    Slot* pick = nullptr;
+    for (Slot& z : slots) {
+      if (!z.data || z.builtin || tried[&z - slots] || std::find(keep.begin(), keep.end(), String(z.loaded.id)) != keep.end()) continue;
+      if (!pick || (int32_t)(z.usedMs - pick->usedMs) < 0) pick = &z;
+    }
+    if (!pick) return false;
+    tried[pick - slots] = true;
+    if (!releaseVoices(*pick)) continue;   // a voice of a slot still holds it: the next one
+    const String gone = pick->loaded.id;
+    pick->ready = false;
     __sync_synchronize();
     vTaskDelay(pdMS_TO_TICKS(20));   // a block the audio task may still be in has ended
-    release(z);
-    NIDMI_WEB_LOG("[externals] %s déchargé : la composition ouverte ne le nomme pas", gone.c_str());
+    release(*pick);
+    NIDMI_WEB_LOG("[externals] %s déchargé : ni la cue qui joue ni la cue armée ne le nomment", gone.c_str());
     return true;
   }
-  return false;
 }
+bool makeRoom(const std::vector<String>& keep) {
+  for (Slot& z : slots) if (!z.data) return true;
+  return evictOne(keep);
+}
+/* PSRAM KEPT FREE (§431): an external loads only while this much stays — the least recently named
+ * ones go first. Kits, clip heads and samples live there too. */
+constexpr size_t PSRAM_MARGIN = 1024 * 1024;
 
 /* An image of the SD card's reserve, read whole into PSRAM: 16 KB at a time, a tick's pause after each (core 0's
  * IDLE task). From the sd-card task (its index) or the storage task (loading) — never async_tcp nor the loop. */
@@ -573,29 +606,66 @@ bool loadStored(Stored& x) {
  * names but a voice of the playing cue still holds — freed when that cue leaves. Tried again by retryTick. */
 volatile bool waiting = false;
 
-/* The externals the open composition names, loaded. Under the Guard. */
+/* What a jump waits for (§431): each follow done says the request it served, and what is loaded is
+ * published for the sequencer, which never takes the Guard. */
+volatile uint32_t requested = 0, served = 0;
+/* One follow queued at a time (§431): a script that arms another cue every 100 ms asks ten times a second —
+ * the follow that runs serves the last wish, the others are not queued behind it. */
+volatile bool followQueued = false;
+portMUX_TYPE loadedMux = portMUX_INITIALIZER_UNLOCKED;
+constexpr uint8_t ID_MAX = 40;
+struct Id { char s[ID_MAX]; };
+Id (&loadedIds)[EXTERNALS_MAX] = psramArray<Id, EXTERNALS_MAX>();    // loaded, of their own
+void publishLoaded() {
+  portENTER_CRITICAL(&loadedMux);   // nothing below allocates
+  uint8_t n = 0;
+  for (const Slot& z : slots)
+    if (z.data && !z.builtin && z.ready && n < EXTERNALS_MAX) strlcpy(loadedIds[n++].s, z.loaded.id, ID_MAX);
+  for (; n < EXTERNALS_MAX; n++) loadedIds[n].s[0] = 0;
+  portEXIT_CRITICAL(&loadedMux);
+}
+
+/* The externals of the cue that plays, of the armed cue, of the cue a jump waits for — loaded (§431). The
+ * least recently named go when a place or the PSRAM is short. Under the Guard. */
 void followLocked() {
-  const std::vector<String> want = named();
+  const uint32_t serving = requested;
+  const std::vector<String> want = wanted();
+  const uint32_t now = millis();
+  for (Slot& z : slots)
+    if (z.data && !z.builtin && std::find(want.begin(), want.end(), String(z.loaded.id)) != want.end()) z.usedMs = now;
   bool wait = false;
   for (const String& id : want) {
+    if (requested != serving && followQueued) break;   // armed elsewhere meanwhile: the next follow serves it
     Stored* x = shelved(id.c_str());
     if (!x || x->refused.length() || slotOf(id.c_str())) continue;
-    if (!makeRoom(want)) {
+    bool room = makeRoom(want);
+    while (room && heap_caps_get_free_size(MALLOC_CAP_SPIRAM) < x->bytes + PSRAM_MARGIN && evictOne(want)) {}
+    if (room && heap_caps_get_free_size(MALLOC_CAP_SPIRAM) < x->bytes + PSRAM_MARGIN) {
+      const String why = "PSRAM : " + String((unsigned)(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024)) +
+                         " Ko libres, il en faut " + String((unsigned)((x->bytes + PSRAM_MARGIN) / 1024)) + " (1 Mo reste libre)";
+      if (x->failed != why) NIDMI_WEB_LOG("[externals] %s non chargé : %s", id.c_str(), why.c_str());
+      x->failed = why;
+      continue;
+    }
+    if (!room) {
       const size_t mine = std::count_if(want.begin(), want.end(), [](const String& w) { return shelved(w.c_str()) && !shelved(w.c_str())->refused.length(); });
-      // More than the places: said. Fewer: a place is held by one no cue names any more, until its cue leaves.
-      const String why = mine > EXTERNALS_MAX ? String("la composition en nomme plus de ") + EXTERNALS_MAX
-                                               : String("en attente d'une place : la cue qui joue tient encore un external qu'elle ne nomme plus");
+      // More than the places: said. Fewer: a place is held by one a voice of a slot still holds, until it leaves.
+      const String why = mine > EXTERNALS_MAX ? String("la cue qui joue et la cue armée en nomment plus de ") + EXTERNALS_MAX
+                                               : String("en attente d'une place : une cue qui sonne encore tient les autres");
       if (x->failed != why) NIDMI_WEB_LOG("[externals] %s non chargé : %s", id.c_str(), why.c_str());
       x->failed = why;
       if (mine <= EXTERNALS_MAX) wait = true;
       continue;
     }
-    loadStored(*x);
+    if (loadStored(*x)) if (Slot* z = slotOf(id.c_str())) z->usedMs = now;
   }
+  publishLoaded();
+  served = serving;
   waiting = wait;
   readRecord();
+  const std::vector<String> names = named();   // the record is the composition's, every cue
   bool dirty = false;
-  for (const String& id : want) {
+  for (const String& id : names) {
     Stored* x = shelved(id.c_str());
     if (!x || x->refused.length()) continue;
     auto r = std::find_if(record.begin(), record.end(), [&](const std::pair<String, uint32_t>& e) { return e.first == id; });
@@ -610,7 +680,7 @@ void followLocked() {
   }
   const size_t had = record.size();
   record.erase(std::remove_if(record.begin(), record.end(), [&](const std::pair<String, uint32_t>& e) {
-    return std::find(want.begin(), want.end(), e.first) == want.end(); }), record.end());
+    return std::find(names.begin(), names.end(), e.first) == names.end(); }), record.end());
   if (dirty || record.size() != had) writeRecord();
 }
 
@@ -668,6 +738,7 @@ void boot() {
   }
 }
 void followJob() {
+  followQueued = false;   // a wish from now on queues the next follow
   Guard g;
   followLocked();
 }
@@ -822,7 +893,7 @@ bool load(const uint8_t* image, size_t len, String& id, String& reason, bool* lo
   if ((reason = clash(id, role, names)).length()) return false;
   if (!roomFor(len, id, reason)) return false;
   const bool was = slotOf(id.c_str()) != nullptr;
-  if (was || makeRoom(named())) {
+  if (was || makeRoom(wanted())) {
     if (!loadImage(image, len, id, reason)) return false;
     if (loaded) *loaded = true;
   }
@@ -898,6 +969,28 @@ void begin(bool restoreStored) {
 
 void follow() {
   StorageIndex::run(followJob, true);
+}
+
+uint32_t prepare() {
+  const uint32_t seq = ++requested;
+  if (!__atomic_exchange_n(&followQueued, true, __ATOMIC_SEQ_CST)) StorageIndex::run(followJob, false);
+  return seq;
+}
+
+bool readyFor(const String& params, uint32_t seq) {
+  if (seq && (int32_t)(served - seq) >= 0) return true;   // the follow that served it is done, loaded or not (0: ask only)
+  std::vector<String> ids;
+  idsOf(params, ids, false);
+  for (const String& id : ids) {
+    uint8_t bi = 0;
+    if (builtinOf(id.c_str(), bi)) continue;
+    bool there = false;
+    portENTER_CRITICAL(&loadedMux);
+    for (const Id& x : loadedIds) if (!strcmp(x.s, id.c_str())) { there = true; break; }
+    portEXIT_CRITICAL(&loadedMux);
+    if (!there) return false;
+  }
+  return true;
 }
 
 void retryTick(uint32_t nowMs) {
@@ -1013,6 +1106,9 @@ String status() {
   j += "],\"named\":[";
   first = true;
   for (const String& id : named()) { j += (first ? "\"" : ",\"") + id + "\""; first = false; }
+  j += "],\"wanted\":[";   // the cue that plays, the armed one, a jump's target (§431)
+  first = true;
+  for (const String& id : wanted()) { j += (first ? "\"" : ",\"") + id + "\""; first = false; }
   j += "],\"boot\":" + (restoreSkipped ? String("\"skipped\"") : "[" + restored + "]");
   j += ",\"psram_free\":" + String((unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM)) + "}";
   return j;

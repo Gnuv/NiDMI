@@ -98,6 +98,17 @@ bool  aller(int index);    // saut direct
 /* A GO by hand to cue N (§329): held for the barline when the cue that plays is measured and asks
  * for it — like suivant() ; otherwise the jump, at once. */
 bool  go(int index);
+/* THE ARMED CUE (MESURES §431): the cue GO plays, and the one the card PREPARES while this one plays
+ * — its externals loaded, its kits read, its play lists' heads. By default the next in the list; the
+ * cue's own `next=N`; armed by a script (s("sys.armcue", N)) or the app (POST /api/cues/arm). -1:
+ * back to the cue's own next one. False: out of the list. */
+bool  armer(int index);
+int   armee();             // the armed cue, -1 none (the end of a list that does not loop)
+/* A jump to a cue whose externals are not loaded WAITS (§431): the cue that plays goes on, then the
+ * cross-fade starts — at most 3 s. The cue it waits for, -1 none. */
+int   enAttente();
+/* The cue that plays, the armed one, a jump's target (-1: none) — lock-free, for the externals. */
+void  preparedIndices(int out[3]);
 bool  placeHead(int index);   // the head on cue N, nothing applied: the next PLAY plays it (resume after a crash, §244)
 void  boucle();            // appelee par nidmi_loop : avance les cues minutees
 
@@ -126,7 +137,8 @@ void  restaurerOptions();
  * l'index de la cue que GO jouerait, -1 s'il n'y en a pas (fin de liste). */
 struct Etat {
   bool lecture, pause, boucle, auDemarrage;
-  int  index, suivante, nombre;
+  int  index, suivante, nombre;   // suivante: the ARMED cue (§431)
+  int  attente = -1;               // a jump's target that waits for its externals, -1 none (§431)
   /* A measured cue that plays (§329), said again on each beat: its tempo in quarter notes, one
    * beat of its signature in ms, its bar and its beat from 1. All 0 otherwise. */
   float bpm, beatMs;

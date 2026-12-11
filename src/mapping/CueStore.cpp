@@ -17,6 +17,8 @@
 #include <esp_heap_caps.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
+#include "../audio/modules/External.h"   // the armed cue's externals (§431)
+#include "../server/WebDebugConsole.h"
 #include "../diag/Chronos.h"     // le retard des cues minutees, et ce que coute une cue (§172)
 #include <Preferences.h>          // les options du transport (§181)
 #include <esp_timer.h>            // the measured cue counts in microseconds (§329)
@@ -101,6 +103,23 @@ int64_t  _goAtUs = 0;            // when it leaves
 /* THE DATED GO (gotoAt, PROPOSITION_HORLOGE.md §6.4): the cue (-1: the next), whether it plays,
  * the instant in local µs. -2: none. */
 int      _datedTarget = -2;
+/* ── THE ARMED CUE (MESURES §431) ──────────────────────────────────────────────
+ * The cue GO plays — and the one the card PREPARES while this one plays: its externals loaded, its
+ * kits read, the heads of its play lists. By default the next in the list (the first after the last
+ * if the list loops); a cue may name another (`next=N`, the app's option « Suivante »); a script
+ * arms one (s("sys.armcue", N)), the app too (POST /api/cues/arm — clicking a cue in the list). GO
+ * always plays it: what will play next is known, and ready, though the order needs not be linear.
+ * A jump elsewhere (goto, sys.cue) still goes — it waits for what it needs (below). */
+int      _armeCue = -1;          // the cue's own `next=` (an index), -1: the next in the list
+int      _arme = -1;             // armed by hand or by a script since the cue arrived; -1: _armeCue
+/* A JUMP THAT WAITS (§431): its cue names externals not loaded yet (a jump to a cue not armed). The
+ * cue that plays goes on playing — no hole — until they are there, then the cross-fade starts as
+ * always. Three seconds at most: past them it goes, said. */
+int      _pending = -1;
+uint32_t _pendingSinceMs = 0, _pendingSeq = 0;
+constexpr uint32_t PENDING_MAX_MS = 3000;
+/* For the externals (External::wanted), which never take the sequencer's lock. */
+volatile int _prepared[3] = {-1, -1, -1};
 bool     _datedPlay = false;
 int64_t  _datedAtUs = 0;
 
@@ -284,7 +303,8 @@ namespace {
  * spans the cues; to load it ahead, it is muted on the cue before. The leaving cue's kit stays
  * while its slot sounds (an engine holds it, SfzStore). It was "every kit the LIST names": with
  * two big kits in a list, the second never found room. */
-static String _kitsCue;
+static String _kitsCue;          // the kits kept: the cue's own, then the armed cue's (§431)
+static String _kitsPropres;      // the cue's own: those it plays, then its sfzpre=
 static String _sfzEmployes() { return _kitsCue; }
 
 /* ── THE CUE SLOTS (MESURES §212) ─────────────────────────────────────────
@@ -335,6 +355,56 @@ static String _field(const String& list, uint8_t i) {
   f.trim();
   return f;
 }
+/* A cue's own next one: `next=N` (1 = the first), -1 none — the next in the list then. */
+static int _nextOf(const Cue& c) {
+  const String v = _valeurDe(c.params, "next");
+  const int n = v.length() ? v.toInt() : 0;
+  return (n >= 1 && n <= nombre()) ? n - 1 : -1;
+}
+static int _armedIndex() {
+  const int n = nombre();
+  if (n <= 0) return -1;
+  const int a = _arme >= 0 ? _arme : _armeCue;
+  if (a >= 0 && a < n) return a;
+  return (_index + 1 < n) ? _index + 1 : (_boucle ? 0 : -1);
+}
+/* The kits a cue plays, those KITS_PER_SLOT a slot takes (§234). */
+static String _kitsJoues(const Cue& c) {
+  const String joues = _valeurDe(c.params, "sfz");
+  String out;
+  for (uint8_t i = 0; i < AudioEngine::KITS_PER_SLOT; i++) {
+    const String k = _field(joues, i);
+    if (k.length()) out += (out.length() ? "," : "") + k;
+  }
+  return out;
+}
+static String _kitsAvecArmee() {
+  String all = _kitsPropres;
+  const int a = _armedIndex();
+  Cue n;
+  if (a >= 0 && a != _index && lire(a, n)) {
+    const String k = _kitsJoues(n);
+    if (k.length()) all += (all.length() ? "," : "") + k;
+  }
+  return all;
+}
+/* What the armed cue needs, prepared while this one plays — its externals (in the storage task), its
+ * kits (in the SD card's), the heads of its play lists marked « Précharger ». Never waits. */
+static void _prepareArmed() {
+  const int a = _armedIndex();
+  _prepared[0] = _index; _prepared[1] = a; _prepared[2] = _pending;
+  Modules::External::prepare();
+  const String kits = _kitsAvecArmee();
+  if (kits != _kitsCue) {
+    _kitsCue = kits;
+    if (_kitsCue.length() || SfzStore::enMemoire()) SfzStore::entretenir(_kitsCue);
+  }
+  Cue next;
+  /* ALWAYS called: an armed cue that wants none CLEARS the previous preload. */
+  if (a >= 0 && a != _index && lire(a, next) && next.engine == -2) AudioEngine::preloadLists(next.params);
+  else AudioEngine::preloadLists(String());
+}
+
 
 /* THE ARRIVING SLOT'S ROUTING (§221, §230), posted before it plays (§238): the group of each
  * instrument block — grp=<bloc>:<group>,…, a block it does not place is in group 0 — and the
@@ -454,13 +524,9 @@ void _appliquer(const Cue& c) {
    * kit that is leaving frees room: the wish waits; one the cue keeps does not). */
   {
     const String tenus = _valeurDe(c.params, "sfzpre");
-    const String joues = _valeurDe(c.params, "sfz");
-    _kitsCue = "";
-    for (uint8_t i = 0; i < AudioEngine::KITS_PER_SLOT; i++) {   // the ones it plays: a third is not loaded (§234)
-      const String k = _field(joues, i);
-      if (k.length()) _kitsCue += (_kitsCue.length() ? "," : "") + k;
-    }
-    if (tenus.length()) _kitsCue += (_kitsCue.length() ? "," : "") + tenus;
+    _kitsPropres = _kitsJoues(c);
+    if (tenus.length()) _kitsPropres += (_kitsPropres.length() ? "," : "") + tenus;
+    _kitsCue = _kitsAvecArmee();   // and the armed cue's, read while this one plays (§431)
     if (_kitsCue.length() || SfzStore::enMemoire()) SfzStore::entretenir(_kitsCue);
   }
   AudioEngine::HandOver suite;
@@ -708,21 +774,9 @@ void _appliquer(const Cue& c) {
                              etatAutre == AudioEngine::SLOT_SORTANT ? (int8_t)autre : (int8_t)-1);
   }
 
-  /* "PRELOAD" (a playlist block's option), on EVERY cue — a silent cue prepares the next
-   * one too. The NEXT cue — the one GO would play, the first after the last if the list
-   * loops — gets the heads of its marked lists read ahead. We do not know where the user
-   * will go (jumps are free): it is an OPTION, per block, for linear compositions. The
-   * budget bounds it (SdStream.h); if we jump elsewhere, these heads evict themselves. */
-  {
-    const int n = nombre();
-    const int nextIndex = (n <= 0) ? -1 : ((_index + 1 < n) ? _index + 1 : (_boucle ? 0 : -1));
-    /* ALWAYS called: a next cue that wants none CLEARS the previous preload. */
-    Cue next;
-    if (nextIndex >= 0 && nextIndex != _index && lire(nextIndex, next) && next.engine == -2)
-      AudioEngine::preloadLists(next.params);
-    else
-      AudioEngine::preloadLists(String());
-  }
+  /* THE ARMED CUE, PREPARED (§431) — on EVERY cue, a silent one too: its externals, its kits (above),
+   * and the heads of its play lists marked « Précharger ». */
+  _prepareArmed();
 
   /* THE CURVES AT t = 0 (§274), once the cue's voices, kits and effects are there: they began at
    * the cue's own values until the loop's first tick, 20 ms later. */
@@ -834,6 +888,10 @@ void recharger() {
   _lecture = false;
   _dureeCourante = 0.0f;
   _oublierCourbes();
+  _pending = -1; _arme = -1;
+  Cue c;
+  _armeCue = lire(0, c) ? _nextOf(c) : -1;
+  _prepareArmed();
   _annoncer();
 }
 
@@ -933,6 +991,14 @@ bool ecrireTout(const String& contenuTexte) {
   {
     VerrouSeq verrou;
     if (_index >= total) _index = (total > 0) ? total - 1 : 0;
+    /* The armed cue as the new list says it (§431): the cue's own `next=`, an arming past the end forgotten. */
+    {
+      Cue h;
+      _armeCue = lire(_index, h) ? _nextOf(h) : -1;
+      if (_arme >= total) _arme = -1;
+      if (_pending >= total) { _pending = -1; _prepared[2] = -1; }
+      _prepareArmed();
+    }
     /* THE RELEASE OF THE CUE THAT PLAYS, as the new list says it (§239). Kept when the cue
      * arrived, it ignored an edit made while it played: a Release set on the cue being played
      * only counted once that cue was played again, and the next GO still cut it in 10 ms. */
@@ -1023,7 +1089,8 @@ static void _fillEtat(Etat& e) {
   const int n = nombre();
   e.lecture = _lecture; e.pause = _enPause; e.boucle = _boucle; e.auDemarrage = _auDemarrage;
   e.index = _index; e.nombre = n;
-  e.suivante = (n <= 0) ? -1 : ((_index + 1 < n) ? _index + 1 : (_boucle ? 0 : -1));
+  e.suivante = _armedIndex();     // the ARMED cue: what GO plays (§431)
+  e.attente = _pending;
   e.bpm = 0.0f; e.beatMs = 0.0f; e.bar = 0; e.beat = 0;
   if (_meter.on && (_lecture || _enPause)) {
     const int64_t beats = (int64_t)((double)_meterElapsedUs() / _meter.beatUs);
@@ -1046,21 +1113,25 @@ static void _annoncer() {
     _rappelEtat(e);
   }
   if (!nidmi_ws_quelqu_un_ecoute()) return;   // personne n'ecoute : rien a dire
-  char trame[112];
+  char trame[128];
   /* CINQ CHAMPS : le dernier dit GELEE. Ajoute en queue — l'app destructure,
    * une trame a quatre champs reste donc lisible par une app a jour.
    * SIX AND SEVEN (§329): a measured cue's seconds since its first barline, and the GO it holds. */
-  snprintf(trame, sizeof trame, "NIDMI_CUE:%d\x1f%s\x1f%.2f\x1f%d\x1f%s\x1f%.3f\x1f%s",
+  /* EIGHT AND NINE (§431): the ARMED cue — what GO plays, -1 none — and the cue a jump waits for (-1). */
+  snprintf(trame, sizeof trame, "NIDMI_CUE:%d\x1f%s\x1f%.2f\x1f%d\x1f%s\x1f%.3f\x1f%s\x1f%d\x1f%d",
            _index, _lecture ? "1" : "0", restantSec(), n,
-           _enPause ? "1" : "0", (double)_meterElapsedUs() / 1000000.0, _goHeld >= 0 ? "1" : "0");
+           _enPause ? "1" : "0", (double)_meterElapsedUs() / 1000000.0, _goHeld >= 0 ? "1" : "0",
+           _armedIndex(), _pending);
   nidmi_ws_pousser(trame);
 }
 
-bool aller(int index) {
-  VerrouSeq verrou;
-  Cue c;
-  if (!lire(index, c)) return false;
+/* ── THE ARMED CUE (§431) ─────────────────────────────────────────────────── */
+/* The cue, applied now: its externals are there, or it waited long enough. */
+static bool _allerMaintenant(int index, const Cue& c) {
+  _pending = -1;
   _index = index;
+  _armeCue = _nextOf(c);   // its own next one; an arming by hand or by a script was the cue before's
+  _arme = -1;
   /* The clock of the cue that played, for its curves in its Release (§274); paused, it stood still. */
   _debutAvantMs = _enPause ? millis() - _ecouleMs : _debutMs;
   _dureeAvant = _lecture ? _dureeCourbes : 0.0f;
@@ -1078,11 +1149,50 @@ bool aller(int index) {
   return true;
 }
 
+bool aller(int index) {
+  VerrouSeq verrou;
+  Cue c;
+  if (!lire(index, c)) return false;
+  /* A JUMP THAT WAITS (§431): its externals are not loaded — a cue nobody armed. The cue that plays goes
+   * on until they are (boucle()), then the cross-fade as always; never a hole. */
+  if (!Modules::External::readyFor(c.params, 0)) {
+    if (_pending != index) {
+      _pending = index;
+      _pendingSinceMs = millis();
+      _prepared[2] = index;
+      _pendingSeq = Modules::External::prepare();
+      NIDMI_WEB_LOG("[cues] la cue %d attend ses externals : la cue %d continue de jouer", index + 1, _index + 1);
+      _annoncer();
+    }
+    return true;
+  }
+  return _allerMaintenant(index, c);
+}
+
+bool armer(int index) {
+  VerrouSeq verrou;
+  const int n = nombre();
+  if (index >= n || index < -1) return false;
+  _arme = index;                  // -1: the cue's own next one again
+  _prepareArmed();
+  _annoncer();
+  NIDMI_WEB_LOG("[cues] cue armee : %d", _armedIndex() + 1);
+  return true;
+}
+
+int armee() { VerrouSeq verrou; return _armedIndex(); }
+int enAttente() { VerrouSeq verrou; return _pending; }
+void preparedIndices(int out[3]) { for (int i = 0; i < 3; i++) out[i] = _prepared[i]; }
+
 bool placeHead(int index) {
   VerrouSeq verrou;
   if (index < 0 || index >= nombre()) return false;
   _index = index;
   _enPause = false;
+  _pending = -1; _arme = -1;
+  Cue c;
+  _armeCue = lire(index, c) ? _nextOf(c) : -1;
+  _prepareArmed();
   _annoncer();
   return true;
 }
@@ -1163,6 +1273,7 @@ void pauser() {
 void arreter() {
   _datedTarget = -2;          // a dated GO dies with STOP
   VerrouSeq verrou;
+  if (_pending >= 0) { _pending = -1; _prepared[2] = -1; }   // and a jump that waited
   _enPause = false;          // un arret franc oublie la position gelee
   _lecture = false;
   _goHeld = -1;
@@ -1180,16 +1291,14 @@ void arreter() {
 static bool _avancer(bool aLaMain) {
   const int n = nombre();
   if (n <= 0) return false;
-  int suiv = _index + 1;
-  if (suiv >= n) {
-    if (!_boucle) {
-      Serial.println(aLaMain ? "[cues] fin de liste : pas de suivante" : "[cues] fin de liste");
-      if (!aLaMain) arreter();
-      return false;
-    }
-    suiv = 0;
-    Serial.println("[cues] fin de liste : retour a la premiere (la liste boucle)");
+  const int suiv = _armedIndex();   // the ARMED cue (§431): the next one unless a cue, a script or a click said another
+  if (suiv < 0) {
+    Serial.println(aLaMain ? "[cues] fin de liste : pas de suivante" : "[cues] fin de liste");
+    if (!aLaMain) arreter();
+    return false;
   }
+  if (suiv == 0 && _index == n - 1 && _arme < 0 && _armeCue < 0)
+    Serial.println("[cues] fin de liste : retour a la premiere (la liste boucle)");
   aller(suiv);
   if (_lecture) AudioEngine::ouvrirSon();
   return true;
@@ -1198,8 +1307,7 @@ static bool _avancer(bool aLaMain) {
 void suivant() {
   VerrouSeq verrou;
   /* A GO on a measured cue leaves at its barline when it asks for it (§329). */
-  const int n = nombre();
-  const int target = (n <= 0) ? -1 : ((_index + 1 < n) ? _index + 1 : (_boucle ? 0 : -1));
+  const int target = _armedIndex();
   if (target >= 0 && _holdGo(target)) { _annoncer(); return; }
   _avancer(/*aLaMain=*/true);
 }
@@ -1319,6 +1427,19 @@ void boucle() {
   _publishGrid();
   _serveDated();
   _servirReleases();
+  /* A JUMP THAT WAITS (§431): gone once its externals are there, or after PENDING_MAX_MS. */
+  if (_pending >= 0) {
+    Cue c;
+    const int t = _pending;
+    const uint32_t w = millis() - _pendingSinceMs;
+    if (!lire(t, c)) { _pending = -1; _prepared[2] = -1; }
+    else if (w >= PENDING_MAX_MS || Modules::External::readyFor(c.params, _pendingSeq)) {
+      if (w >= PENDING_MAX_MS) NIDMI_WEB_LOG("[cues] la cue %d part sans tous ses externals, apres %u ms", t + 1, (unsigned)w);
+      else NIDMI_WEB_LOG("[cues] la cue %d part apres %u ms d'attente de ses externals", t + 1, (unsigned)w);
+      Chronos::retardCue.noter(w * 1000u);
+      if (_allerMaintenant(t, c) && _lecture) AudioEngine::ouvrirSon();
+    }
+  }
   /* The MIDI clock of a measured cue (§329): Start when one begins to play, Stop when none does
    * — a pause, a STOP, a cue that has none. From one clocked cue to the next it only changes pace. */
   {
@@ -1348,6 +1469,7 @@ void boucle() {
     const float t = (float)(maintenant - _debutMs) / (_dureeCourbes * 1000.0f);
     _appliquerAutomation(_courbes, _nCourbes, AudioEngine::slotCourant(), t < 0.f ? 0.f : (t > 1.f ? 1.f : t), false);
   }
+  if (_pending >= 0) return;            // the cue that plays goes on; its end waits for the jump (§431)
   if (_meter.on) { _serveMeter(); return; }   // a measured cue counts its own bars
   if (_dureeCourante <= 0.0f) return;   // 0 = infinie, on attend un GO
 
@@ -1423,6 +1545,7 @@ void fixerBoucle(bool oui) {
     VerrouSeq verrou;
     if (_boucle == oui) return;
     _boucle = oui;
+    _prepareArmed();     // the cue after the last changed (§431)
     _annoncer();
   }
   // La forme de la piece : dans SA composition (options.txt), pas dans la carte.

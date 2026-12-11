@@ -506,6 +506,7 @@ static volatile bool g_sysInconnu = false;
 enum : uint32_t { T_PLAY = 1, T_STOP = 2, T_PAUSE = 4, T_NEXT = 8, T_PREV = 16, T_FIRST = 32, T_PLAYSTOP = 64 };
 static uint32_t g_transportDemande = 0;          // __atomic_* : deux taches de scripts
 static volatile int16_t g_cueDemandee = -1;      // index ; -1 = rien
+static volatile int16_t g_armDemandee = -2;      // §431 : index a armer ; -1 = la suivante de la cue ; -2 = rien
 static volatile int8_t  g_boucleDemandee = -1;   // -1 rien ; 0 non ; 1 oui
 static volatile int8_t  g_auDemarrageDemande = -1;
 /* Les demandes de COMPOSITION des scripts (§186) : un numero (sys.compo), ou
@@ -838,6 +839,8 @@ extern "C" bool nidmi_regleTientLeWifiCoupe(){
  *   sys.prevcue     cue precedente
  *   sys.firstcue    la premiere cue
  *   sys.cue         = N : la cue N (1 = la premiere)
+ *   sys.armcue      = N : la cue que GO jouera, preparee d'avance (§431) ; 0 : la suivante de la cue.
+ *                   Une VALEUR, pas un geste : 0 compte
  *   sys.cueloop     l'option « la liste boucle »
  *   sys.autoplay    l'option « lecture au demarrage »
  * CHAQUE VALEUR > 0 EST UN GESTE, 0 ne fait rien (§182). Le §181 attendait un
@@ -889,6 +892,10 @@ extern "C" void nidmi_sys_recevoir(const char* nom, float valeur){
     else if (!strcmp(nom, "sys.cue")) {
         const int16_t n = (int16_t)lroundf(valeur);
         if (n >= 1) g_cueDemandee = n - 1;     // chaque appel : un geste (§182)
+    }
+    else if (!strcmp(nom, "sys.armcue")) {
+        const int16_t n = (int16_t)lroundf(valeur);
+        g_armDemandee = n >= 1 ? n - 1 : -1;   // une valeur : 0 rend la suivante de la cue (§431)
     }
     else if (!strcmp(nom, "sys.compo")) {
         const int16_t n = (int16_t)lroundf(valeur);
@@ -1056,7 +1063,7 @@ static void publierEtatsTransport(const Cues::Etat& e){
     FluxRegistry::update("sys.play",     e.lecture ? 1 : 0);
     FluxRegistry::update("sys.pause",    e.pause ? 1 : 0);
     FluxRegistry::update("sys.cue",      (float)(e.index + 1));
-    FluxRegistry::update("sys.nextcue",  (float)(e.suivante + 1));   // 0 : pas de suivante
+    FluxRegistry::update("sys.nextcue",  (float)(e.suivante + 1));   // la cue ARMEE (§431) ; 0 : pas de suivante
     FluxRegistry::update("sys.cueloop",  e.boucle ? 1 : 0);
     FluxRegistry::update("sys.autoplay", e.auDemarrage ? 1 : 0);
     /* The measured cue (§329), said on each beat: 0 when the cue that plays has no measure. Three
@@ -1153,6 +1160,8 @@ static void executerTransport(){
     const uint32_t d = __atomic_exchange_n(&g_transportDemande, 0u, __ATOMIC_SEQ_CST);
     const int16_t cue = g_cueDemandee;
     if (cue >= 0) g_cueDemandee = -1;
+    const int16_t arm = g_armDemandee;
+    if (arm >= -1) { g_armDemandee = -2; Cues::armer(arm); }   // before GO: « arme 5 puis GO » tient en un tour
     const int8_t boucle = g_boucleDemandee;
     if (boucle >= 0) { g_boucleDemandee = -1; Cues::fixerBoucle(boucle == 1); }
     const int8_t auDem = g_auDemarrageDemande;

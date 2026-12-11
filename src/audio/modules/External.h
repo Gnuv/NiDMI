@@ -64,6 +64,14 @@ void scanSd();
  * externals they name, in the storage task; returns once done. */
 void follow();
 
+/* THE ARMED CUE (§431): the cue that plays, the armed one or a jump's target changed — the externals they
+ * name are loaded in the storage task, the least recently named unloaded when a place or the PSRAM is short.
+ * Returns at once: the number of this request, for readyFor. Any task. */
+uint32_t prepare();
+/* Are the externals of a cue's parameters (fx=, inst=) loaded — or has the follow of request `seq` run,
+ * whatever it could load? Lock-free, never the Guard: the sequencer asks it each turn while a jump waits. */
+bool readyFor(const String& params, uint32_t seq);
+
 /* From the loop: an external refused for want of a place while the playing cue still held the one it would
  * replace is tried again — once a second while one waits, in the storage task (§429). */
 void retryTick(uint32_t nowMs);

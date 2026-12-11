@@ -106,7 +106,9 @@ extern const Module* const INST[INST_COUNT > 0 ? INST_COUNT : 1];
  * then the loaded ones; the same for the instruments. What plays at a place is asked of
  * fxAt / instAt — never of FX[] / INST[], which know neither a loaded module nor one that
  * stands in for a built-in. Null: an empty place. */
-constexpr uint8_t EXTERNALS_MAX = 4;
+/* Sixteen places (§431): what a composition names may be far more — the card loads those of the cue
+ * that plays and of the ARMED cue, and unloads the least recently used when it needs a place. */
+constexpr uint8_t EXTERNALS_MAX = 16;
 constexpr uint8_t FX_KINDS = FX_COUNT + EXTERNALS_MAX;
 constexpr uint8_t INST_KINDS = INST_COUNT + EXTERNALS_MAX;
 const Module* fxAt(uint8_t kind);

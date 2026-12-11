@@ -33,7 +33,7 @@ struct VerrouTexte {
 const char* const GESTES[] = {
   // le transport
   "/api/cues/play", "/api/cues/pause", "/api/cues/stop",
-  "/api/cues/go", "/api/cues/goto", "/api/cues/prev",
+  "/api/cues/go", "/api/cues/goto", "/api/cues/prev", "/api/cues/arm",
   // le son : un bip, les paramètres continus (le moteur est refuse dans la
   // route), le silence, la porte, un echantillon, un gain, un clip, un sfz,
   // les effets (§210)

@@ -900,6 +900,20 @@ void setupAudioAPI(AsyncWebServer& server) {
                       + ",\"restant\":" + String(Cues::restantSec(), 2)
                       + ",\"pause\":" + String(Cues::enPause() ? "true" : "false") + Cues::meterJson() + "}");
     });
+    /* THE ARMED CUE (MESURES §431): `i` the cue GO will play (0 = the first), -1 back to the cue's own
+       next one. The card prepares it at once — its externals, its kits, its play lists' heads. A
+       gesture of the show: permitted when the card is locked. AVANT « /api/cues » (prefixe). */
+    server.on("/api/cues/arm", HTTP_POST, [](AsyncWebServerRequest *request){
+        const int i = request->hasParam("i", true) ? request->getParam("i", true)->value().toInt() : -1;
+        const bool ok = Cues::armer(i);
+        request->send(ok ? 200 : 404, "application/json",
+                      String("{\"status\":\"") + (ok ? "ok" : "hors liste") + "\",\"armed\":" + Cues::armee()
+                      + ",\"waiting\":" + Cues::enAttente()
+                      + ",\"index\":" + Cues::indexCourant()
+                      + ",\"lecture\":" + String(Cues::enLecture() ? "true" : "false")
+                      + ",\"restant\":" + String(Cues::restantSec(), 2)
+                      + ",\"pause\":" + String(Cues::enPause() ? "true" : "false") + Cues::meterJson() + "}");
+    });
     server.on("/api/cues/texte", HTTP_GET, [](AsyncWebServerRequest *request){
         request->send(200, "text/plain; charset=utf-8", Cues::contenu());
     });
@@ -951,6 +965,8 @@ void setupAudioAPI(AsyncWebServer& server) {
                   * cue infinie, qui ne decompte rien. */
                  + ",\"pause\":" + String(Cues::enPause() ? "true" : "false")
                  + Cues::meterJson()   // the measured cue's count, the GO it holds (§329)
+                 // The armed cue — what GO plays —, and a jump that waits for its externals (§431).
+                 + ",\"armed\":" + String(Cues::armee()) + ",\"waiting\":" + String(Cues::enAttente())
                  // Les options du transport (§181).
                  + ",\"boucle\":" + String(Cues::boucleActive() ? "true" : "false")
                  + ",\"au_demarrage\":" + String(Cues::lectureAuDemarrage() ? "true" : "false") + "}";
