@@ -235,6 +235,7 @@ typedef struct {
     uint8_t  fil;                 /* sfz16_fil_type + 1, 0 = no filter       */
     float    fa1, fa2, fa3, fk;   /* the filter's coefficients, set at the note */
     float    fs[4];               /* its state: two per channel              */
+    float    xfcc_inc;            /* this block's CC-crossfade ramp step     */
 } sfz16_voice_state;
 
 typedef struct {

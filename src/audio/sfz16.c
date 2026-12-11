@@ -1023,6 +1023,101 @@ static inline void env_step16(sfz16_voice_state *v, float sr) {
 
 /* ── render — the measured loop: int16 reads, split fixed-point playhead ─── */
 
+/* One voice over one block. FIL (sfz16_fil_type + 1, 0 = none) and STEREO are constants at every call
+ * (sfz16_render's switch): the compiler writes one loop per case, with no choice left per sample — the
+ * choice made per sample cost the filter most of its price (MESURES §437). */
+static inline __attribute__((always_inline))
+void render_voice(sfz16_voice_state *v, float *out_l, float *out_r, uint32_t n0, uint32_t frames,
+                  float sr, const int FIL, const int STEREO) {
+    const sfz16_sample *s = v->sample;
+    const sfz16_region *reg = v->region;
+    const int looping = (reg->loop_mode == SFZ16_LOOP_CONTINUOUS ||
+                         reg->loop_mode == SFZ16_LOOP_SUSTAIN);
+    const int16_t *d = s->data;
+    const uint32_t frames_s = s->frames;
+    uint32_t ipos = v->ipos, fpos = v->fpos;
+    const uint32_t inc_int = v->inc_int, inc_frac = v->inc_frac;
+    const uint32_t ls = v->loop_start, le = v->loop_end, pe = v->play_end;
+    float xfcc = v->xfcc;
+    const float xfcc_inc = v->xfcc_inc;
+    const float fa1 = v->fa1, fa2 = v->fa2, fa3 = v->fa3, fk = v->fk;
+    float f0 = v->fs[0], f1 = v->fs[1], f2 = v->fs[2], f3 = v->fs[3];
+    const int ONE_POLE = FIL == SFZ16_FIL_LPF_1P + 1 || FIL == SFZ16_FIL_HPF_1P + 1;
+
+    for (uint32_t n = n0; n < frames; n++) {
+        env_step16(v, sr);
+        if (!v->active) break;
+
+        /* THE sample-data seam (heads + streaming plug here) */
+        uint32_t i1 = ipos + 1;
+        if (i1 >= frames_s) i1 = ipos;
+        const int32_t w = (int32_t)(fpos >> 17);       /* 15-bit weight */
+        float l, r;
+        if (!STEREO) {
+            const int32_t a = d[ipos], b = d[i1];
+            l = (float)(a + ((w * (b - a)) >> 15)) * (1.0f / 32768.0f);
+            r = l;
+        } else {
+            const int32_t al = d[ipos * 2], ar = d[ipos * 2 + 1];
+            const int32_t bl = d[i1 * 2],    br = d[i1 * 2 + 1];
+            l = (float)(al + ((w * (bl - al)) >> 15)) * (1.0f / 32768.0f);
+            r = (float)(ar + ((w * (br - ar)) >> 15)) * (1.0f / 32768.0f);
+        }
+
+        /* the region's filter (§437): f0/f1 hold the left (or mono) channel, f2/f3 the right */
+        if (FIL && ONE_POLE) {
+            const float vl = (l - f0) * fa1, yl = vl + f0; f0 = yl + vl;
+            l = FIL == SFZ16_FIL_LPF_1P + 1 ? yl : l - yl;
+            if (STEREO) {
+                const float vr = (r - f2) * fa1, yr = vr + f2; f2 = yr + vr;
+                r = FIL == SFZ16_FIL_LPF_1P + 1 ? yr : r - yr;
+            } else r = l;
+        } else if (FIL) {
+            /* state-variable, trapezoidal: v1 band, v2 low */
+            float v3 = l - f1;
+            float v1 = fa1 * f0 + fa2 * v3, v2 = f1 + fa2 * f0 + fa3 * v3;
+            f0 = 2.0f * v1 - f0; f1 = 2.0f * v2 - f1;
+            l = FIL == SFZ16_FIL_LPF_2P + 1 ? v2
+              : FIL == SFZ16_FIL_HPF_2P + 1 ? l - fk * v1 - v2
+              : FIL == SFZ16_FIL_BPF_2P + 1 ? fk * v1           /* unity at the centre */
+              :                               l - fk * v1;      /* band-reject */
+            if (STEREO) {
+                v3 = r - f3;
+                v1 = fa1 * f2 + fa2 * v3; v2 = f3 + fa2 * f2 + fa3 * v3;
+                f2 = 2.0f * v1 - f2; f3 = 2.0f * v2 - f3;
+                r = FIL == SFZ16_FIL_LPF_2P + 1 ? v2
+                  : FIL == SFZ16_FIL_HPF_2P + 1 ? r - fk * v1 - v2
+                  : FIL == SFZ16_FIL_BPF_2P + 1 ? fk * v1
+                  :                               r - fk * v1;
+            } else r = l;
+        }
+
+        const float g = v->env * v->amp * xfcc;
+        xfcc += xfcc_inc;
+        out_l[n] += l * g * v->gain_l;
+        out_r[n] += r * g * v->gain_r;
+
+        /* advance: 32-bit integer part + carry from the 2^-32 fraction */
+        fpos += inc_frac;
+        ipos += inc_int + (fpos < inc_frac ? 1u : 0u);
+
+        if (looping && v->held && ipos >= le) {
+            ipos -= (le - ls);                        /* fraction kept */
+        } else if (ipos >= pe) {
+            v->active = 0;
+            break;
+        }
+    }
+    v->ipos = ipos;
+    v->fpos = fpos;
+    v->xfcc = xfcc;
+    if (FIL) { v->fs[0] = f0; v->fs[1] = f1; v->fs[2] = f2; v->fs[3] = f3; }
+}
+
+#define S16_RENDER_FIL(F) \
+    case (F) * 2:     render_voice(v, out_l, out_r, n0, frames, sr, (F), 0); break; \
+    case (F) * 2 + 1: render_voice(v, out_l, out_r, n0, frames, sr, (F), 1); break;
+
 void sfz16_render(sfz16_engine *eng, float *out_l, float *out_r, uint32_t frames) {
     const float sr = eng->host_sample_rate;
     for (int vi = 0; vi < SFZ16_MAX_VOICES; vi++) {
@@ -1031,15 +1126,6 @@ void sfz16_render(sfz16_engine *eng, float *out_l, float *out_r, uint32_t frames
         const sfz16_sample *s = v->sample;
         const sfz16_region *reg = v->region;
         if (!s || !s->data || !reg) { v->active = 0; continue; }
-
-        const int looping = (reg->loop_mode == SFZ16_LOOP_CONTINUOUS ||
-                             reg->loop_mode == SFZ16_LOOP_SUSTAIN);
-        const int16_t *d = s->data;
-        const uint32_t frames_s = s->frames;
-        const uint32_t stride = s->channels;
-        uint32_t ipos = v->ipos, fpos = v->fpos;
-        const uint32_t inc_int = v->inc_int, inc_frac = v->inc_frac;
-        const uint32_t ls = v->loop_start, le = v->loop_end, pe = v->play_end;
 
         /* the region's delay (§437): nothing plays and nothing advances before it */
         uint32_t n0 = 0;
@@ -1050,90 +1136,22 @@ void sfz16_render(sfz16_engine *eng, float *out_l, float *out_r, uint32_t frames
         }
 
         /* CC crossfade: its new value ramps over the block (no zipper) */
-        float xfcc = v->xfcc, xfcc_inc = 0.0f;
+        v->xfcc_inc = 0.0f;
         if (reg->xf_cc_count) {
             const float target = xf_cc_gain(eng, reg);
-            xfcc_inc = (target - xfcc) / (float)(frames ? frames : 1);
+            v->xfcc_inc = (target - v->xfcc) / (float)(frames ? frames : 1);
         }
 
-        const uint8_t fil = v->fil;
-        const float fa1 = v->fa1, fa2 = v->fa2, fa3 = v->fa3, fk = v->fk;
-        float f0 = v->fs[0], f1 = v->fs[1], f2 = v->fs[2], f3 = v->fs[3];
-
-        for (uint32_t n = n0; n < frames; n++) {
-            env_step16(v, sr);
-            if (!v->active) break;
-
-            /* THE sample-data seam (heads + streaming plug here) */
-            uint32_t i1 = ipos + 1;
-            if (i1 >= frames_s) i1 = ipos;
-            const int32_t w = (int32_t)(fpos >> 17);       /* 15-bit weight */
-            float l, r;
-            if (stride == 1) {
-                const int32_t a = d[ipos], b = d[i1];
-                const float x = (float)(a + ((w * (b - a)) >> 15))
-                                * (1.0f / 32768.0f);
-                l = x; r = x;
-            } else {
-                const int32_t al = d[ipos * 2], ar = d[ipos * 2 + 1];
-                const int32_t bl = d[i1 * 2],    br = d[i1 * 2 + 1];
-                l = (float)(al + ((w * (bl - al)) >> 15)) * (1.0f / 32768.0f);
-                r = (float)(ar + ((w * (br - ar)) >> 15)) * (1.0f / 32768.0f);
-            }
-
-            /* the region's filter (§437): f0/f1 hold the left (or mono) channel, f2/f3 the right */
-            if (fil) {
-                if (fil == SFZ16_FIL_LPF_1P + 1 || fil == SFZ16_FIL_HPF_1P + 1) {
-                    const float vl = (l - f0) * fa1, yl = vl + f0; f0 = yl + vl;
-                    float ol = fil == SFZ16_FIL_LPF_1P + 1 ? yl : l - yl, orr = ol;
-                    if (stride == 2) {
-                        const float vr = (r - f2) * fa1, yr = vr + f2; f2 = yr + vr;
-                        orr = fil == SFZ16_FIL_LPF_1P + 1 ? yr : r - yr;
-                    }
-                    l = ol; r = orr;
-                } else {
-                    float v3 = l - f1;
-                    float v1 = fa1 * f0 + fa2 * v3, v2 = f1 + fa2 * f0 + fa3 * v3;
-                    f0 = 2.0f * v1 - f0; f1 = 2.0f * v2 - f1;
-                    const float xl = l;
-                    float ol = fil == SFZ16_FIL_LPF_2P + 1 ? v2
-                             : fil == SFZ16_FIL_HPF_2P + 1 ? xl - fk * v1 - v2
-                             : fil == SFZ16_FIL_BPF_2P + 1 ? fk * v1           /* unity at the centre */
-                             :                               xl - fk * v1;     /* band-reject */
-                    float orr = ol;
-                    if (stride == 2) {
-                        v3 = r - f3;
-                        v1 = fa1 * f2 + fa2 * v3; v2 = f3 + fa2 * f2 + fa3 * v3;
-                        f2 = 2.0f * v1 - f2; f3 = 2.0f * v2 - f3;
-                        orr = fil == SFZ16_FIL_LPF_2P + 1 ? v2
-                            : fil == SFZ16_FIL_HPF_2P + 1 ? r - fk * v1 - v2
-                            : fil == SFZ16_FIL_BPF_2P + 1 ? fk * v1
-                            :                               r - fk * v1;
-                    }
-                    l = ol; r = orr;
-                }
-            }
-
-            const float g = v->env * v->amp * xfcc;
-            xfcc += xfcc_inc;
-            out_l[n] += l * g * v->gain_l;
-            out_r[n] += r * g * v->gain_r;
-
-            /* advance: 32-bit integer part + carry from the 2^-32 fraction */
-            fpos += inc_frac;
-            ipos += inc_int + (fpos < inc_frac ? 1u : 0u);
-
-            if (looping && v->held && ipos >= le) {
-                ipos -= (le - ls);                        /* fraction kept */
-            } else if (ipos >= pe) {
-                v->active = 0;
-                break;
-            }
+        switch (v->fil * 2 + (s->channels == 2)) {
+            S16_RENDER_FIL(0)
+            S16_RENDER_FIL(SFZ16_FIL_LPF_2P + 1)
+            S16_RENDER_FIL(SFZ16_FIL_LPF_1P + 1)
+            S16_RENDER_FIL(SFZ16_FIL_HPF_1P + 1)
+            S16_RENDER_FIL(SFZ16_FIL_HPF_2P + 1)
+            S16_RENDER_FIL(SFZ16_FIL_BPF_2P + 1)
+            S16_RENDER_FIL(SFZ16_FIL_BRF_2P + 1)
+            default: v->active = 0; break;            /* no such filter: never set by the kernel */
         }
-        v->ipos = ipos;
-        v->fpos = fpos;
-        v->xfcc = xfcc;
-        v->fs[0] = f0; v->fs[1] = f1; v->fs[2] = f2; v->fs[3] = f3;
     }
     eng->frames += frames;
 }
