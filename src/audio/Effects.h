@@ -35,8 +35,10 @@ namespace Effects {
 /* ONE CHAIN PER CUE SLOT (§212): during a cross-fade the leaving cue keeps its effects while
  * the arriving cue has its own — AudioEngine::CUE_SLOTS of them. */
 constexpr uint8_t SLOTS = 2;
-/* AT MOST FOUR EFFECTS PER CUE (§230): a fifth is refused, and said. */
-constexpr uint8_t PER_SLOT = 4;
+/* SIXTEEN EFFECTS PER CUE (§431; four until then, §230): what bounds a cue is core 1's budget, which
+ * the guard (shed) keeps and the app says before playing — a count told a noise generator from a
+ * reverb no better than a dice. A seventeenth is refused, and said. The chains live in PSRAM. */
+constexpr uint8_t PER_SLOT = 16;
 
 // ── Any task: the cue, the route, the scripts ────────────────────────────────
 /* The cue's chain in `slot`, from its parameter string (the keys above). Allocates the PSRAM

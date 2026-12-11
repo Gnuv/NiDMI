@@ -128,7 +128,7 @@ void noteOn(uint8_t canal, uint8_t note, uint8_t velocity, Pour pour = Pour::TOU
 void noteOff(uint8_t canal, uint8_t note, Pour pour = Pour::TOUS, uint8_t group = GROUP_ALL);
 /* The group of each instrument block of a cue, in its slot (at most GROUPS_PER_SLOT) — posted
  * before the slot arrives (§238). */
-constexpr uint8_t GROUPS_PER_SLOT = 12;
+constexpr uint8_t GROUPS_PER_SLOT = 24;   // §431: eight instrument modules a cue, kits, lists, the keyboard
 void setBlockGroups(uint8_t slot, const uint32_t* blocks, const uint8_t* groups, uint8_t n);
 /* The groups the instruments of every slot not being cut are in, a bit each. */
 uint32_t instrumentGroups();
@@ -181,7 +181,7 @@ struct HandOver {
  * instrument's envelope is its volume (sample voices, play lists, keyboard, kits, modules); an
  * effect's is its wet/dry mix at constant power (wet e, dry √(1 − e²)) — a Delay is the dry signal.
  * It multiplies the faders and the case's envelope (on the slot's output): three stages. */
-constexpr uint8_t BLOCK_ENVS = 16;           // per slot; beyond, a block has no envelope (said)
+constexpr uint8_t BLOCK_ENVS = 32;           // per slot; beyond, a block has no envelope (said) — §431
 struct BlockEnvSpec { uint32_t bloc = 0; float delayS = 0, attackS = 0, sustain = 1, releaseS = 0; };
 /* Parses a cue's `benv=` into `out` (at most `max`): how many — the rest is said in `dropped`. */
 uint8_t parseBlockEnvs(const String& benv, BlockEnvSpec* out, uint8_t max, uint8_t& dropped);
@@ -194,7 +194,7 @@ void blockRamp(uint8_t slot, uint32_t bloc, float& start, float& step);
  * channel falls (to 0 at ±1), never a gain above 1 — a stereo source keeps its image, a mono one
  * moves. An instrument's whole output, an effect's wet signal. One table per slot, in PSRAM, glided
  * block by block (~12 ms). */
-constexpr uint8_t BLOCK_PANS = 24;           // per slot; beyond, a block plays centred (said)
+constexpr uint8_t BLOCK_PANS = 32;           // per slot; beyond, a block plays centred (said) — §431
 /* The cue's `pan=` into `slot` (the loop, before switchSlots; or the slot that plays, when the list
  * arrives again): a block already panned in either slot glides from where it is. */
 void armBlockPans(uint8_t slot, const String& pan);

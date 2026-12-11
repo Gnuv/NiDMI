@@ -30,7 +30,7 @@
 namespace Instruments {
 
 constexpr uint8_t SLOTS = 2;          // AudioEngine::CUE_SLOTS
-constexpr uint8_t PER_SLOT = 2;       // instrument modules per cue
+constexpr uint8_t PER_SLOT = 8;       // instrument modules per cue (two until §431: the budget decides, the guard keeps it)
 constexpr uint8_t VOICES_MAX = 8;     // per block (modulelib.VOICES_MAX)
 
 // ── Any task: the cue, the routes, the CC table ──────────────────────────────

@@ -17,7 +17,7 @@
 
 namespace BlockLoads {
 
-constexpr uint8_t MAX = 24;              // both tables: 24 entries on core 1, none on core 0
+constexpr uint8_t MAX = 48;              // both tables: 48 entries on core 1, none on core 0 (§431: 16 effects, 8 instruments a cue)
 
 struct Load {
   uint32_t block;

@@ -13,6 +13,7 @@
 #include "BlockLoads.h"
 #include "modules/Module.h"
 #include "Effects.h"
+#include "PsramArray.h"
 
 namespace Instruments {
 namespace {
@@ -72,7 +73,7 @@ struct Slot {
   uint32_t          runningSeq = 0;
   Unit              unit[PER_SLOT];
 };
-Slot slots[SLOTS];
+Slot (&slots)[SLOTS] = psramArray<Slot, SLOTS>();   // in PSRAM (§431)
 
 portMUX_TYPE      mux = portMUX_INITIALIZER_UNLOCKED;
 StaticSemaphore_t writersBuffer;

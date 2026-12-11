@@ -13,6 +13,7 @@
 #include "BlockLoads.h"
 #include "modules/Module.h"
 #include "Instruments.h"
+#include "PsramArray.h"
 #include "../mapping/MappingEngine.h"   // FluxRegistry: what a module says (§380)
 
 namespace Effects {
@@ -55,7 +56,7 @@ struct Slot {
   uint32_t          runningSeq = 0;
   Unit              unit[PER_SLOT];
 };
-Slot slots[SLOTS];
+Slot (&slots)[SLOTS] = psramArray<Slot, SLOTS>();   // in PSRAM (§431)
 
 portMUX_TYPE      mux = portMUX_INITIALIZER_UNLOCKED;   // a chain is copied whole, under it
 StaticSemaphore_t writersBuffer;
@@ -63,7 +64,7 @@ SemaphoreHandle_t writers = nullptr;                    // the writers that allo
 
 /* The guard's work (shed): the kinds dropped until the next cue, a bit each — the dearest
  * measured first (ProcessCosts), the heaviest in PSRAM when nothing is measured yet. */
-volatile uint32_t dropped = 0;
+volatile uint64_t dropped = 0;   // 64 bits: 18 kinds + 16 externals (§431)
 
 float tmpL[MAX_FRAMES], tmpR[MAX_FRAMES];   // audio-path scratch, internal RAM (the slots in turn)
 
@@ -243,7 +244,7 @@ bool setChain(uint8_t slot, const String& params, String& reason) {
   return ok && !said;
 }
 
-inline bool runs(uint8_t kind) { return kind > NONE && kind <= KINDS && !(dropped & (1u << (kind - 1))); }
+inline bool runs(uint8_t kind) { return kind > NONE && kind <= KINDS && !(dropped & (1ull << (kind - 1))); }
 
 /* One effect on a sum, in place — and what it cost (§231). Its block's envelope (§272) is its
  * wet/dry mix at constant power: wet e, dry √(1 − e²), e glided over the block; neutral, the
@@ -425,7 +426,7 @@ void shed() {
       if (cost > worst) { worst = cost; pick = (int8_t)(kind - 1); }
     }
   if (pick < 0) return;                       // nothing of ours to drop: the overload is elsewhere
-  dropped = dropped | (1u << pick);
+  dropped = dropped | (1ull << pick);
   Serial.printf("[audio] core 1 over budget: the %s effects dropped until the next cue\n", moduleOf(pick + 1) ? moduleOf(pick + 1)->id : "?");
 }
 
@@ -522,7 +523,7 @@ String status(uint8_t slot) {
   j += "],\"dropped\":[";
   bool first = true;
   for (uint8_t k = 0; k < KINDS; k++)
-    if (dropped & (1u << k)) { j += first ? "\"" : ",\""; j += Modules::fxAt(k) ? Modules::fxAt(k)->id : "?"; j += "\""; first = false; }
+    if (dropped & (1ull << k)) { j += first ? "\"" : ",\""; j += Modules::fxAt(k) ? Modules::fxAt(k)->id : "?"; j += "\""; first = false; }
   snprintf(b, sizeof b, "],\"mix\":%s,\"max\":%u,\"refused\":%u,\"bytes\":%lu}",
            c.mixGroup == NO_GROUP ? "null" : String(c.mixGroup).c_str(), (unsigned)PER_SLOT,
            (unsigned)c.refused, (unsigned long)bytes);
