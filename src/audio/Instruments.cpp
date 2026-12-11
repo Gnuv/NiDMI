@@ -530,6 +530,7 @@ uint32_t psramBytes() {
 
 bool releaseKind(uint8_t kind) {
   if (kind <= NONE || kind > KINDS) return true;
+  Effects::BackgroundLock bg;   // background() runs these DSPs' idle() from Effects' task (§431)
   lockWriters();
   bool used = false;
   for (Slot& s : slots) {

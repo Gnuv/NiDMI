@@ -146,6 +146,7 @@ void parse(const String& params, Chain& c) {
 TaskHandle_t idleTask = nullptr;
 void idleLoop(void*) {
   for (;;) {
+    lockBackground();   // a module's DSP and code are not freed under its idle() (§431)
     for (Slot& s : slots)
       for (Unit& u : s.unit)
         for (uint8_t k = 0; k < KINDS; k++) {
@@ -154,6 +155,7 @@ void idleLoop(void*) {
           if (m && m->idle) m->idle(d);
         }
     Instruments::background();
+    unlockBackground();
     vTaskDelay(1);
   }
 }
@@ -458,6 +460,18 @@ uint32_t bytesOf(const char* kind) {
   return m ? m->bytes : 0;
 }
 
+/* THE BACKGROUND LOCK (§431): idleLoop (core 0, priority 1) may be inside a module's idle() when the
+ * storage task (core 0, priority 2) unloads that module — its DSP freed, its code unmapped: the card
+ * panicked in idleLoop at an external's address while the armed cue was re-armed every 100 ms. The
+ * one who frees a module's DSP holds this lock; idleLoop holds it for each round. A mutex: the waiting
+ * writer lends its priority. */
+SemaphoreHandle_t backgroundMutex() {
+  static SemaphoreHandle_t m = xSemaphoreCreateMutex();
+  return m;
+}
+void lockBackground() { xSemaphoreTake(backgroundMutex(), portMAX_DELAY); }
+void unlockBackground() { xSemaphoreGive(backgroundMutex()); }
+
 uint32_t psramBytes() {
   uint32_t n = 0;
   for (const Slot& s : slots)
@@ -468,6 +482,7 @@ uint32_t psramBytes() {
 
 bool releaseKind(uint8_t kind) {
   if (kind <= NONE || kind > KINDS) return true;
+  BackgroundLock bg;
   lockWriters();
   bool used = false;
   for (Slot& s : slots) {

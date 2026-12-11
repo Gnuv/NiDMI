@@ -88,5 +88,10 @@ void startBackground();
 /* Free the DSPs of `kind` (a place of the registry, + 1) — before an external (§397) is
  * replaced or removed. False, nothing freed, while a cue of either slot still holds that kind. */
 bool releaseKind(uint8_t kind);
+/* The background lock (§431): whoever frees a module's DSP holds it, so that the background task
+ * (idle()) never runs a freed DSP or an unloaded external's code. Never from the audio task. */
+void lockBackground();
+void unlockBackground();
+struct BackgroundLock { BackgroundLock() { lockBackground(); } ~BackgroundLock() { unlockBackground(); } };
 
 }  // namespace Effects
