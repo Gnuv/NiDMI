@@ -576,11 +576,13 @@ String status(uint8_t slot) {
              (unsigned)x.voices, (unsigned)sounding, (unsigned)usable(s->unit[i], x), x.gain);
     first = false;
     j += b;
+    /* Its settings apart, under "params": a setting named as a field of the entry ("kind") hid it (§430). */
+    j += ",\"params\":{";
     for (uint8_t k = 0; k < m->paramCount; k++) {
-      snprintf(b, sizeof b, ",\"%s\":%.3f", m->params[k].id, x.p[k]);
+      snprintf(b, sizeof b, "%s\"%s\":%.3f", k ? "," : "", m->params[k].id, x.p[k]);
       j += b;
     }
-    j += "}";
+    j += "}}";
   }
   snprintf(b, sizeof b, "],\"max\":%u,\"refused\":%u}", (unsigned)PER_SLOT, (unsigned)c.refused);
   j += b;

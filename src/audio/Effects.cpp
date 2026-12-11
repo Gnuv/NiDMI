@@ -508,11 +508,13 @@ String status(uint8_t slot) {
     snprintf(b, sizeof b, "%s{\"kind\":\"%s\",\"bloc\":%lu,\"group\":%u", i ? "," : "", m->id,
              (unsigned long)x.bloc, (unsigned)x.group);
     j += b;
+    /* Its settings apart, under "params": a setting named as a field of the entry ("kind") hid it (§430). */
+    j += ",\"params\":{";
     for (uint8_t k = 0; k < m->paramCount; k++) {
-      snprintf(b, sizeof b, ",\"%s\":%.3f", m->params[k].id, x.p[k]);
+      snprintf(b, sizeof b, "%s\"%s\":%.3f", k ? "," : "", m->params[k].id, x.p[k]);
       j += b;
     }
-    j += "}";
+    j += "}}";
   }
   uint32_t bytes = 0;
   for (const Unit& u : s->unit)
