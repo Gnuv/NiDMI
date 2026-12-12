@@ -58,6 +58,42 @@ int prism_open(prism_model *m, const void *blob, size_t bytes, char *err, size_t
 }
 
 static const uint8_t *variant(const prism_model *m, int i) { return m->variants + (size_t)i * m->variant_bytes; }
+
+/* ── the object: one model, or a morph ───────────────────────────────────── */
+
+int prism_object_open(prism_object *o, const void *blob, size_t bytes, char *err, size_t errlen) {
+    const uint8_t *b = (const uint8_t *)blob;
+    memset(o, 0, sizeof(*o));
+    if (b && bytes >= 4 && b[0] == 'P' && b[1] == 'R' && b[2] == 'S' && b[3] == 'X') {
+        if (bytes < HEADER_BYTES) { say(err, errlen, "morph truncated"); return -1; }
+        if (rd16(b + 4) > 1) { say(err, errlen, "morph format newer than this core"); return -1; }
+        if (rd16(b + 6) != HEADER_BYTES) { say(err, errlen, "unexpected header size"); return -1; }
+        const uint32_t oa = rd32(b + 8), na = rd32(b + 12), ob = rd32(b + 16), nb = rd32(b + 20);
+        const uint16_t ns = rd16(b + 24);
+        if (!ns || ns > PRISM_MAX_MODES || HEADER_BYTES + 2u * ns > bytes || (oa & 3) || (ob & 3)
+            || (uint64_t)oa + na > bytes || (uint64_t)ob + nb > bytes) { say(err, errlen, "malformed morph"); return -1; }
+        if (prism_open(&o->a, b + oa, na, err, errlen) || prism_open(&o->b, b + ob, nb, err, errlen)) return -1;
+        o->morph = 1;
+        o->n_slots = ns;
+        for (int j = 0; j < ns; j++) {
+            const uint8_t a = b[HEADER_BYTES + 2 * j], c = b[HEADER_BYTES + 2 * j + 1];
+            if ((a == PRISM_NO_MODE && c == PRISM_NO_MODE) || (a != PRISM_NO_MODE && a >= o->a.n_modes)
+                || (c != PRISM_NO_MODE && c >= o->b.n_modes)) { say(err, errlen, "slot out of the models"); return -1; }
+            o->sa[j] = a; o->sb[j] = c;
+        }
+        return 0;
+    }
+    if (prism_open(&o->a, blob, bytes, err, errlen)) return -1;
+    o->n_slots = o->a.n_modes > PRISM_MAX_MODES ? PRISM_MAX_MODES : o->a.n_modes;
+    for (int j = 0; j < o->n_slots; j++) { o->sa[j] = (uint8_t)j; o->sb[j] = PRISM_NO_MODE; }
+    return 0;
+}
+
+float prism_object_key(const prism_object *o, float morph) {
+    if (!o->morph || morph <= 0.0f) return (float)o->a.key_center;
+    if (morph >= 1.0f) return (float)o->b.key_center;
+    return (float)o->a.key_center + morph * ((float)o->b.key_center - (float)o->a.key_center);
+}
 uint8_t prism_variant_layer(const prism_model *m, int i) { return variant(m, i)[0]; }
 uint8_t prism_variant_place(const prism_model *m, int i) { return variant(m, i)[1]; }
 float   prism_variant_peak(const prism_model *m, int i) { return rdf(variant(m, i) + 4); }
@@ -120,51 +156,102 @@ void prism_voice_decay(prism_voice *v, float factor) {
     for (int j = 0; j < v->n; j++) coefficient(v, j);
 }
 
-void prism_voice_strike(prism_voice *v, const prism_model *m, int i, int profile, float gain, float semitones,
-                        float rate) {
-    const uint8_t *vb = variant(m, i);
+/* One slot of a variant: its mode j (f, t60, amplitude, phase), or nothing. */
+static void vmode(const prism_model *m, const uint8_t *vb, int j, float *f, float *t60, float *a, float *ph) {
+    if (!vb || j == PRISM_NO_MODE) { *f = *t60 = *a = *ph = 0.0f; return; }
+    const uint8_t *p = vb + VHEAD_BYTES + 16 * j;
+    (void)m;
+    *f = rdf(p); *t60 = rdf(p + 4); *a = rdf(p + 8); *ph = rdf(p + 12);
+}
+
+/* The slot's frequency and decay at x along the morph (geometric; one side absent: the other's). */
+static void glide(float fa, float fb, float ta, float tb, float x, float *f, float *t60) {
+    if (fa <= 0.0f) { *f = fb; *t60 = tb; return; }
+    if (fb <= 0.0f || x <= 0.0f) { *f = fa; *t60 = ta; return; }
+    if (x >= 1.0f) { *f = fb; *t60 = tb; return; }
+    *f = fa * powf(fb / fa, x);
+    *t60 = (ta > 0.0f && tb > 0.0f) ? ta * powf(tb / ta, x) : (ta > 0.0f ? ta : tb);
+}
+
+static void set_mode(prism_voice *v, int n, float f, float t60, float nyq) {
+    if (f <= 0.0f || f >= nyq || t60 <= 0.0f) { v->c[n] = v->k[n] = v->cw[n] = v->sw[n] = v->t60[n] = 0.0f; return; }
+    const float w = 6.2831853f * f / v->rate;
+    v->cw[n] = cosf(w); v->sw[n] = sinf(w); v->t60[n] = t60;
+    coefficient(v, n);
+}
+
+static void strike(prism_voice *v, const prism_object *o, int ia, int ib, float x, int profile, float gain,
+                   float semitones, float rate) {
+    const prism_model *ma = &o->a, *mb = o->morph ? &o->b : 0;
+    const uint8_t *va = variant(ma, ia), *vb2 = mb ? variant(mb, ib) : 0;
+    if (!mb) x = 0.0f;
+    x = x < 0.0f ? 0.0f : x > 1.0f ? 1.0f : x;
+    const float wa = 1.0f - x, wb = x;
     const float ratio = powf(2.0f, semitones / 12.0f);
     const float nyq = 0.45f * rate;
-    if (profile > m->n_modes) profile = m->n_modes;
+    if (profile > o->n_slots) profile = o->n_slots;
     if (profile > PRISM_MAX_MODES) profile = PRISM_MAX_MODES;
-    /* Slot j is mode j of the bank in every variant: what still rings there is halved (a mallet on a ringing
+    /* Slot j is the same pair of modes in every variant: what still rings there is halved (a mallet on a ringing
      * object) and the new strike added — the old part takes the new variant's coefficients, a drift of a few
      * cents. A voice never computes more than its profile, however many strikes. */
     const float keep = v->sounding ? 0.5f * v->env : 0.0f;
     if (v->decay <= 0.0f) v->decay = 1.0f;
     v->rate = rate;
+    v->morph = x; v->ratio = ratio; v->glides = mb != 0;
     const int n_old = v->sounding ? v->n : 0;
-    const uint8_t *mm = vb + VHEAD_BYTES;
-    const float h = v->hard, f_ref = rdf(mm);          /* the hardness tilts around the first (strongest) mode */
+    /* the hardness tilts around the first slot (the strongest) */
+    float f_ref, t_ref;
+    {
+        float fa, ta, aa, pa, fb, tb, ab, pb;
+        vmode(ma, va, o->sa[0], &fa, &ta, &aa, &pa);
+        vmode(mb, vb2, o->sb[0], &fb, &tb, &ab, &pb);
+        glide(fa, fb, ta, tb, x, &f_ref, &t_ref);
+    }
+    const float h = v->hard;
     int n = 0;
     for (int j = 0; j < profile; j++, n++) {
-        const float f = rdf(mm + 16 * j) * ratio, t60 = rdf(mm + 16 * j + 4);
-        float a = rdf(mm + 16 * j + 8) * gain;
-        const float ph = rdf(mm + 16 * j + 12);
+        float fa, ta, aa, pa, fb, tb, ab, pb, f, t60;
+        vmode(ma, va, o->sa[j], &fa, &ta, &aa, &pa);
+        vmode(mb, vb2, o->sb[j], &fb, &tb, &ab, &pb);
+        glide(fa, fb, ta, tb, x, &f, &t60);
+        f *= ratio;
+        float a = (wb == 0.0f ? aa : wa == 0.0f ? ab : wa * aa + wb * ab) * gain;
+        const float ph = x < 0.5f ? (fa > 0.0f ? pa : pb) : (fb > 0.0f ? pb : pa);
         if (h != 0.0f && f_ref > 0.0f && f > f_ref * ratio) {   /* a shelf: the modes under the first untouched */
             float t = powf(f / (f_ref * ratio), h);
             a *= t < 0.0625f ? 0.0625f : t > 4.0f ? 4.0f : t;
         }
         const float s0 = j < n_old ? v->s[j] * keep : 0.0f, q0 = j < n_old ? v->q[j] * keep : 0.0f;
-        if (f <= 0.0f || f >= nyq || t60 <= 0.0f) {          /* above the band: silent, its slot kept */
-            v->c[n] = v->k[n] = v->s[n] = v->q[n] = v->cw[n] = v->sw[n] = v->t60[n] = 0.0f;
-            continue;
-        }
-        const float w = 6.2831853f * f / rate;
-        v->cw[n] = cosf(w); v->sw[n] = sinf(w); v->t60[n] = t60;
-        coefficient(v, n);
+        v->fa[n] = fa * ratio; v->fb[n] = fb * ratio; v->ta[n] = ta; v->tb[n] = tb;
+        set_mode(v, n, f, t60, nyq);
+        if (v->t60[n] == 0.0f) { v->s[n] = v->q[n] = 0.0f; continue; }   /* above the band: silent, its slot kept */
         v->s[n] = s0 + (a > 0.0f ? a * cosf(ph) : 0.0f);
         v->q[n] = q0 + (a > 0.0f ? a * sinf(ph) : 0.0f);
     }
-    while (n & 3) { v->s[n] = v->q[n] = v->c[n] = v->k[n] = v->cw[n] = v->sw[n] = v->t60[n] = 0.0f; n++; }
+    while (n & 3) {
+        v->s[n] = v->q[n] = v->c[n] = v->k[n] = v->cw[n] = v->sw[n] = v->t60[n] = 0.0f;
+        v->fa[n] = v->fb[n] = v->ta[n] = v->tb[n] = 0.0f; n++;
+    }
     v->n = n;
-    v->res = (const int16_t *)(vb + VHEAD_BYTES + 16u * m->n_modes);
-    v->res_frames = m->head_frames;
-    v->res_scale = rdf(vb + 8) / 32767.0f * gain;
+    /* the residuals: A's, and B's crossfaded with it */
+    const prism_model *m1 = wa > 0.0f ? ma : mb;
+    const uint8_t *r1 = wa > 0.0f ? va : vb2;
+    v->res = (const int16_t *)(r1 + VHEAD_BYTES + 16u * m1->n_modes);
+    v->res_frames = m1->head_frames;
+    v->res_scale = rdf(r1 + 8) / 32767.0f * gain * (wa > 0.0f && wb > 0.0f ? wa : 1.0f);
     v->pos = 0.0f;
-    v->step = (float)m->rate / rate * ratio;
+    v->step = (float)m1->rate / rate * ratio;
+    if (wa > 0.0f && wb > 0.0f) {
+        v->res2 = (const int16_t *)(vb2 + VHEAD_BYTES + 16u * mb->n_modes);
+        v->res2_frames = mb->head_frames;
+        v->res2_scale = rdf(vb2 + 8) / 32767.0f * gain * wb;
+        v->pos2 = 0.0f;
+        v->step2 = (float)mb->rate / rate * ratio;
+    } else {
+        v->res2 = 0; v->res2_frames = 0; v->pos2 = 0.0f;
+    }
     /* the residual's tilt: a one-pole lowpass, its output mixed with the input (see prism_voice_hardness) */
-    v->res_lp = 0.0f;
+    v->res_lp = 0.0f; v->res2_lp = 0.0f;
     if (h > 0.0f) {
         v->res_a = 1.0f - expf(-6.2831853f * 2000.0f / rate);
         v->res_wx = 1.0f + 2.0f * h; v->res_wl = -2.0f * h;
@@ -179,6 +266,37 @@ void prism_voice_strike(prism_voice *v, const prism_model *m, int i, int profile
     v->env = 1.0f;
     v->rel_mul = 1.0f;
     v->sounding = 1;
+}
+
+void prism_voice_strike(prism_voice *v, const prism_model *m, int i, int profile, float gain, float semitones,
+                        float rate) {
+    prism_object o;
+    memset(&o, 0, sizeof o);
+    o.a = *m;
+    o.n_slots = m->n_modes > PRISM_MAX_MODES ? PRISM_MAX_MODES : m->n_modes;
+    for (int j = 0; j < o.n_slots; j++) { o.sa[j] = (uint8_t)j; o.sb[j] = PRISM_NO_MODE; }
+    strike(v, &o, i, 0, 0.0f, profile, gain, semitones, rate);
+}
+
+void prism_voice_strike_object(prism_voice *v, const prism_object *o, int ia, int ib, float morph, int profile,
+                               float gain, float semitones, float rate) {
+    strike(v, o, ia, ib, morph, profile, gain, semitones, rate);
+}
+
+void prism_voice_morph(prism_voice *v, float morph) {
+    morph = morph < 0.0f ? 0.0f : morph > 1.0f ? 1.0f : morph;
+    if (!v->glides || !v->sounding || morph == v->morph) return;
+    v->morph = morph;
+    const float nyq = 0.45f * v->rate;
+    for (int j = 0; j < v->n; j++) {
+        if (v->fa[j] <= 0.0f && v->fb[j] <= 0.0f) continue;
+        float f, t60;
+        glide(v->fa[j], v->fb[j], v->ta[j], v->tb[j], morph, &f, &t60);
+        if (f <= 0.0f || f >= nyq || t60 <= 0.0f) continue;          /* out of the band: it keeps its last turn */
+        const float w = 6.2831853f * f / v->rate;
+        v->cw[j] = cosf(w); v->sw[j] = sinf(w); v->t60[j] = t60;
+        coefficient(v, j);
+    }
 }
 
 void prism_voice_release(prism_voice *v, float seconds, float rate) {
@@ -215,7 +333,7 @@ int prism_voice_render(prism_voice *v, float *out, int frames) {
             v->q[i] = q0; v->q[i + 1] = q1; v->q[i + 2] = q2; v->q[i + 3] = q3;
             energy += fabsf(s0) + fabsf(s1) + fabsf(s2) + fabsf(s3) + fabsf(q0) + fabsf(q1) + fabsf(q2) + fabsf(q3);
         }
-        /* the attack residual, read at the model's rate (linear interpolation) */
+        /* the attack residual, read at the model's rate (linear interpolation); a morph adds B's */
         if (v->res && v->pos < (float)(v->res_frames - 1)) {
             const float last = (float)(v->res_frames - 1);
             if (v->res_wl == 0.0f) {                     /* as recorded */
@@ -239,6 +357,20 @@ int prism_voice_render(prism_voice *v, float *out, int frames) {
                 v->res_lp = lp;
             }
         }
+        if (v->res2 && v->pos2 < (float)(v->res2_frames - 1)) {
+            const float last = (float)(v->res2_frames - 1);
+            const float a = v->res_a, wx = v->res_wx, wl = v->res_wl;
+            float lp = v->res2_lp;
+            for (int n = 0; n < len && v->pos2 < last; n++) {
+                const int ip = (int)v->pos2;
+                const float fr = v->pos2 - (float)ip;
+                const float x = ((float)v->res2[ip] + fr * (float)(v->res2[ip + 1] - v->res2[ip])) * v->res2_scale;
+                lp += a * (x - lp);
+                dst[n] += wx * x + wl * lp;
+                v->pos2 += v->step2;
+            }
+            v->res2_lp = lp;
+        }
         if (env_moves) {
             float env = v->env;
             for (int n = 0; n < len; n++) { env *= v->rel_mul; out[done + n] += tmp[n] * env; }
@@ -246,7 +378,8 @@ int prism_voice_render(prism_voice *v, float *out, int frames) {
         }
         done += len;
     }
-    const int residual_left = v->res && v->pos < (float)(v->res_frames - 1);
+    const int residual_left = (v->res && v->pos < (float)(v->res_frames - 1))
+                           || (v->res2 && v->pos2 < (float)(v->res2_frames - 1));
     if ((energy < 1e-6f && !residual_left) || v->env < 1e-5f) {
         v->sounding = 0;
         v->n = 0;

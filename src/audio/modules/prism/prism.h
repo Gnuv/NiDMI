@@ -19,6 +19,14 @@
  *   variants variants × { u8 layer, u8 place, u16 reserved, f32 peak, f32 residual scale, f32 reserved,
  *                         modes × { f32 f, f32 t60, f32 amplitude, f32 phase }   (at t = 0; amplitude 0 = absent)
  *                         i16 residual[head frames] }                            (× scale / 32767)
+ *
+ * A MORPH (MESURES §456), <name>.prism too, made by scripts/prisme/morph.py from two models: both kept whole, and
+ * the pairing of their modes — a SLOT is a mode of A and a mode of B that turn into each other (or one alone, faded
+ * in or out). Little-endian, 4-byte aligned:
+ *   header   32 B  "PRSX", u16 version (1), u16 header bytes (32), u32 offset of A, u32 bytes of A,
+ *                  u32 offset of B, u32 bytes of B, u16 slots, 6 B reserved
+ *   slots    slots × { u8 mode of A, u8 mode of B }   (0xFF: absent; most important first)
+ *   A, B     two .prism models as above, each at its 4-byte aligned offset
  */
 #ifndef PRISM_H
 #define PRISM_H
@@ -50,6 +58,21 @@ typedef struct {
     uint32_t variant_bytes;
 } prism_model;
 
+/* What a voice plays: one model, or the morph of two (a slot list either way; one model: slot j = mode j). */
+#define PRISM_NO_MODE 0xFF
+typedef struct {
+    prism_model a, b;
+    uint8_t  morph;                     /* 1: a and b, paired by the slots; 0: a alone */
+    uint16_t n_slots;
+    uint8_t  sa[PRISM_MAX_MODES], sb[PRISM_MAX_MODES];
+} prism_object;
+
+/* A .prism of either kind (PRSM, PRSX): 0, or -1 and why. */
+int prism_object_open(prism_object *o, const void *blob, size_t bytes, char *err, size_t errlen);
+
+/* The key center the take sounds at, along the morph (semitones interpolated). */
+float prism_object_key(const prism_object *o, float morph);
+
 /* The variant's parts, read from the blob. */
 uint8_t prism_variant_layer(const prism_model *m, int i);
 uint8_t prism_variant_place(const prism_model *m, int i);
@@ -73,11 +96,18 @@ typedef struct {
     float c[PRISM_MAX_MODES], k[PRISM_MAX_MODES];     /* r cos w, r sin w */
     float cw[PRISM_MAX_MODES], sw[PRISM_MAX_MODES];   /* cos w, sin w: a new resonance changes r only */
     float t60[PRISM_MAX_MODES];                       /* each mode's decay as measured (0: silent slot) */
+    float fa[PRISM_MAX_MODES], fb[PRISM_MAX_MODES];   /* a morph: each slot's frequency and decay in A and in B, */
+    float ta[PRISM_MAX_MODES], tb[PRISM_MAX_MODES];   /*   transposed, for the glide of what rings (prism_voice_morph) */
+    float morph, ratio;                               /* where the strike was along the morph; its transposition */
+    uint8_t glides;                                   /* 1: the slots above are set */
     float decay, rate;                                /* the resonance (× every T60), the rate rendered at */
     int   n;                                          /* modes rung, a multiple of 4 */
     const int16_t *res;                               /* the attack residual */
     float res_scale, pos, step;
     uint16_t res_frames;
+    const int16_t *res2;                              /* a morph: B's residual, crossfaded with A's */
+    float res2_scale, pos2, step2, res2_lp;
+    uint16_t res2_frames;
     float hard;                                       /* the hardness, -1 to 1 (prism_voice_hardness) */
     float res_a, res_lp, res_wx, res_wl;              /* the residual's tilt: y = wx x + wl lp(x) */
     float env, rel_mul;
@@ -104,6 +134,17 @@ void prism_voice_hardness(prism_voice *v, float h);
  * ringing object), mode by mode: strikes in a row stay bounded, and never cost more than the profile. */
 void prism_voice_strike(prism_voice *v, const prism_model *m, int i, int profile, float gain, float semitones,
                         float rate);
+
+/* Strike an OBJECT — one model, or the morph of two: variant ia of A and ib of B (prism_pick on each; ib ignored
+ * for one model), `morph` from 0 (A) to 1 (B). Each slot's frequency and decay interpolated geometrically, its
+ * amplitude linearly, its phase the nearer model's; a mode alone in its slot fades in or out with the morph; the two
+ * attack residuals crossfaded. At 0 the strike of A exactly, at 1 that of B. One model: prism_voice_strike. */
+void prism_voice_strike_object(prism_voice *v, const prism_object *o, int ia, int ib, float morph, int profile,
+                               float gain, float semitones, float rate);
+
+/* The morph moved while the voice rings: the frequency and decay of what rings follow (a cosf, sinf, expf and two
+ * powf a slot, on a change only — like the Résonance); amplitudes stay as struck. A voice of one model: nothing. */
+void prism_voice_morph(prism_voice *v, float morph);
 
 /* Let go: the voice falls in `seconds` (60 dB); 0 or less, the object rings on. */
 void prism_voice_release(prism_voice *v, float seconds, float rate);

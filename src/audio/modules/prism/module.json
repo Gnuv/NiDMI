@@ -88,6 +88,14 @@
       "max": 1,
       "def": 0,
       "step": 0.01
+    },
+    {
+      "id": "morph",
+      "label": "Morphing",
+      "min": 0,
+      "max": 1,
+      "def": 0,
+      "step": 0.01
     }
   ],
   "voices": {
@@ -99,6 +107,6 @@
     "origin": "own",
     "license": "mit",
     "author": "NiDMI",
-    "notes": "The prism of sound (PROPOSITION_PRISME): an object's modes and hits, its model read by the card from /prism on the SD (instdata=)."
+    "notes": "The prism of sound (PROPOSITION_PRISME): an object's modes and hits, or the morph of two objects, its model read by the card from /prism on the SD (instdata=)."
   }
 }

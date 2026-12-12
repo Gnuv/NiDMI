@@ -17,6 +17,11 @@
  * recorded, the modes tilted by their frequency and the attack residual filtered alike; `velhard` moves it with the
  * velocity (a soft note a softer mallet, a loud one a harder) — MESURES §454. Both last in the list: a cue line
  * written before them keeps its order.
+ *
+ * A MORPH is a model too (scripts/prisme/morph.py: two models and the pairing of their modes, one file): `morph`
+ * (0-1, last in the list) turns the first object into the second — at the strike, and what rings follows the dial
+ * (frequencies and decays; MESURES §456). A variant is drawn in each model, from the same cell. On a model of one
+ * object the dial does nothing.
  */
 #pragma once
 #include <stdint.h>
@@ -32,12 +37,12 @@
 extern "C" const void* nidmi_inst_data(uint32_t* bytes);
 
 struct PrismModule {
-  enum { P_PLACE, P_MODES, P_KEYTRACK, P_RING, P_DAMP, P_VELTRACK, P_LEVEL, P_HARD, P_VELHARD, P_COUNT };
+  enum { P_PLACE, P_MODES, P_KEYTRACK, P_RING, P_DAMP, P_VELTRACK, P_LEVEL, P_HARD, P_VELHARD, P_MORPH, P_COUNT };
 
   struct State {
     prism_voice  v;
-    prism_model  m;
-    prism_picker pick;
+    prism_object m;                // one model, or a morph of two
+    prism_picker pick, pick_b;
     const void*  data;             // the model m was opened from; null: none
     float p[P_COUNT];
     float sr, freq, vel;
@@ -51,9 +56,10 @@ struct PrismModule {
     memset(x, 0, sizeof(State));
     prism_voice_init(&x->v);
     prism_picker_init(&x->pick, (uint32_t)(uintptr_t)mem ^ 0x5eed1234u);
+    prism_picker_init(&x->pick_b, (uint32_t)(uintptr_t)mem ^ 0x0b0e5eedu);
     x->sr = float(sampleRate);
     x->freq = 261.6256f;
-    const float def[P_COUNT] = {0.5f, 16, 1, 1, 0, 0.3f, 1, 0, 0};
+    const float def[P_COUNT] = {0.5f, 16, 1, 1, 0, 0.3f, 1, 0, 0, 0};
     for (int i = 0; i < P_COUNT; i++) x->p[i] = def[i];
     return x;
   }
@@ -86,19 +92,22 @@ struct PrismModule {
     if (d != x->data) {                                  // another model, or none: from silence
       x->data = d;
       prism_voice_init(&x->v);
-      x->ok = d && prism_open(&x->m, d, n, nullptr, 0) == 0;
+      x->ok = d && prism_object_open(&x->m, d, n, nullptr, 0) == 0;
     }
     if (!x->ok) { x->strike = x->release = 0; return; }
     prism_voice_decay(&x->v, x->p[P_RING]);              // a change only: one expf a ringing mode
+    const float mo = x->p[P_MORPH];
+    prism_voice_morph(&x->v, mo);                        // a change only, a morph only: what rings follows the dial
     if (x->strike) {
       x->strike = 0;
-      const int i = prism_pick(&x->m, &x->pick, x->vel, x->p[P_PLACE]);
-      const float semis = 12.0f * log2f(x->freq / (440.0f * exp2f((float(x->m.key_center) - 69.0f) / 12.0f)));
+      const int i = prism_pick(&x->m.a, &x->pick, x->vel, x->p[P_PLACE]);
+      const int ib = x->m.morph ? prism_pick(&x->m.b, &x->pick_b, x->vel, x->p[P_PLACE]) : 0;
+      const float semis = 12.0f * log2f(x->freq / (440.0f * exp2f((prism_object_key(&x->m, mo) - 69.0f) / 12.0f)));
       const float vt = x->p[P_VELTRACK];
       // the hardness, and how much the velocity moves it: soft → softer mallet, loud → harder (PROPOSITION §6)
       prism_voice_hardness(&x->v, x->p[P_HARD] + x->p[P_VELHARD] * (2.0f * x->vel - 1.0f));
-      prism_voice_strike(&x->v, &x->m, i, int(x->p[P_MODES] + 0.5f), x->p[P_LEVEL] * (1.0f - vt + vt * x->vel),
-                         semis * x->p[P_KEYTRACK], x->sr);
+      prism_voice_strike_object(&x->v, &x->m, i, ib, mo, int(x->p[P_MODES] + 0.5f),
+                                x->p[P_LEVEL] * (1.0f - vt + vt * x->vel), semis * x->p[P_KEYTRACK], x->sr);
     }
     if (x->release) {
       x->release = 0;
