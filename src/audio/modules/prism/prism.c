@@ -186,6 +186,9 @@ int prism_pick(const prism_model *m, prism_picker *p, float velocity, float plac
     return 0;
 }
 
+/* What the rattle's contact force gives its resonances (calibrated: a loud strike's rattle a fraction of the body). */
+#define BUZZ_GAIN 0.1f
+
 /* ── the voice ──────────────────────────────────────────────────────────── */
 
 void prism_voice_init(prism_voice *v) { memset(v, 0, sizeof(*v)); v->decay = 1.0f; }
@@ -216,7 +219,7 @@ void prism_voice_buzz(prism_voice *v, float amount, float level) {
     amount = amount < 0.0f ? 0.0f : amount > 1.0f ? 1.0f : amount;
     v->buzz_amt = amount;
     v->buzz_level = level;
-    v->buzz_g = 4.0f * amount;                          /* the threshold itself is the object's: set at the strike */
+    v->buzz_g = amount;                                 /* the threshold itself is the object's: set at the strike */
     if (!v->buzz_rng) v->buzz_rng = 0x2545f491u;
 }
 
@@ -355,7 +358,21 @@ static void strike(prism_voice *v, const prism_object *o, int ia, int ib, float 
     } else {
         v->res_a = 0.0f; v->res_wx = 1.0f; v->res_wl = 0.0f;
     }
-    if (v->buzz_g > 0.0f) v->buzz_th = (1.0f - 0.95f * v->buzz_amt) * loud_motion(o) * v->buzz_level;
+    if (v->buzz_g > 0.0f) {
+        v->buzz_ref = loud_motion(o) * v->buzz_level;
+        v->buzz_th = (1.0f - 0.95f * v->buzz_amt) * v->buzz_ref;
+        if (!v->buzz_rng) v->buzz_rng = 0x2545f491u;
+        /* the loose part's resonances: a few per cent apart from one strike to the next, as a part that moves */
+        static const float hz[3] = {2100.0f, 3400.0f, 5300.0f}, t60[3] = {0.06f, 0.045f, 0.03f};
+        for (int r = 0; r < 3; r++) {
+            uint32_t x = v->buzz_rng; x ^= x << 13; x ^= x >> 17; x ^= x << 5; v->buzz_rng = x;
+            float f = hz[r] * (1.0f + 0.05f * ((float)(int32_t)x * 4.6566e-10f));
+            if (f > 0.45f * rate) f = 0.45f * rate;
+            const float w = 6.2831853f * f / rate, rr = expf(-6.9077553f / (t60[r] * rate));
+            v->buzz_c[r] = rr * cosf(w); v->buzz_k[r] = rr * sinf(w);
+            if (!v->sounding) { v->buzz_s[r] = v->buzz_q[r] = 0.0f; v->buzz_prev = 0.0f; }
+        }
+    }
     v->env = 1.0f;
     v->rel_mul = 1.0f;
     v->sounding = 1;
@@ -506,18 +523,35 @@ int prism_voice_render(prism_voice *v, float *out, int frames) {
             }
             v->res2_lp = lp;
         }
-        if (buzzes) {                                    /* what passes the threshold drives a noise burst, highpassed */
-            const float th = v->buzz_th, g = v->buzz_g;
-            float lp = v->buzz_lp;
+        if (buzzes) {                                    /* the contact past the gap rings the loose part */
+            /* the speed as a share of the loud motion's, whatever the object's pitch: ÷ its first slot's angle a sample */
+            const float w0 = v->sw[0] > 1e-3f ? v->sw[0] : 1e-3f;
+            const float th = v->buzz_th, g = BUZZ_GAIN * v->buzz_g / ((v->buzz_ref > 1e-9f ? v->buzz_ref : 1e-9f) * w0);
+            float s0 = v->buzz_s[0], s1 = v->buzz_s[1], s2 = v->buzz_s[2];
+            float q0 = v->buzz_q[0], q1 = v->buzz_q[1], q2 = v->buzz_q[2];
+            const float c0 = v->buzz_c[0], c1 = v->buzz_c[1], c2 = v->buzz_c[2];
+            const float k0 = v->buzz_k[0], k1 = v->buzz_k[1], k2 = v->buzz_k[2];
             uint32_t r = v->buzz_rng;
+            float prev = v->buzz_prev;
             for (int n = 0; n < len; n++) {
-                const float b = body[n], over = b > th ? b - th : b < -th ? -th - b : 0.0f;
-                r ^= r << 13; r ^= r >> 17; r ^= r << 5;
-                const float x = over * ((float)(int32_t)r * 4.6566e-10f) * g;
-                lp += 0.12f * (x - lp);                  /* ~1 kHz at 48 kHz: what stays is the rattle's hiss */
-                dst[n] += x - lp;
+                const float b = body[n];
+                float f = 0.0f;
+                if (b > th && prev <= th) {              /* it reaches the part: a strike, as hard as it moves */
+                    r ^= r << 13; r ^= r >> 17; r ^= r << 5;
+                    f = (b - prev) * g * (1.0f + 0.3f * ((float)(int32_t)r * 4.6566e-10f));
+                }
+                prev = b;
+                dst[n] += s0 + 0.8f * s1 + 0.6f * s2;
+                float t;
+                t = c0 * s0 - k0 * q0; q0 = k0 * s0 + c0 * q0; s0 = t + f;
+                t = c1 * s1 - k1 * q1; q1 = k1 * s1 + c1 * q1; s1 = t + f;
+                t = c2 * s2 - k2 * q2; q2 = k2 * s2 + c2 * q2; s2 = t + f;
             }
-            v->buzz_lp = lp; v->buzz_rng = r;
+            if (fabsf(s0) + fabsf(q0) + fabsf(s1) + fabsf(q1) + fabsf(s2) + fabsf(q2) < 1e-10f) s0 = q0 = s1 = q1 = s2 = q2 = 0.0f;
+            v->buzz_s[0] = s0; v->buzz_s[1] = s1; v->buzz_s[2] = s2;
+            v->buzz_q[0] = q0; v->buzz_q[1] = q1; v->buzz_q[2] = q2;
+            v->buzz_rng = r;
+            v->buzz_prev = prev;
         }
         if (env_moves) {
             float env = v->env;

@@ -136,7 +136,9 @@ typedef struct {
     uint16_t res2_frames;
     float hard;                                       /* the hardness, -1 to 1 (prism_voice_hardness) */
     float res_a, res_lp, res_wx, res_wl;              /* the residual's tilt: y = wx x + wl lp(x) */
-    float buzz_amt, buzz_level, buzz_th, buzz_g, buzz_lp; /* the rattle (prism_voice_buzz): its threshold, gain, highpass */
+    float buzz_amt, buzz_level, buzz_th, buzz_g, buzz_ref; /* the rattle (prism_voice_buzz): its gap, gain, the loud motion */
+    float buzz_s[3], buzz_q[3], buzz_c[3], buzz_k[3];  /* … the loose part's three resonances, struck by the contact */
+    float buzz_prev;                                  /* … the body's last sample: its speed when it reaches the part */
     uint32_t buzz_rng;
     float amp[PRISM_MAX_MODES];                       /* each mode's strike amplitude, velocity aside (the pressure's shape) */
     float rub[PRISM_MAX_MODES];                       /* … what the pressure feeds it a sample: amp × sqrt(1 − r²) */
@@ -163,8 +165,12 @@ void prism_voice_hardness(prism_voice *v, float h);
 
 /* The RATTLE — the « objet parasite » of a prepared object (PROPOSITION_PRISME §11.1; MESURES §457): something loose
  * on the object, struck by it when its motion passes a threshold. 0 (as recorded) to 1. The motion is the first four
- * slots (the strongest modes); what passes the threshold drives a burst of highpassed noise, so loud strikes buzz,
- * soft ones do not, and a loud one stops buzzing as it decays. The threshold is the OBJECT's: (1 − 0.95 × amount) ×
+ * slots (the strongest modes). Each time it reaches the threshold — a GAP, on one side only — it STRIKES the loose
+ * part, as hard as it was moving (its speed at the contact, a little uneven); each strike rings the part's own three
+ * short resonances, one strike per swing of the object (about 2.1, 3.4 and 5.3 kHz, 30 to 60 ms, a few per cent apart from one voice
+ * to the next): a snare's wires, a rivet on a cymbal, a paper on a string. Loud strikes buzz, soft ones do not, and a
+ * loud one stops buzzing as it decays. MESURES §460: it used to multiply what passed by a white noise drawn each
+ * sample — a digital crackle. The threshold is the OBJECT's: (1 − 0.95 × amount) ×
  * the motion of a loud hit (the sum of the first four amplitudes, averaged over the variants of the loudest layer,
  * found at the strike) × `level`, the gain the caller gives every strike before the velocity — so the level is a volume, the
  * velocity a force. A few operations a frame while it buzzes, nothing at 0. */
