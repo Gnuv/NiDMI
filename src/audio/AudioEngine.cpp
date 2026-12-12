@@ -141,9 +141,10 @@ constexpr uint8_t SORTE_NOTE = 0, SORTE_CLIP = 1;
 struct Evenement { uint8_t note; uint8_t velo; uint8_t sorte; uint8_t clip; uint32_t bloc; uint8_t canal;
                    uint8_t slots; uint8_t group; };   // velo 0 = extinction; group: §221
 static inline bool _ecoute(uint8_t veut, uint8_t vient) { return !veut || !vient || veut == vient; }
-/* THE PRESSURES (§459): the last value of each note, taken by the audio task at the start of its block. Full (32
- * notes pressed at once in one block), a pressure is dropped and counted — never a note. */
-struct Touch { uint8_t canal, note, pressure, slots, group; };
+/* THE EXPRESSIONS (§459, §462): the last pressure of each note, the last bend and slide of each channel, taken by
+ * the audio task at the start of its block. Full (32 at once in one block), one is dropped and counted — never a
+ * note. `kind`: Instruments::expression's (0 pressure, 1 bend, 2 slide). */
+struct Touch { uint8_t kind, canal, note, slots, group; float value; };
 constexpr uint8_t TOUCHES_MAX = 32;
 static Touch touches[TOUCHES_MAX];
 static uint8_t nTouches = 0;
@@ -161,7 +162,7 @@ static void _applyTouches() {
   portEXIT_CRITICAL(&touchMux);
   for (uint8_t i = 0; i < n; i++)
     for (uint8_t s = 0; s < CUE_SLOTS; s++)
-      if (t[i].slots & (1u << s)) Instruments::touch(s, t[i].group, t[i].canal, t[i].note, t[i].pressure);
+      if (t[i].slots & (1u << s)) Instruments::expression(s, t[i].group, t[i].canal, t[i].note, t[i].kind, t[i].value);
 }
 
 
@@ -2058,17 +2059,28 @@ void noteOff(uint8_t canal, uint8_t note, Pour pour, uint8_t group) {
   deposerEvenement(Evenement{note, 0, SORTE_NOTE, 0, 0, canal, _masque(pour), group});
 }
 
-void touch(uint8_t canal, uint8_t note, uint8_t pressure, Pour pour, uint8_t group) {
+static void _express(uint8_t kind, uint8_t canal, uint8_t note, float value, Pour pour, uint8_t group) {
   if (!demarre) return;
-  const Touch t{canal, note, (uint8_t)(pressure & 0x7F), _masque(pour), group};
+  const Touch t{kind, canal, note, _masque(pour), group, value};
   portENTER_CRITICAL(&touchMux);
   uint8_t i = 0;
-  while (i < nTouches && !(touches[i].canal == canal && touches[i].note == note && touches[i].group == group &&
-                           touches[i].slots == t.slots)) i++;
-  if (i < nTouches) touches[i].pressure = t.pressure;
+  while (i < nTouches && !(touches[i].kind == kind && touches[i].canal == canal && touches[i].note == note &&
+                           touches[i].group == group && touches[i].slots == t.slots)) i++;
+  if (i < nTouches) touches[i].value = value;
   else if (nTouches < TOUCHES_MAX) touches[nTouches++] = t;
   else touchesDropped = touchesDropped + 1;
   portEXIT_CRITICAL(&touchMux);
+}
+
+void touch(uint8_t canal, uint8_t note, uint8_t pressure, Pour pour, uint8_t group) {
+  _express(0, canal, note, (float)(pressure & 0x7F) / 127.0f, pour, group);
+}
+void bend(uint8_t canal, int bend, Pour pour, uint8_t group) {
+  const float b = (float)(bend < -8192 ? -8192 : bend > 8191 ? 8191 : bend) / 8192.0f;
+  _express(1, canal, 0, b, pour, group);
+}
+void slide(uint8_t canal, uint8_t value, Pour pour, uint8_t group) {
+  _express(2, canal, 0, (float)(value & 0x7F) / 127.0f, pour, group);
 }
 
 void setBlockGroups(uint8_t slot, const uint32_t* blocks, const uint8_t* groups, uint8_t n) {

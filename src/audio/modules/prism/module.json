@@ -177,6 +177,30 @@
       "max": 1,
       "def": 0,
       "step": 1
+    },
+    {
+      "id": "bend",
+      "label": "Courbure",
+      "min": -1,
+      "max": 1,
+      "def": 0,
+      "step": 0.001
+    },
+    {
+      "id": "bendrange",
+      "label": "Courbure (demi-tons)",
+      "min": 0,
+      "max": 48,
+      "def": 2,
+      "step": 1
+    },
+    {
+      "id": "slide",
+      "label": "Glissé",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
     }
   ],
   "voices": {
@@ -209,7 +233,10 @@
           "level",
           "veltrack",
           "velhard",
-          "pressure"
+          "pressure",
+          "bend",
+          "bendrange",
+          "slide"
         ]
       },
       {

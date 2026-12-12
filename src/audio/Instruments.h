@@ -59,11 +59,15 @@ void beginBlock(uint8_t slot);
 /* A note for the slot (velocity 0: its note-off), on the instruments of `group` (GROUP_ALL: all)
  * whose channel listens to `channel`. */
 void note(uint8_t slot, uint8_t group, uint8_t channel, uint8_t note, uint8_t velocity);
-/* A note's pressure, 0..127 (note AudioEngine::TOUCH_CHANNEL: every note of the channel), to the voices that play it
- * on the instruments of `group` whose channel listens — those whose module has a parameter named "pressure"
- * (MESURES §459): set on THAT voice only, the larger of it and the block's own value. A note-on and a note-off clear
- * their voice's pressure. */
-void touch(uint8_t slot, uint8_t group, uint8_t channel, uint8_t note, uint8_t pressure);
+/* A note's EXPRESSION (MESURES §459, §462), to the voices of the instruments of `group` whose channel listens, set
+ * on each VOICE as the module's parameter of that name:
+ *   kind 0, "pressure" (0..1): the pressure of `note` (AudioEngine::TOUCH_CHANNEL: of every held note of the
+ *     channel); the larger of it and the block's value; a note-on and a note-off clear it;
+ *   kind 1, "bend" (-1..1): the channel's pitch bend, added to the block's value;
+ *   kind 2, "slide" (0..1): the channel's CC 74, in place of the block's value once heard.
+ * A voice remembers the channel its note came on: with MPE, every note has its own; channel 0 reaches them all. The
+ * bend and the slide of a channel are kept: a note struck on it later starts with them. */
+void expression(uint8_t slot, uint8_t group, uint8_t channel, uint8_t note, uint8_t kind, float value);
 /* The slot's instrument `i` (0..PER_SLOT-1): its block, 0 if none. */
 uint32_t bloc(uint8_t slot, uint8_t i);
 /* Its voices rendered and ADDED into l/r, glided from gain × e0 by de a sample (its block's

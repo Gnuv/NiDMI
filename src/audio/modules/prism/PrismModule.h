@@ -33,7 +33,11 @@
  * key (morph.py --keys auto), the note picks its place — each model untransposed at its key, the morph between them;
  * the Morphing dial and Morphing × clavier then rest.
  *
- * MESURES §461, last: the loose part's own settings — `bz_level`, `bz_tone` (Hz), `bz_spread`, `bz_decay` (ms),
+ * MESURES §462, last: `bend` (-1..1) × `bendrange` (semitones) transposes what rings — the card sets `bend` voice by
+ * voice from the pitch bend of its note's channel (MPE: of the note); `slide` (0..1, rest 0.5) — the CC 74 of its
+ * channel, voice by voice too — moves the place of the strike and the morph of what rings, ± around its rest.
+ *
+ * MESURES §461: the loose part's own settings — `bz_level`, `bz_tone` (Hz), `bz_spread`, `bz_decay` (ms),
  * `bz_jitter`, `bz_sides` (prism_voice_buzz_shape); `buzz` still sets how easily it is reached and how hard.
  *
  * MESURES §459: `pressure` (Pression). The card sets it VOICE BY VOICE from the note's pressure (polyphonic
@@ -55,7 +59,8 @@ extern "C" const void* nidmi_inst_data(uint32_t* bytes);
 
 struct PrismModule {
   enum { P_PLACE, P_MODES, P_KEYTRACK, P_RING, P_DAMP, P_VELTRACK, P_LEVEL, P_HARD, P_VELHARD, P_MORPH, P_KEYMORPH, P_BUZZ, P_REGISTERS, P_PRESSURE,
-                 P_BUZZ_LEVEL, P_BUZZ_TONE, P_BUZZ_SPREAD, P_BUZZ_DECAY, P_BUZZ_JITTER, P_BUZZ_SIDES, P_COUNT };
+                 P_BUZZ_LEVEL, P_BUZZ_TONE, P_BUZZ_SPREAD, P_BUZZ_DECAY, P_BUZZ_JITTER, P_BUZZ_SIDES,
+                 P_BEND, P_BENDRANGE, P_SLIDE, P_COUNT };
 
   struct State {
     prism_voice  v;
@@ -80,7 +85,7 @@ struct PrismModule {
     x->sr = float(sampleRate);
     x->reg_pos = -1.0f;
     x->freq = 261.6256f;
-    const float def[P_COUNT] = {0.5f, 16, 1, 1, 0, 0.3f, 1, 0, 0, 0, 0, 0, 0, 0, 1, 2100, 1.6f, 60, 0.3f, 0};
+    const float def[P_COUNT] = {0.5f, 16, 1, 1, 0, 0.3f, 1, 0, 0, 0, 0, 0, 0, 0, 1, 2100, 1.6f, 60, 0.3f, 0, 0, 2, 0.5f};
     for (int i = 0; i < P_COUNT; i++) x->p[i] = def[i];
     return x;
   }
@@ -119,12 +124,15 @@ struct PrismModule {
     prism_voice_decay(&x->v, x->p[P_RING]);              // a change only: one expf a ringing mode
     if (x->strike)                                       // the note's part of the morph: ±1 two octaves from C4
       x->key_morph = x->p[P_KEYMORPH] * 0.5f * log2f(x->freq / 261.6256f);
+    const float slide = x->p[P_SLIDE] - 0.5f;           // the slide (CC 74, MPE): ± around its rest (§462)
     float pos = x->p[P_MORPH] + x->key_morph;            // along the whole chain (two models: the morph itself)
-    pos = pos < 0.0f ? 0.0f : pos > 1.0f ? 1.0f : pos;
     if (x->p[P_REGISTERS] >= 0.5f) {                     // Registres: the note picks its place, each model at its key
       if (x->strike) x->reg_pos = prism_object_register(&x->m, 69.0f + 12.0f * log2f(x->freq / 440.0f));
       if (x->reg_pos >= 0.0f) pos = x->reg_pos;
     }
+    pos += slide;                                        // … and moves the morph of what rings
+    pos = pos < 0.0f ? 0.0f : pos > 1.0f ? 1.0f : pos;
+    prism_voice_bend(&x->v, x->p[P_BEND] * x->p[P_BENDRANGE]);   // the pitch bend, its note's (MPE) or its channel's
     float mo = pos;
     if (x->m.n_chain > 2) {                              // where it falls in the link this voice plays
       mo = pos * float(x->m.n_chain - 1) - float(x->m.seg);
@@ -138,8 +146,10 @@ struct PrismModule {
     if (x->strike) {
       x->strike = 0;
       mo = prism_object_select(&x->m, pos);              // the link at the position: a and b are its two models
-      const int i = prism_pick(&x->m.a, &x->pick, x->vel, x->p[P_PLACE]);
-      const int ib = x->m.morph ? prism_pick(&x->m.b, &x->pick_b, x->vel, x->p[P_PLACE]) : 0;
+      float place = x->p[P_PLACE] + slide;               // the slide picks the place on the object too
+      place = place < 0.0f ? 0.0f : place > 1.0f ? 1.0f : place;
+      const int i = prism_pick(&x->m.a, &x->pick, x->vel, place);
+      const int ib = x->m.morph ? prism_pick(&x->m.b, &x->pick_b, x->vel, place) : 0;
       const float semis = 12.0f * log2f(x->freq / (440.0f * exp2f((prism_object_key(&x->m, mo) - 69.0f) / 12.0f)));
       const float vt = x->p[P_VELTRACK];
       // the hardness, and how much the velocity moves it: soft → softer mallet, loud → harder (PROPOSITION §6)

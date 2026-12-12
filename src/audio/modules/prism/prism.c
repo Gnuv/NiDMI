@@ -194,6 +194,7 @@ int prism_pick(const prism_model *m, prism_picker *p, float velocity, float plac
 void prism_voice_init(prism_voice *v) {
     memset(v, 0, sizeof(*v));
     v->decay = 1.0f;
+    v->bend_r = 1.0f;
     v->buzz_tone = 2100.0f; v->buzz_spread = 1.6f; v->buzz_decay = 0.06f; v->buzz_jit = 0.3f; v->buzz_gain = 1.0f;
     v->buzz_drift[0] = v->buzz_drift[1] = v->buzz_drift[2] = 1.0f;
 }
@@ -347,7 +348,7 @@ static void strike(prism_voice *v, const prism_object *o, int ia, int ib, float 
         const float s0 = j < n_old ? v->s[j] * keep : 0.0f, q0 = j < n_old ? v->q[j] * keep : 0.0f;
         v->amp[n] = gain > 0.0f ? fabsf(a) / gain : 0.0f;
         v->fa[n] = fa * ratio; v->fb[n] = fb * ratio; v->ta[n] = ta; v->tb[n] = tb;
-        set_mode(v, n, f, t60, nyq);
+        set_mode(v, n, f * v->bend_r, t60, nyq);                  /* the bend (§462) moves what rings, not its tilt */
         if (v->t60[n] == 0.0f) { v->s[n] = v->q[n] = 0.0f; continue; }   /* above the band: silent, its slot kept */
         v->s[n] = s0 + (a > 0.0f ? a * cosf(ph) : 0.0f);
         v->q[n] = q0 + (a > 0.0f ? a * sinf(ph) : 0.0f);
@@ -430,10 +431,31 @@ void prism_voice_morph(prism_voice *v, float morph) {
         if (v->fa[j] <= 0.0f && v->fb[j] <= 0.0f) continue;
         float f, t60;
         glide(v->fa[j], v->fb[j], v->ta[j], v->tb[j], morph, &f, &t60);
+        f *= v->bend_r;
         if (f <= 0.0f || f >= nyq || t60 <= 0.0f) continue;          /* out of the band: it keeps its last turn */
         const float w = 6.2831853f * f / v->rate;
         v->cw[j] = cosf(w); v->sw[j] = sinf(w); v->t60[j] = t60;
         coefficient(v, j);
+    }
+}
+
+void prism_voice_bend(prism_voice *v, float semitones) {
+    if (semitones < -48.0f) semitones = -48.0f; else if (semitones > 48.0f) semitones = 48.0f;
+    const float r = exp2f(semitones / 12.0f);
+    if (r == v->bend_r) return;
+    v->bend_r = r;
+    if (!v->sounding || v->rate <= 0.0f) return;        /* the next strike takes it */
+    const float nyq = 0.45f * v->rate;
+    for (int j = 0; j < v->n; j++) {
+        if (v->t60[j] <= 0.0f) continue;                /* a silent slot stays silent */
+        float f, t60;
+        glide(v->fa[j], v->fb[j], v->ta[j], v->tb[j], v->glides ? v->morph : 0.0f, &f, &t60);
+        f *= r;
+        if (f <= 0.0f || f >= nyq) continue;            /* out of the band: it keeps its last turn */
+        const float rm = sqrtf(v->c[j] * v->c[j] + v->k[j] * v->k[j]);   /* its decay a sample, kept */
+        const float w = 6.2831853f * f / v->rate;
+        v->cw[j] = cosf(w); v->sw[j] = sinf(w);
+        v->c[j] = rm * v->cw[j]; v->k[j] = rm * v->sw[j];
     }
 }
 

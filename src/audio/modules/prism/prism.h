@@ -125,6 +125,7 @@ typedef struct {
     float fa[PRISM_MAX_MODES], fb[PRISM_MAX_MODES];   /* a morph: each slot's frequency and decay in A and in B, */
     float ta[PRISM_MAX_MODES], tb[PRISM_MAX_MODES];   /*   transposed, for the glide of what rings (prism_voice_morph) */
     float morph, ratio;                               /* where the strike was along the morph; its transposition */
+    float bend_r;                                     /* the bend (prism_voice_bend), a frequency ratio: 1 none */
     uint8_t glides;                                   /* 1: the slots above are set */
     float decay, rate;                                /* the resonance (× every T60), the rate rendered at */
     int   n;                                          /* modes rung, a multiple of 4 */
@@ -208,6 +209,9 @@ void prism_voice_strike_object(prism_voice *v, const prism_object *o, int ia, in
 void prism_voice_morph(prism_voice *v, float morph);
 
 /* Let go: the voice falls in `seconds` (60 dB); 0 or less, the object rings on. */
+/* The BEND of the voice, in semitones (MESURES §462): what rings is transposed at once, its decays kept — the pitch
+ * bend of its note (MPE) or of its channel. A change only: a cosf and a sinf a ringing mode. */
+void prism_voice_bend(prism_voice *v, float semitones);
 void prism_voice_release(prism_voice *v, float seconds, float rate);
 
 /* ADDS frames to out. Returns 1 while the voice sounds, 0 once it is silent (the caller frees it). */

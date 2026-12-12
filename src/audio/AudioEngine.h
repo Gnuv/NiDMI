@@ -132,6 +132,10 @@ void noteOff(uint8_t canal, uint8_t note, Pour pour = Pour::TOUS, uint8_t group 
  * never through the notes' queue, which a pressure flowing at the pad's rate would fill. */
 constexpr uint8_t TOUCH_CHANNEL = 0xFF;
 void touch(uint8_t canal, uint8_t note, uint8_t pressure, Pour pour = Pour::TOUS, uint8_t group = GROUP_ALL);
+/* A channel's PITCH BEND (-8192..8191) and SLIDE (CC 74, 0..127) to the voices of that channel (MESURES §462: with
+ * MPE, of that note), by the same table: modules that name a "bend" or a "slide" parameter. */
+void bend(uint8_t canal, int bend, Pour pour = Pour::TOUS, uint8_t group = GROUP_ALL);
+void slide(uint8_t canal, uint8_t value, Pour pour = Pour::TOUS, uint8_t group = GROUP_ALL);
 /* The group of each instrument block of a cue, in its slot (at most GROUPS_PER_SLOT) — posted
  * before the slot arrives (§238). */
 constexpr uint8_t GROUPS_PER_SLOT = 24;   // §431: eight instrument modules a cue, kits, lists, the keyboard

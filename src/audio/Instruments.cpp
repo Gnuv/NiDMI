@@ -53,6 +53,9 @@ struct Voice {
   bool     fading = false;        // cut by the guard: faded out over this block, then free
   float    freq = 0.0f, vel = 0.0f;
   float    press = 0.0f;          // its note's pressure, 0..1 (§459)
+  float    bend = 0.0f;           // its channel's pitch bend, -1..1 (§462)
+  float    slide = -1.0f;         // its channel's slide (CC 74), 0..1; -1 none heard: the block's value
+  uint8_t  channel = 0;           // the channel its note came on: MPE gives each note its own (§462)
   uint16_t quiet = 0;
   uint32_t age = 0;
 };
@@ -67,17 +70,33 @@ struct Unit {
   float    gainNow = 0.0f;
   uint32_t clock = 0;
   uint8_t  limit = VOICES_MAX;    // the voices the guard leaves it, until the next cue (§383)
-  int8_t   touchParam = -1;       // its module's "pressure" parameter, -1 none (§459)
+  int8_t   expr[3] = {-1, -1, -1};  // its module's "pressure", "bend", "slide" parameters, -1 none (§459, §462)
+  float    chanBend[17] = {};       // each channel's last pitch bend, -1..1: a note struck on it starts there
+  float    chanSlide[17] = {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1};
 };
 
-/* A module's parameter named "pressure": what a note's pressure sets, voice by voice (§459). */
-int8_t touchParamOf(const Modules::Module* m) {
-  for (uint8_t k = 0; m && k < m->paramCount; k++) if (!strcmp(m->params[k].id, "pressure")) return (int8_t)k;
-  return -1;
+/* THE EXPRESSIONS OF A NOTE (§459, §462): parameters a module names "pressure", "bend" and "slide" are set VOICE BY
+ * VOICE — the pressure of its note, the pitch bend and the CC 74 of its channel (MPE gives each note its own channel;
+ * a keyboard on one channel bends all its notes together). */
+enum Expr : uint8_t { PRESSURE = 0, BEND = 1, SLIDE = 2 };
+const char* const EXPR_ID[3] = {"pressure", "bend", "slide"};
+void exprParamsOf(const Modules::Module* m, int8_t (&e)[3]) {
+  for (uint8_t j = 0; j < 3; j++) {
+    e[j] = -1;
+    for (uint8_t k = 0; m && k < m->paramCount; k++) if (!strcmp(m->params[k].id, EXPR_ID[j])) { e[j] = (int8_t)k; break; }
+  }
 }
-
-/* What a voice's "pressure" parameter gets: the larger of the block's value and its note's. */
-inline float touchValue(const Entry& x, const Voice& v, int8_t k) { return x.p[k] > v.press ? x.p[k] : v.press; }
+/* What the voice's parameter gets: the pressure, the larger of the block's and its note's; the bend, the block's plus
+ * its channel's; the slide, its channel's once heard, else the block's. */
+inline float exprValue(const Entry& x, const Voice& v, uint8_t j, int8_t k) {
+  if (j == PRESSURE) return x.p[k] > v.press ? x.p[k] : v.press;
+  if (j == BEND) { const float b = x.p[k] + v.bend; return b < -1.0f ? -1.0f : b > 1.0f ? 1.0f : b; }
+  return v.slide >= 0.0f ? v.slide : x.p[k];
+}
+inline void setExpr(const Modules::Module* m, const Unit& un, const Entry& x, const Voice& v, void* d, uint8_t j) {
+  if (d && un.expr[j] >= 0) m->set(d, (uint8_t)un.expr[j], exprValue(x, v, j, un.expr[j]));
+}
+inline bool isExpr(const Unit& un, uint8_t k) { return un.expr[0] == (int8_t)k || un.expr[1] == (int8_t)k || un.expr[2] == (int8_t)k; }
 
 struct Slot {
   Set               posted;
@@ -396,11 +415,12 @@ void beginBlock(uint8_t slot) {
       un.bloc = x.bloc;
       un.gainNow = x.gain;
     }
-    un.touchParam = touchParamOf(m);
+    exprParamsOf(m, un.expr);
     for (uint8_t i = 0; i < x.voices; i++) {
       void* d = un.dsp[x.kind - 1][i];
-      if (d) for (uint8_t k = 0; k < m->paramCount; k++)
-        m->set(d, k, (int8_t)k == un.touchParam ? touchValue(x, un.v[i], (int8_t)k) : x.p[k]);
+      if (!d) continue;
+      for (uint8_t k = 0; k < m->paramCount; k++) if (!isExpr(un, k)) m->set(d, k, x.p[k]);
+      for (uint8_t j = 0; j < 3; j++) setExpr(m, un, x, un.v[i], d, j);   // what each voice's note says is kept
     }
     for (uint8_t i = x.voices; i < VOICES_MAX; i++) {        // fewer voices than before: they go
       if (un.v[i].sounding && un.dsp[x.kind - 1][i]) m->clear(un.dsp[x.kind - 1][i]);
@@ -426,7 +446,7 @@ void note(uint8_t slot, uint8_t group, uint8_t channel, uint8_t n, uint8_t veloc
           v.open = false; v.reopen = false;
           v.press = 0.0f;
           if (void* d = un.dsp[x.kind - 1][i]) {
-            if (un.touchParam >= 0) m->set(d, (uint8_t)un.touchParam, x.p[un.touchParam]);
+            setExpr(m, un, x, v, d, PRESSURE);
             m->note(d, v.freq, 0.0f, v.vel);
           }
         }
@@ -456,28 +476,39 @@ void note(uint8_t slot, uint8_t group, uint8_t channel, uint8_t n, uint8_t veloc
     v.sounding = true;
     v.open = true;
     v.press = 0.0f;                                                    // a new note starts unpressed (§459)
-    if (un.touchParam >= 0) m->set(d, (uint8_t)un.touchParam, x.p[un.touchParam]);
+    v.channel = channel;                                               // … where its channel's bend and slide are (§462)
+    { const uint8_t c = channel <= 16 ? channel : 0; v.bend = un.chanBend[c]; v.slide = un.chanSlide[c]; }
+    for (uint8_t j = 0; j < 3; j++) setExpr(m, un, x, v, d, j);        // before the note: it strikes with them
     if (wasOpen) { v.reopen = true; m->note(d, v.freq, 0.0f, v.vel); }   // closed one block: the envelope starts over
     else         { v.reopen = false; m->note(d, v.freq, 1.0f, v.vel); }
   }
 }
 
-void touch(uint8_t slot, uint8_t group, uint8_t channel, uint8_t n, uint8_t pressure) {
+void expression(uint8_t slot, uint8_t group, uint8_t channel, uint8_t n, uint8_t kind, float value) {
   Slot* s = slotOf(slot);
-  if (!s) return;
-  const float p = (float)pressure / 127.0f;
+  if (!s || kind > SLIDE) return;
+  if (channel > 16) channel = 0;
   for (uint8_t u = 0; u < PER_SLOT; u++) {
     const Entry& x = s->running.e[u];
     Unit& un = s->unit[u];
     const Modules::Module* m = moduleOf(x.kind);
-    if (!m || un.kind != x.kind || un.touchParam < 0) continue;
+    if (!m || un.kind != x.kind) continue;
     if (group != AudioEngine::GROUP_ALL && x.group != group) continue;
     if (x.channel && channel && x.channel != channel) continue;
+    /* the channel remembers its bend and slide: a note struck on it later starts there (channel 0: every channel) */
+    if (kind == BEND)  { if (channel) un.chanBend[channel] = value;  else for (float& b : un.chanBend) b = value; }
+    if (kind == SLIDE) { if (channel) un.chanSlide[channel] = value; else for (float& c : un.chanSlide) c = value; }
+    if (un.expr[kind] < 0) continue;
     for (uint8_t i = 0; i < x.voices; i++) {
       Voice& v = un.v[i];
-      if (!v.open || v.fading || (n != AudioEngine::TOUCH_CHANNEL && v.note != n)) continue;
-      v.press = p;
-      if (void* d = un.dsp[x.kind - 1][i]) m->set(d, (uint8_t)un.touchParam, touchValue(x, v, un.touchParam));
+      if (v.fading || !v.sounding) continue;
+      if (channel && v.channel && v.channel != channel) continue;        // MPE: another note's channel
+      if (kind == PRESSURE) {                                          // a pressure: the held note's (or the channel's)
+        if (!v.open || (n != AudioEngine::TOUCH_CHANNEL && v.note != n)) continue;
+        v.press = value;
+      } else if (kind == BEND) v.bend = value;                         // a bend, a slide: what still rings follows
+      else v.slide = value;
+      setExpr(m, un, x, v, un.dsp[x.kind - 1][i], kind);
     }
   }
 }
