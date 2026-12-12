@@ -2,7 +2,7 @@
 """LE BANC DE CONFORMITÉ D'UN MODULE (MESURES §284) : ce qui rend FIABLE un module porté —
 par une IA ou par quiconque. Vert, il peut entrer dans une recette ; rouge, il dit pourquoi.
 
-    python3 scripts/modules/check-module.py <id> [--carte 192.168.7.1]
+    python3 scripts/modules/check-module.py <id> [--carte 192.168.7.1] [--data <fichier>]
 
   1. son module.json (modulelib.check : ids, bornes, licence permissive ou propre, picture) ;
   2. compilé SUR L'ORDINATEUR avec son adaptateur (FaustModule<T> ou sa classe), avec -Wall ;
@@ -23,6 +23,9 @@ par une IA ou par quiconque. Vert, il peut entrer dans une recette ; rouge, il d
      Sans elle, une carte simulée et le relais sans carte se taisent sur ce module, sans le dire.
      --skip-web l'écarte (le geste unique, faust.py, avant de construire le wasm ; dit en avertissement),
      --web-only ne fait qu'elle (faust.py, après) ;
+  3 quater. un module qui LIT un fichier (`data` du module.json, MESURES §448 : le modèle d'un prisme) le
+     demande à la carte (nidmi_inst_data) : --data <fichier> le lui donne ici. Sans lui, il reste muet — dit
+     en avertissement, pas en erreur ;
   4. avec --carte : ce que la CARTE a mesuré de ce module (GET /api/audio/costs), s'il a déjà
      joué — le coût réel, cycles par échantillon, et la part du cœur 1.
 
@@ -68,6 +71,30 @@ const Module M = {"@ID@", "@PREFIX@", P, @NP@, Ops::bytes(), Ops::create, Ops::c
                   @ROLE@, @OUTS@, 1, 8, @NOTE@, @BUS@, @NBUS@, @READ@, @IDLE@};
 }
 using namespace Modules;
+
+/* What a module that declares `data` reads (MESURES §448, §453): the card gives it (Imports.cpp), here the file of
+ * --data (NIDMI_CHECK_DATA), read once outside compute's count; none: null, the module stays silent. */
+extern "C" const void* nidmi_inst_data(uint32_t* bytes) {
+  static void* d = nullptr;
+  static uint32_t n = 0;
+  static bool read = false;
+  if (!read) {
+    read = true;
+    const long news = g_news;
+    if (const char* path = std::getenv("NIDMI_CHECK_DATA"))
+      if (FILE* f = std::fopen(path, "rb")) {
+        std::fseek(f, 0, SEEK_END);
+        const long size = std::ftell(f);
+        std::fseek(f, 0, SEEK_SET);
+        if (size > 0 && (d = std::malloc((size_t)size)) && std::fread(d, 1, (size_t)size, f) == (size_t)size) n = (uint32_t)size;
+        else { std::free(d); d = nullptr; }
+        std::fclose(f);
+      }
+    g_news = news;
+  }
+  if (bytes) *bytes = n;
+  return d;
+}
 
 static const int N = 128, SR = 48000;
 static float inL[N], inR[N], outL[N], outR[N];
@@ -252,6 +279,9 @@ def web_build(mid):
     return []
 
 
+DATA = None   # --data: the file a module that declares `data` reads (§453)
+
+
 def cfloat(v):
     return repr(float(v)) + "f"
 
@@ -262,7 +292,12 @@ def main():
     a.add_argument("--carte")
     a.add_argument("--skip-web", action="store_true")
     a.add_argument("--web-only", action="store_true")
+    a.add_argument("--data", help="le fichier que lit un module qui déclare `data` (le modèle d'un prisme)")
     o = a.parse_args()
+    global DATA
+    DATA = os.path.abspath(o.data) if o.data else None
+    if DATA and not os.path.isfile(DATA):
+        raise SystemExit("--data : %s introuvable" % DATA)
     mid = o.id
     res = {"ok": False, "id": mid, "errors": [], "warnings": []}
     folder = os.path.join(ml.MODULES_DIR, mid)
@@ -334,7 +369,10 @@ def main():
         if warn:
             res["warnings"].append("%d avertissement(s) du compilateur dans le module" % len(warn))
         print("  ✓ compile sur l'ordinateur (%s)" % ops)
-        run = subprocess.run([exe], capture_output=True, text=True, timeout=120)
+        env = dict(os.environ)
+        if DATA:
+            env["NIDMI_CHECK_DATA"] = DATA
+        run = subprocess.run([exe], capture_output=True, text=True, timeout=120, env=env)
     if run.returncode:
         res["errors"].append("l'exécution s'arrête (code %d) : %s" % (run.returncode, run.stderr.strip()[:200]))
         print(json.dumps(res, ensure_ascii=False))
@@ -365,7 +403,11 @@ def main():
             if r["tail"]["nan"]:
                 E.append("notes rapides puis tenue : %d NaN" % r["tail"]["nan"])
             if r["tail"]["peak"] < 1e-4 and r["sweep"]["peak"] < 1e-4:
-                E.append("la voix ne sonne jamais (freq, gate, gain : les curseurs de la note ?)")
+                if m.get("data") and not DATA:
+                    W.append("muet sans ce qu'il lit (%s/<nom>%s) : --data <fichier> pour l'entendre ici" % (
+                        m["data"].get("folder", ""), m["data"].get("ext", "")))
+                else:
+                    E.append("la voix ne sonne jamais (freq, gate, gain : les curseurs de la note ?)")
             if r["released"]["peak"] > 1e-4:
                 W.append("10 s après le relâchement, la voix sonne encore (crête %.3g) : la carte ne la libère "
                          "jamais — un bourdon, ou une enveloppe sans Release" % r["released"]["peak"])

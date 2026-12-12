@@ -24,12 +24,9 @@
 
 #include "prism.c"
 
-#ifdef __EMSCRIPTEN__
-/* The browser has no card to read the model: the module stays silent there (the card plays it). */
-static const void* nidmi_inst_data(uint32_t* bytes) { if (bytes) *bytes = 0; return nullptr; }
-#else
+/* On the card, Imports.cpp; in the browser, the shim of build-web.py — the worklet copies the model the app read
+ * (the card's SD, the work folder) into the voice's memory (MESURES §453). */
 extern "C" const void* nidmi_inst_data(uint32_t* bytes);
-#endif
 
 struct PrismModule {
   enum { P_PLACE, P_MODES, P_KEYTRACK, P_RING, P_DAMP, P_VELTRACK, P_LEVEL, P_COUNT };
