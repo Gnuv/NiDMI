@@ -24,10 +24,16 @@ constexpr size_t   BUDGET = 3 * 1024 * 1024;
 
 /* A path the store takes: under FOLDER, a .bin, a name FAT and a cue can say. */
 bool pathOk(const char* path);
+/* What an instrument's entry keeps of a path: 4 bytes, never 0 (FNV-1a). The entries are copied whole on the
+ * stack of loopTask (8 KB): 64 bytes of path in each of them overflowed it (MESURES §448). */
+uint32_t keyOf(const char* path);
 
 // ── Any task but the audio's ─────────────────────────────────────────────────
 /* Ready: its address and size. Null: not read (yet) — ask with want(). */
 const uint8_t* find(const char* path, uint32_t& bytes);
+const uint8_t* find(uint32_t key, uint32_t& bytes);
+/* Its path, for a status: "" when the store has forgotten it. */
+String pathOf(uint32_t key);
 /* Ask the sd-card task to read it (if it is not ready nor being read). Returns at once. */
 void want(const char* path);
 /* The SD wrote `path` again: what was read of it is read again. */

@@ -35,7 +35,7 @@ struct Entry {
   uint32_t bloc = 0;
   float    gain = 1.0f;
   float    p[Modules::PARAMS_MAX] = {};
-  char     data[InstData::PATH_BYTES] = {};   // what the module reads (§448): `instdata=<block>:<path>`, "" none
+  uint32_t dataKey = 0;                     // what the module reads (§448): InstData::keyOf(<path>), 0 none
   const uint8_t* dataPtr = nullptr;         // … once the sd-card task has read it; null: silence until then
   uint32_t dataBytes = 0;
 };
@@ -163,19 +163,23 @@ void parse(const String& params, Set& c) {
       String path = item.substring(colon + 1);
       path.trim();
       if (InstData::pathOk(path.c_str()))
-        for (uint8_t j = 0; j < c.n; j++) if (c.e[j].bloc == bloc) strlcpy(c.e[j].data, path.c_str(), sizeof c.e[j].data);
+        for (uint8_t j = 0; j < c.n; j++)
+          if (c.e[j].bloc == bloc) {
+            c.e[j].dataKey = InstData::keyOf(path.c_str());
+            uint32_t n = 0;
+            if (!InstData::find(path.c_str(), n)) InstData::want(path.c_str());   // read by the sd-card task
+          }
     }
     at = end + 1;
   }
 }
 
-/* An entry's data: ready, its address; not yet, asked for (the sd-card task, dataReady). */
+/* An entry's data: ready, its address; not yet, null (asked for by parse; dataReady gives it). */
 void resolveData(Entry& x) {
   x.dataPtr = nullptr; x.dataBytes = 0;
-  if (!x.data[0]) return;
+  if (!x.dataKey) return;
   uint32_t n = 0;
-  if (const uint8_t* d = InstData::find(x.data, n)) { x.dataPtr = d; x.dataBytes = n; }
-  else InstData::want(x.data);
+  if (const uint8_t* d = InstData::find(x.dataKey, n)) { x.dataPtr = d; x.dataBytes = n; }
 }
 
 /* Its first `voices` DSPs of `kind`, built if missing (a writer: never the audio task). */
@@ -213,7 +217,10 @@ void unlockWriters() { xSemaphoreGive(writers); }
  * a free one; its voices' DSP allocated; then published whole. One refused is left out, and said. */
 bool post(Slot& s, Set& c, String& reason) {
   lockWriters();
-  Set prev;
+  /* Under the writers' lock, out of the caller's stack: a Set is ~1.1 KB, loopTask has 8 KB (§448). */
+  static Set prev, out;
+  static Entry byUnit[PER_SLOT];
+  prev = Set(); out = Set();
   portENTER_CRITICAL(&mux);
   prev = s.posted;
   portEXIT_CRITICAL(&mux);
@@ -230,10 +237,8 @@ bool post(Slot& s, Set& c, String& reason) {
     for (uint8_t u = 0; u < PER_SLOT; u++) if (!used[u]) { unitOf[j] = u; used[u] = true; break; }
   }
   /* The units follow the entries' positions: reorder so that entry j runs in unit j. */
-  Set out;
   out.refused = c.refused;
   bool ok = true;
-  Entry byUnit[PER_SLOT];
   bool has[PER_SLOT] = {};
   for (uint8_t j = 0; j < c.n; j++) { byUnit[unitOf[j]] = c.e[j]; has[unitOf[j]] = true; }
   for (uint8_t u = 0; u < PER_SLOT; u++) {
@@ -500,22 +505,22 @@ bool render(uint8_t slot, uint8_t i, float* l, float* r, size_t frames, float e0
 void dataReady() {
   lockWriters();
   for (Slot& s : slots) {
-    Set c;
+    static Set c;                      // under the writers' lock, out of the sd-card task's stack
     portENTER_CRITICAL(&mux);
     c = s.posted;
     portEXIT_CRITICAL(&mux);
     bool changed = false;
     for (uint8_t j = 0; j < c.n; j++) {
       Entry& x = c.e[j];
-      if (!x.data[0]) continue;
+      if (!x.dataKey) continue;
       uint32_t n = 0;
-      const uint8_t* d = InstData::find(x.data, n);
+      const uint8_t* d = InstData::find(x.dataKey, n);
       if (d && d != x.dataPtr) { x.dataPtr = d; x.dataBytes = n; changed = true; }   // null: it keeps what it has
     }
     if (!changed) continue;
     portENTER_CRITICAL(&mux);
     for (uint8_t j = 0; j < c.n && j < s.posted.n; j++)
-      if (!strcmp(s.posted.e[j].data, c.e[j].data)) { s.posted.e[j].dataPtr = c.e[j].dataPtr; s.posted.e[j].dataBytes = c.e[j].dataBytes; }
+      if (s.posted.e[j].dataKey == c.e[j].dataKey) { s.posted.e[j].dataPtr = c.e[j].dataPtr; s.posted.e[j].dataBytes = c.e[j].dataBytes; }
     s.postedSeq = s.postedSeq + 1;
     portEXIT_CRITICAL(&mux);
   }
@@ -665,8 +670,9 @@ String status(uint8_t slot) {
              (unsigned)x.voices, (unsigned)sounding, (unsigned)usable(s->unit[i], x), x.gain);
     first = false;
     j += b;
-    if (x.data[0]) {
-      snprintf(b, sizeof b, ",\"data\":\"%s\",\"data_ready\":%s", x.data, x.dataPtr ? "true" : "false");
+    if (x.dataKey) {
+      snprintf(b, sizeof b, ",\"data\":\"%s\",\"data_ready\":%s", InstData::pathOf(x.dataKey).c_str(),
+               x.dataPtr ? "true" : "false");
       j += b;
     }
     /* Its settings apart, under "params": a setting named as a field of the entry ("kind") hid it (§430). */

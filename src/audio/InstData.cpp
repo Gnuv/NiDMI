@@ -16,6 +16,7 @@ enum State : uint8_t { FREE = 0, WANTED, READING, READY, FAILED, RETIRING };
 
 struct File_ {
   char      path[PATH_BYTES] = {};
+  uint32_t  key = 0;              // keyOf(path)
   uint8_t*  data = nullptr;
   uint32_t  bytes = 0;
   uint32_t  asked = 0;            // millis() of the last find/want: the least recent goes first
@@ -40,6 +41,11 @@ struct Guard {
   }
   ~Guard() { xSemaphoreGive(lockHandle); }
 };
+
+File_* byKey(uint32_t key) {
+  for (File_& f : files) if (f.state != FREE && f.key == key) return &f;
+  return nullptr;
+}
 
 File_* byPath(const char* path) {
   for (File_& f : files) if (f.state != FREE && !strcmp(f.path, path)) return &f;
@@ -124,6 +130,12 @@ void readOne(File_& slot, const String& path) {
 
 }  // namespace
 
+uint32_t keyOf(const char* path) {
+  uint32_t h = 2166136261u;
+  for (const char* k = path ? path : ""; *k; k++) { h ^= (uint8_t)*k; h *= 16777619u; }
+  return h ? h : 1;
+}
+
 bool pathOk(const char* path) {
   const String c = path ? path : "";
   const String dir = String(FOLDER) + "/";
@@ -145,6 +157,21 @@ const uint8_t* find(const char* path, uint32_t& bytes) {
   return f->data;
 }
 
+const uint8_t* find(uint32_t key, uint32_t& bytes) {
+  Guard g;
+  File_* f = byKey(key);
+  if (!f || f->state != READY) return nullptr;
+  f->asked = millis();
+  bytes = f->bytes;
+  return f->data;
+}
+
+String pathOf(uint32_t key) {
+  Guard g;
+  File_* f = byKey(key);
+  return f ? String(f->path) : String();
+}
+
 void want(const char* path) {
   if (!pathOk(path)) return;
   bool ask = false;
@@ -162,6 +189,7 @@ void want(const char* path) {
     }
     *f = File_();
     strlcpy(f->path, path, sizeof f->path);
+    f->key = keyOf(path);
     f->state = WANTED;
     f->asked = millis();
     ask = true;
