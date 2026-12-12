@@ -100,7 +100,20 @@ int prism_pick(const prism_model *m, prism_picker *p, float velocity, float plac
 
 /* ── the voice ──────────────────────────────────────────────────────────── */
 
-void prism_voice_init(prism_voice *v) { memset(v, 0, sizeof(*v)); }
+void prism_voice_init(prism_voice *v) { memset(v, 0, sizeof(*v)); v->decay = 1.0f; }
+
+static void coefficient(prism_voice *v, int j) {
+    const float r = v->t60[j] > 0.0f ? expf(-6.9077553f / (v->t60[j] * v->decay * v->rate)) : 0.0f;
+    v->c[j] = r * v->cw[j];
+    v->k[j] = r * v->sw[j];
+}
+
+void prism_voice_decay(prism_voice *v, float factor) {
+    if (factor < 0.01f) factor = 0.01f;
+    if (factor == v->decay) return;
+    v->decay = factor;
+    for (int j = 0; j < v->n; j++) coefficient(v, j);
+}
 
 void prism_voice_strike(prism_voice *v, const prism_model *m, int i, int profile, float gain, float semitones,
                         float rate) {
@@ -113,6 +126,8 @@ void prism_voice_strike(prism_voice *v, const prism_model *m, int i, int profile
      * object) and the new strike added — the old part takes the new variant's coefficients, a drift of a few
      * cents. A voice never computes more than its profile, however many strikes. */
     const float keep = v->sounding ? 0.5f * v->env : 0.0f;
+    if (v->decay <= 0.0f) v->decay = 1.0f;
+    v->rate = rate;
     const int n_old = v->sounding ? v->n : 0;
     const uint8_t *mm = vb + VHEAD_BYTES;
     int n = 0;
@@ -121,16 +136,16 @@ void prism_voice_strike(prism_voice *v, const prism_model *m, int i, int profile
         const float a = rdf(mm + 16 * j + 8) * gain, ph = rdf(mm + 16 * j + 12);
         const float s0 = j < n_old ? v->s[j] * keep : 0.0f, q0 = j < n_old ? v->q[j] * keep : 0.0f;
         if (f <= 0.0f || f >= nyq || t60 <= 0.0f) {          /* above the band: silent, its slot kept */
-            v->c[n] = v->k[n] = v->s[n] = v->q[n] = 0.0f;
+            v->c[n] = v->k[n] = v->s[n] = v->q[n] = v->cw[n] = v->sw[n] = v->t60[n] = 0.0f;
             continue;
         }
-        const float r = expf(-6.9077553f / (t60 * rate));
         const float w = 6.2831853f * f / rate;
-        v->c[n] = r * cosf(w); v->k[n] = r * sinf(w);
+        v->cw[n] = cosf(w); v->sw[n] = sinf(w); v->t60[n] = t60;
+        coefficient(v, n);
         v->s[n] = s0 + (a > 0.0f ? a * cosf(ph) : 0.0f);
         v->q[n] = q0 + (a > 0.0f ? a * sinf(ph) : 0.0f);
     }
-    while (n & 3) { v->s[n] = v->q[n] = v->c[n] = v->k[n] = 0.0f; n++; }
+    while (n & 3) { v->s[n] = v->q[n] = v->c[n] = v->k[n] = v->cw[n] = v->sw[n] = v->t60[n] = 0.0f; n++; }
     v->n = n;
     v->res = (const int16_t *)(vb + VHEAD_BYTES + 16u * m->n_modes);
     v->res_frames = m->head_frames;

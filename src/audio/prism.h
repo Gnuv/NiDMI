@@ -70,6 +70,9 @@ int  prism_pick(const prism_model *m, prism_picker *p, float velocity, float pla
 typedef struct {
     float s[PRISM_MAX_MODES], q[PRISM_MAX_MODES];     /* the modes' phasors (real part = output) */
     float c[PRISM_MAX_MODES], k[PRISM_MAX_MODES];     /* r cos w, r sin w */
+    float cw[PRISM_MAX_MODES], sw[PRISM_MAX_MODES];   /* cos w, sin w: a new resonance changes r only */
+    float t60[PRISM_MAX_MODES];                       /* each mode's decay as measured (0: silent slot) */
+    float decay, rate;                                /* the resonance (× every T60), the rate rendered at */
     int   n;                                          /* modes rung, a multiple of 4 */
     const int16_t *res;                               /* the attack residual */
     float res_scale, pos, step;
@@ -79,6 +82,11 @@ typedef struct {
 } prism_voice;
 
 void prism_voice_init(prism_voice *v);
+
+/* The RESONANCE: every mode's decay time × factor (1 = the object as recorded; 4, a dry knock rings like a bell;
+ * 0.25, a bell is muffled) — the strikes to come, and the modes that ring now (one expf a mode). The attack's
+ * residual is the real hit's and is not stretched. */
+void prism_voice_decay(prism_voice *v, float factor);
 
 /* Strike variant i: its first `profile` modes (of the model's list), gain, transposed by `semitones` (modes and
  * residual alike; the decays unchanged), rendered at `rate`. What still rings is halved first (a mallet on a
