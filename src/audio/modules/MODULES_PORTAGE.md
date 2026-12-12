@@ -183,6 +183,12 @@ grande de deux valeurs : celle de sa note et celle du bloc, qu'un CC appris fait
 (note-on ou note-off) remet la sienne à zéro. En Faust : `pressure = hslider("pressure", 0, 0, 1, 0.01);`. Le
 navigateur fait de même (`wam/processor.js`). Rien ne change pour un module qui ne la déclare pas.
 
+**La courbure et le glissé** (MESURES §462, le MPE) suivent le même chemin. Un réglage d'id **`bend`** (−1..1) reçoit
+le pitch bend du canal de la note, ajouté à la valeur du bloc ; un réglage d'id **`slide`** (0..1) reçoit le CC 74
+du canal de la note, à la place de la valeur du bloc une fois entendu. Chaque voix garde le canal de sa note : en MPE,
+chaque note a le sien, et ne bouge qu'avec lui. Un canal garde sa courbure et son glissé pour la note frappée ensuite.
+Le module dit lui-même ce qu'est une courbure de 1 (le prisme : son réglage `bendrange`, en demi-tons).
+
 ## 4 ter. Ce qu'un module dit aux scripts (MESURES §380)
 
 Un **bargraph** Faust est une sortie vers le bus des scripts : `x : hbargraph("env", 0, 1)` (attaché au signal
