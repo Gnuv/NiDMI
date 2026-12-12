@@ -155,11 +155,13 @@ uint8_t kindOf(const Slot& s) {
 bool releaseVoices(const Slot& s) {
   return s.loaded.role == INST_ROLE ? Instruments::releaseKind(kindOf(s)) : Effects::releaseKind(kindOf(s));
 }
+void publishLoaded();
 void release(Slot& s) {
   s.ready = false;
   __sync_synchronize();
   if (s.data) heap_caps_free(s.data);
   s = Slot();
+  publishLoaded();   // every path that frees a place says so: readyFor() trusted a stale list (MESURES 450)
 }
 bool cstrIn(const char* p, const uint8_t* lo, size_t n) {
   return p >= (const char*)lo && memchr(p, 0, (const char*)lo + n - p);
@@ -336,6 +338,7 @@ bool loadImage(const uint8_t* image, size_t len, String& id, String& reason) {
     ProcessCosts::forget(m.role == INST_ROLE ? ProcessCosts::INST + kind : ProcessCosts::FX + kind);
     __sync_synchronize();
     s->ready = true;
+    publishLoaded();
   }
   return true;
 }

@@ -838,7 +838,10 @@ void setupAudioAPI(AsyncWebServer& server) {
                       + "\",\"index\":" + Cues::indexCourant()
                       + ",\"lecture\":" + String(Cues::enLecture() ? "true" : "false")
                       + ",\"restant\":" + String(Cues::restantSec(), 2)
-                      + ",\"pause\":" + String(Cues::enPause() ? "true" : "false") + Cues::meterJson() + "}");
+                      + ",\"pause\":" + String(Cues::enPause() ? "true" : "false")
+                      /* `waiting`: the cue a jump waits for, its externals loading (§431) — `index` is still the
+                         one that plays; -1 none (MESURES 450) */
+                      + ",\"waiting\":" + String(Cues::enAttente()) + Cues::meterJson() + "}");
     });
     /* PAUSE : le TEMPS gele, le SON continue. La porte de silence ne bouge
      * pas — seul l'arret la ferme — donc une note tenue reste tenue.
@@ -849,14 +852,20 @@ void setupAudioAPI(AsyncWebServer& server) {
                       String("{\"status\":\"ok\",\"index\":") + Cues::indexCourant()
                       + ",\"lecture\":" + String(Cues::enLecture() ? "true" : "false")
                       + ",\"restant\":" + String(Cues::restantSec(), 2)
-                      + ",\"pause\":" + String(Cues::enPause() ? "true" : "false") + Cues::meterJson() + "}");
+                      + ",\"pause\":" + String(Cues::enPause() ? "true" : "false")
+                      /* `waiting`: the cue a jump waits for, its externals loading (§431) — `index` is still the
+                         one that plays; -1 none (MESURES 450) */
+                      + ",\"waiting\":" + String(Cues::enAttente()) + Cues::meterJson() + "}");
     });
     server.on("/api/cues/stop", HTTP_POST, [](AsyncWebServerRequest *request){
         Cues::arreter();
         request->send(200, "application/json", String("{\"status\":\"ok\",\"index\":") + Cues::indexCourant()
                       + ",\"lecture\":" + String(Cues::enLecture() ? "true" : "false")
                       + ",\"restant\":" + String(Cues::restantSec(), 2)
-                      + ",\"pause\":" + String(Cues::enPause() ? "true" : "false") + Cues::meterJson() + "}");
+                      + ",\"pause\":" + String(Cues::enPause() ? "true" : "false")
+                      /* `waiting`: the cue a jump waits for, its externals loading (§431) — `index` is still the
+                         one that plays; -1 none (MESURES 450) */
+                      + ",\"waiting\":" + String(Cues::enAttente()) + Cues::meterJson() + "}");
     });
     server.on("/api/cues/go", HTTP_POST, [](AsyncWebServerRequest *request){
         /* `at=<µs>`: dated, as goto's (PROPOSITION_HORLOGE.md §6.4). */
@@ -870,7 +879,10 @@ void setupAudioAPI(AsyncWebServer& server) {
         request->send(200, "application/json", String("{\"status\":\"ok\",\"index\":") + Cues::indexCourant()
                       + ",\"lecture\":" + String(Cues::enLecture() ? "true" : "false")
                       + ",\"restant\":" + String(Cues::restantSec(), 2)
-                      + ",\"pause\":" + String(Cues::enPause() ? "true" : "false") + Cues::meterJson() + "}");
+                      + ",\"pause\":" + String(Cues::enPause() ? "true" : "false")
+                      /* `waiting`: the cue a jump waits for, its externals loading (§431) — `index` is still the
+                         one that plays; -1 none (MESURES 450) */
+                      + ",\"waiting\":" + String(Cues::enAttente()) + Cues::meterJson() + "}");
     });
     server.on("/api/cues/goto", HTTP_POST, [](AsyncWebServerRequest *request){
         const int i = request->hasParam("i", true)
@@ -899,7 +911,10 @@ void setupAudioAPI(AsyncWebServer& server) {
                       + "\",\"index\":" + Cues::indexCourant()
                       + ",\"lecture\":" + String(Cues::enLecture() ? "true" : "false")
                       + ",\"restant\":" + String(Cues::restantSec(), 2)
-                      + ",\"pause\":" + String(Cues::enPause() ? "true" : "false") + Cues::meterJson() + "}");
+                      + ",\"pause\":" + String(Cues::enPause() ? "true" : "false")
+                      /* `waiting`: the cue a jump waits for, its externals loading (§431) — `index` is still the
+                         one that plays; -1 none (MESURES 450) */
+                      + ",\"waiting\":" + String(Cues::enAttente()) + Cues::meterJson() + "}");
     });
     /* THE ARMED CUE (MESURES §431): `i` the cue GO will play (0 = the first), -1 back to the cue's own
        next one. The card prepares it at once — its externals, its kits, its play lists' heads. A
@@ -913,7 +928,10 @@ void setupAudioAPI(AsyncWebServer& server) {
                       + ",\"index\":" + Cues::indexCourant()
                       + ",\"lecture\":" + String(Cues::enLecture() ? "true" : "false")
                       + ",\"restant\":" + String(Cues::restantSec(), 2)
-                      + ",\"pause\":" + String(Cues::enPause() ? "true" : "false") + Cues::meterJson() + "}");
+                      + ",\"pause\":" + String(Cues::enPause() ? "true" : "false")
+                      /* `waiting`: the cue a jump waits for, its externals loading (§431) — `index` is still the
+                         one that plays; -1 none (MESURES 450) */
+                      + ",\"waiting\":" + String(Cues::enAttente()) + Cues::meterJson() + "}");
     });
     server.on("/api/cues/texte", HTTP_GET, [](AsyncWebServerRequest *request){
         request->send(200, "text/plain; charset=utf-8", Cues::contenu());
@@ -927,7 +945,10 @@ void setupAudioAPI(AsyncWebServer& server) {
         request->send(200, "application/json", String("{\"status\":\"ok\",\"index\":") + Cues::indexCourant()
                       + ",\"lecture\":" + String(Cues::enLecture() ? "true" : "false")
                       + ",\"restant\":" + String(Cues::restantSec(), 2)
-                      + ",\"pause\":" + String(Cues::enPause() ? "true" : "false") + Cues::meterJson() + "}");
+                      + ",\"pause\":" + String(Cues::enPause() ? "true" : "false")
+                      /* `waiting`: the cue a jump waits for, its externals loading (§431) — `index` is still the
+                         one that plays; -1 none (MESURES 450) */
+                      + ",\"waiting\":" + String(Cues::enAttente()) + Cues::meterJson() + "}");
     });
     /* LES OPTIONS DU TRANSPORT (MESURES §181) : `boucle` (apres la derniere cue,
      * la suivante est la premiere) et `au_demarrage` (la carte lance la cue 1 a
