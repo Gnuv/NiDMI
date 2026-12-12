@@ -83,6 +83,8 @@ void rescanExternals();
 /* The SFZ store has a wish or housekeeping waiting (SfzStore.h): the task serves it —
  * reads the kit, retires what no cue names. Callable from ANY task; never waits. */
 void requestSfz();
+/* An instrument's data was asked for (InstData.h, §448): the task reads it. Callable from ANY task; never waits. */
+void requestInstData();
 
 /* THE KITS' FILES, FOR THE SFZ EDITOR (MESURES §248) — one job at a time, done by the task: the SD is
  * never read from async_tcp (a multi-sector read from there made the card stop answering).

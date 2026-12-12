@@ -13,7 +13,8 @@
  *
  * model.bin, little-endian, every section 4-byte aligned:
  *   header   32 B  "PRSM", u16 version (1), u16 header bytes (32), u32 rate, u16 modes, u16 variants,
- *                  u16 head frames (even), u8 layers, u8 places, 12 B reserved
+ *                  u16 head frames (even), u8 layers, u8 places, u8 key center (the MIDI note the take sounds
+ *                  at; 0 = 60), 11 B reserved
  *   modes    modes × { f32 f, f32 t60, f32 spread_cents, f32 importance }      (most important first)
  *   variants variants × { u8 layer, u8 place, u16 reserved, f32 peak, f32 residual scale, f32 reserved,
  *                         modes × { f32 f, f32 t60, f32 amplitude, f32 phase }   (at t = 0; amplitude 0 = absent)
@@ -43,7 +44,7 @@ typedef struct {
 typedef struct {
     uint32_t rate;
     uint16_t n_modes, n_variants, head_frames;
-    uint8_t  n_layers, n_places;
+    uint8_t  n_layers, n_places, key_center;
     const prism_mode *modes;
     const uint8_t *variants;            /* variant i at variants + i * variant_bytes */
     uint32_t variant_bytes;

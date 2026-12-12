@@ -41,6 +41,7 @@ int prism_open(prism_model *m, const void *blob, size_t bytes, char *err, size_t
     m->head_frames = rd16(b + 16);
     m->n_layers = b[18];
     m->n_places = b[19];
+    m->key_center = b[20] ? b[20] : 60;
     if (!m->rate || !m->n_modes || !m->n_variants || !m->n_layers || !m->n_places || (m->head_frames & 1)) {
         say(err, errlen, "empty or malformed model"); return -1;
     }

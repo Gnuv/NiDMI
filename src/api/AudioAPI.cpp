@@ -65,6 +65,7 @@ static bool compositionAttendue(AsyncWebServerRequest* r) {
 #include <nvs.h>
 #include <esp_heap_caps.h>   // le bloc contigu : le reservoir qui predit la panne
 #include <memory>          // la carte du tas garde son texte jusqu'au dernier envoi
+#include "../audio/InstData.h"   // /api/diag/instdata (§448)
 #include <esp_timer.h>
 
 /*
@@ -1683,6 +1684,32 @@ server.on("/api/midi/scripts", HTTP_GET, [lieuDe](AsyncWebServerRequest *request
      * or not; POST ?id=…&remove=1: remove it; GET: what is loaded and what the firmware lets an image
      * import; GET ?id=…&compare=N: a stand-in and its built-in, N blocks each, side by side.
      * Refused when the board is locked (live), like every write. */
+    /* WHAT THE INSTRUMENTS READ (§448, InstData.h): the files the store keeps, read or being read, and why one
+     * failed. A reading; the app never polls it. */
+    server.on("/api/diag/instdata", HTTP_GET, [](AsyncWebServerRequest *request){
+        request->send(200, "application/json", InstData::status());
+    });
+
+    /* THE OBJECTS ON THE SD (§448): the folders under a module's data folder (`folder=/prism`), each a model
+     * (`<folder>/<name>/model.bin`). A gesture — the inspector's menu opened —, never polled; read through the
+     * web server's guard (SdCard::listForWeb: an empty list while the card is being checked). */
+    server.on("/api/instdata/objects", HTTP_GET, [](AsyncWebServerRequest *request){
+        const String folder = request->hasParam("folder") ? request->getParam("folder")->value() : String(InstData::FOLDER);
+        if (folder != InstData::FOLDER) { request->send(400, "application/json", "{\"error\":\"dossier inconnu\"}"); return; }
+        String j = "{\"folder\":\"" + folder + "\",\"sd\":" + (SdCard::mounted() ? "true" : "false") + ",\"objects\":[";
+        struct Ctx { String* j; bool first; } c{&j, true};
+        if (SdCard::mounted())
+            SdCard::listForWeb(folder.c_str(), [](const char* name, bool dir, uint32_t, void* x) -> bool {
+                Ctx* c = (Ctx*)x;
+                if (!dir || name[0] == '.') return true;
+                for (const char* k = name; *k; k++) if (!isalnum((unsigned char)*k) && *k != '-' && *k != '_') return true;
+                *c->j += (c->first ? "\"" : ",\"") + String(name) + "\"";
+                c->first = false;
+                return true;
+            }, &c);
+        request->send(200, "application/json", j + "]}");
+    });
+
     server.on("/api/diag/externals", HTTP_ANY, [](AsyncWebServerRequest *request){
         if (request->method() == HTTP_POST) {
             if (Live::refuse(request, "en jeu")) return;

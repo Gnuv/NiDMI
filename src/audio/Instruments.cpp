@@ -14,6 +14,7 @@
 #include "modules/Module.h"
 #include "Effects.h"
 #include "PsramArray.h"
+#include "InstData.h"
 
 namespace Instruments {
 namespace {
@@ -34,6 +35,9 @@ struct Entry {
   uint32_t bloc = 0;
   float    gain = 1.0f;
   float    p[Modules::PARAMS_MAX] = {};
+  char     data[InstData::PATH_BYTES] = {};   // what the module reads (§448): `instdata=<block>:<path>`, "" none
+  const uint8_t* dataPtr = nullptr;         // … once the sd-card task has read it; null: silence until then
+  uint32_t dataBytes = 0;
 };
 struct Set {
   uint8_t n = 0, refused = 0;
@@ -80,6 +84,11 @@ StaticSemaphore_t writersBuffer;
 SemaphoreHandle_t writers = nullptr;
 
 float tmpL[MAX_FRAMES], tmpR[MAX_FRAMES];     // audio-path scratch, internal RAM
+
+/* The data of the instrument being rendered (§448): set by render() before its voices' compute, read by the
+ * import nidmi_inst_data. The audio task's only. */
+const uint8_t* renderingData = nullptr;
+uint32_t       renderingBytes = 0;
 
 inline Slot* slotOf(uint8_t s) { return s < SLOTS ? &slots[s] : nullptr; }
 
@@ -142,6 +151,31 @@ void parse(const String& params, Set& c) {
     }
     at = end + 1;
   }
+  /* `instdata=<block>:<path>,…` (§448): the file each block's module reads. */
+  const String data = valueOf(params, "instdata");
+  for (int at = 0; at < (int)data.length();) {
+    int end = data.indexOf(',', at);
+    if (end < 0) end = data.length();
+    const String item = data.substring(at, end);
+    const int colon = item.indexOf(':');
+    if (colon > 0) {
+      const uint32_t bloc = (uint32_t)item.substring(0, colon).toInt();
+      String path = item.substring(colon + 1);
+      path.trim();
+      if (InstData::pathOk(path.c_str()))
+        for (uint8_t j = 0; j < c.n; j++) if (c.e[j].bloc == bloc) strlcpy(c.e[j].data, path.c_str(), sizeof c.e[j].data);
+    }
+    at = end + 1;
+  }
+}
+
+/* An entry's data: ready, its address; not yet, asked for (the sd-card task, dataReady). */
+void resolveData(Entry& x) {
+  x.dataPtr = nullptr; x.dataBytes = 0;
+  if (!x.data[0]) return;
+  uint32_t n = 0;
+  if (const uint8_t* d = InstData::find(x.data, n)) { x.dataPtr = d; x.dataBytes = n; }
+  else InstData::want(x.data);
 }
 
 /* Its first `voices` DSPs of `kind`, built if missing (a writer: never the audio task). */
@@ -206,6 +240,7 @@ bool post(Slot& s, Set& c, String& reason) {
     if (!has[u]) { out.e[u] = Entry(); continue; }
     if (!ensure(s.unit[u], byUnit[u].kind, byUnit[u].voices, reason)) { ok = false; out.refused++; out.e[u] = Entry(); continue; }
     out.e[u] = byUnit[u];
+    resolveData(out.e[u]);
   }
   out.n = PER_SLOT;                 // by position: an empty entry (kind NONE) is a free unit
   portENTER_CRITICAL(&mux);
@@ -421,6 +456,8 @@ bool render(uint8_t slot, uint8_t i, float* l, float* r, size_t frames, float e0
   if (fabsf(x.gain - un.gainNow) < 1e-4f) un.gainNow = x.gain;
   const float dg = (un.gainNow - g0) / float(frames);
   bool any = false;
+  renderingData = x.dataPtr;
+  renderingBytes = x.dataBytes;
   for (uint8_t k = 0; k < x.voices; k++) {
     Voice& v = un.v[k];
     void* d = un.dsp[x.kind - 1][k];
@@ -455,7 +492,57 @@ bool render(uint8_t slot, uint8_t i, float* l, float* r, size_t frames, float e0
     ProcessCosts::note(ProcessCosts::INST + (x.kind - 1), dt, (uint32_t)frames);
     BlockLoads::add(1, x.bloc, dt);
   }
+  renderingData = nullptr;
+  renderingBytes = 0;
   return any;
+}
+
+void dataReady() {
+  lockWriters();
+  for (Slot& s : slots) {
+    Set c;
+    portENTER_CRITICAL(&mux);
+    c = s.posted;
+    portEXIT_CRITICAL(&mux);
+    bool changed = false;
+    for (uint8_t j = 0; j < c.n; j++) {
+      Entry& x = c.e[j];
+      if (!x.data[0]) continue;
+      uint32_t n = 0;
+      const uint8_t* d = InstData::find(x.data, n);
+      if (d && d != x.dataPtr) { x.dataPtr = d; x.dataBytes = n; changed = true; }   // null: it keeps what it has
+    }
+    if (!changed) continue;
+    portENTER_CRITICAL(&mux);
+    for (uint8_t j = 0; j < c.n && j < s.posted.n; j++)
+      if (!strcmp(s.posted.e[j].data, c.e[j].data)) { s.posted.e[j].dataPtr = c.e[j].dataPtr; s.posted.e[j].dataBytes = c.e[j].dataBytes; }
+    s.postedSeq = s.postedSeq + 1;
+    portEXIT_CRITICAL(&mux);
+  }
+  unlockWriters();
+}
+
+bool dataInUse(const uint8_t* data) {
+  if (!data) return false;
+  lockWriters();
+  bool used = false;
+  for (Slot& s : slots) {
+    portENTER_CRITICAL(&mux);
+    const bool current = s.runningSeq == s.postedSeq;
+    for (uint8_t i = 0; i < s.posted.n; i++) used |= s.posted.e[i].dataPtr == data;
+    /* what the audio task runs counts while it is what was posted — the releaseKind rule (§404): an older one
+     * ends within the wait below, the next block adopts the posted set */
+    if (current) for (uint8_t i = 0; i < s.running.n; i++) used |= s.running.e[i].dataPtr == data;
+    portEXIT_CRITICAL(&mux);
+  }
+  if (!used) vTaskDelay(pdMS_TO_TICKS(10));
+  unlockWriters();
+  return used;
+}
+
+const uint8_t* renderedData(uint32_t* bytes) {
+  if (bytes) *bytes = renderingBytes;
+  return renderingData;
 }
 
 bool shed() {
@@ -578,6 +665,10 @@ String status(uint8_t slot) {
              (unsigned)x.voices, (unsigned)sounding, (unsigned)usable(s->unit[i], x), x.gain);
     first = false;
     j += b;
+    if (x.data[0]) {
+      snprintf(b, sizeof b, ",\"data\":\"%s\",\"data_ready\":%s", x.data, x.dataPtr ? "true" : "false");
+      j += b;
+    }
     /* Its settings apart, under "params": a setting named as a field of the entry ("kind") hid it (§430). */
     j += ",\"params\":{";
     for (uint8_t k = 0; k < m->paramCount; k++) {
@@ -592,3 +683,7 @@ String status(uint8_t slot) {
 }
 
 }  // namespace Instruments
+
+/* THE IMPORT (§448, Imports.cpp): what an instrument module reads, asked during its compute — the data its block
+ * was given (InstData.h), null while the sd-card task reads it, or when its cue names none. */
+extern "C" const void* nidmi_inst_data(uint32_t* bytes) { return Instruments::renderedData(bytes); }

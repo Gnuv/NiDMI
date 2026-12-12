@@ -7,6 +7,7 @@
  *
  * The cue says them (engine -2), at most PER_SLOT per cue slot (§212):
  *   inst=<module>:<block>:<group>:<channel>:<voices>:<gain>:<setting 1>:<setting 2>…,…
+ *   instdata=<block>:<path>,…   the file a block's module reads (§448: a prism's model, /prism/…)
  * (settings in module.json order; channel 0 = all; gain the block's, faders included). A cue
  * without `inst` has no instrument module. Live: the block's fader (fixerGainBloc), a learnt CC
  * or an automation by the card name of a parameter (<prefix>_<param>, "sin_attack").
@@ -75,6 +76,14 @@ void background();
  * not fit alone is silenced until the next cue (§384) — never the card deaf.
  * False: nothing to cut (the effects are next). */
 bool shed();
+
+/* THE DATA OF AN INSTRUMENT (§448, InstData.h). dataReady: the sd-card task read a file — the posted entries that
+ * name it are given it. dataInUse: does a posted (or running) entry hold it? — never freed while one does. Both
+ * from a writer's task, never the audio's. renderedData: the data of the instrument the audio task is rendering,
+ * for its module (the import nidmi_inst_data) — the audio task only, during its compute. */
+void dataReady();
+bool dataInUse(const uint8_t* data);
+const uint8_t* renderedData(uint32_t* bytes);
 
 /* Free the DSPs of `kind` (a place of the registry, + 1) — before an external (§397) is
  * replaced or removed. False, nothing freed, while a cue of either slot still holds that kind. */

@@ -1,0 +1,40 @@
+#pragma once
+/* WHAT AN INSTRUMENT MODULE READS (MESURES §448): a file of the SD card, whole in PSRAM — the model of an object of
+ * the prism of sound (/prism/<name>/model.bin, PROPOSITION_PRISME §7). An external reads no file (it calls nothing
+ * but Imports.cpp): the card reads it FOR the module, and tells the module, while it renders, which data its block
+ * was given — the import nidmi_inst_data (Instruments.h). One external for every object; the objects on the SD.
+ *
+ * The cue names it per block: `instdata=<block>:<path>,…` (a path under /prism). Instruments resolves it when the cue
+ * is posted: ready, the entry carries its address; not yet, it ASKS for it and the entry plays silence until the
+ * sd-card task has read it (then the posted entries are given it). Three tasks, each alone on its part, as the
+ * kits (SfzStore): any task asks and returns at once; the sd-card task reads and frees; the audio task only reads.
+ *
+ * Kept while room lasts: BUDGET bytes, MAX files; past them the least recently asked that no cue of either slot
+ * holds is freed (Instruments::dataInUse). A file written again on the SD (POST /api/fichier volume=sd) is read
+ * again, and the cues that hold it are given the new one. 1 MB of PSRAM always stays free (the clips' heads). */
+#include <Arduino.h>
+
+namespace InstData {
+
+constexpr const char* FOLDER = "/prism";          // on the SD card
+constexpr uint8_t  MAX = 8;
+constexpr uint8_t  PATH_BYTES = 64;
+constexpr size_t   FILE_MAX = 4 * 1024 * 1024;
+constexpr size_t   BUDGET = 3 * 1024 * 1024;
+
+/* A path the store takes: under FOLDER, a .bin, a name FAT and a cue can say. */
+bool pathOk(const char* path);
+
+// ── Any task but the audio's ─────────────────────────────────────────────────
+/* Ready: its address and size. Null: not read (yet) — ask with want(). */
+const uint8_t* find(const char* path, uint32_t& bytes);
+/* Ask the sd-card task to read it (if it is not ready nor being read). Returns at once. */
+void want(const char* path);
+/* The SD wrote `path` again: what was read of it is read again. */
+void refresh(const char* path);
+String status();                                    // JSON
+
+// ── The sd-card task ─────────────────────────────────────────────────────────
+void serve();
+
+}  // namespace InstData
