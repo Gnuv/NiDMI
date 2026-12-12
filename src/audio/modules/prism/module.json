@@ -127,6 +127,56 @@
       "min": 0,
       "max": 1,
       "def": 0
+    },
+    {
+      "id": "bz_level",
+      "label": "Parasite · niveau",
+      "min": 0,
+      "max": 4,
+      "def": 1,
+      "step": 0.01
+    },
+    {
+      "id": "bz_tone",
+      "label": "Parasite · timbre (Hz)",
+      "min": 300,
+      "max": 9000,
+      "def": 2100,
+      "step": 1,
+      "scale": "log"
+    },
+    {
+      "id": "bz_spread",
+      "label": "Parasite · écart des résonances",
+      "min": 1,
+      "max": 3,
+      "def": 1.6,
+      "step": 0.01
+    },
+    {
+      "id": "bz_decay",
+      "label": "Parasite · durée (ms)",
+      "min": 5,
+      "max": 500,
+      "def": 60,
+      "step": 1,
+      "scale": "log"
+    },
+    {
+      "id": "bz_jitter",
+      "label": "Parasite · irrégularité",
+      "min": 0,
+      "max": 1,
+      "def": 0.3,
+      "step": 0.01
+    },
+    {
+      "id": "bz_sides",
+      "label": "Parasite · des deux côtés",
+      "min": 0,
+      "max": 1,
+      "def": 0,
+      "step": 1
     }
   ],
   "voices": {
@@ -139,5 +189,49 @@
     "license": "mit",
     "author": "NiDMI",
     "notes": "The prism of sound (PROPOSITION_PRISME): an object's modes and hits, or the morph of two objects, its model read by the card from /prism on the SD (instdata=)."
+  },
+  "ui": {
+    "sections": [
+      {
+        "label": "Objet",
+        "params": [
+          "place",
+          "modes",
+          "keytrack",
+          "ring",
+          "damp",
+          "hard"
+        ]
+      },
+      {
+        "label": "Jeu",
+        "params": [
+          "level",
+          "veltrack",
+          "velhard",
+          "pressure"
+        ]
+      },
+      {
+        "label": "Morphing",
+        "params": [
+          "morph",
+          "keymorph",
+          "registers"
+        ]
+      },
+      {
+        "label": "Parasite",
+        "params": [
+          "buzz",
+          "bz_level",
+          "bz_tone",
+          "bz_spread",
+          "bz_decay",
+          "bz_jitter",
+          "bz_sides"
+        ]
+      }
+    ]
   }
 }

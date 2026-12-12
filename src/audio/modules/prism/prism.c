@@ -191,7 +191,37 @@ int prism_pick(const prism_model *m, prism_picker *p, float velocity, float plac
 
 /* ── the voice ──────────────────────────────────────────────────────────── */
 
-void prism_voice_init(prism_voice *v) { memset(v, 0, sizeof(*v)); v->decay = 1.0f; }
+void prism_voice_init(prism_voice *v) {
+    memset(v, 0, sizeof(*v));
+    v->decay = 1.0f;
+    v->buzz_tone = 2100.0f; v->buzz_spread = 1.6f; v->buzz_decay = 0.06f; v->buzz_jit = 0.3f; v->buzz_gain = 1.0f;
+    v->buzz_drift[0] = v->buzz_drift[1] = v->buzz_drift[2] = 1.0f;
+}
+
+/* The loose part's three resonances, from its shape and the strike's drifts. */
+static void buzz_tune(prism_voice *v) {
+    if (v->rate <= 0.0f) return;
+    float f = v->buzz_tone, t = v->buzz_decay;
+    static const float tk[3] = {1.0f, 0.75f, 0.5f};
+    for (int r = 0; r < 3; r++, f *= v->buzz_spread) {
+        float fr = f * v->buzz_drift[r];
+        if (fr > 0.45f * v->rate) fr = 0.45f * v->rate;
+        const float w = 6.2831853f * fr / v->rate, rr = expf(-6.9077553f / (t * tk[r] * v->rate));
+        v->buzz_c[r] = rr * cosf(w); v->buzz_k[r] = rr * sinf(w);
+    }
+}
+
+void prism_voice_buzz_shape(prism_voice *v, float tone, float spread, float decay, float jitter, int sides, float gain) {
+    tone = tone < 100.0f ? 100.0f : tone > 12000.0f ? 12000.0f : tone;
+    spread = spread < 1.0f ? 1.0f : spread > 4.0f ? 4.0f : spread;
+    decay = decay < 0.002f ? 0.002f : decay > 2.0f ? 2.0f : decay;
+    jitter = jitter < 0.0f ? 0.0f : jitter > 1.0f ? 1.0f : jitter;
+    gain = gain < 0.0f ? 0.0f : gain;
+    v->buzz_jit = jitter; v->buzz_sides = sides ? 1 : 0; v->buzz_gain = gain;
+    if (tone == v->buzz_tone && spread == v->buzz_spread && decay == v->buzz_decay) return;
+    v->buzz_tone = tone; v->buzz_spread = spread; v->buzz_decay = decay;
+    buzz_tune(v);                                       /* what rings follows: three cosf/sinf/expf, on a change only */
+}
 
 static void coefficient(prism_voice *v, int j) {
     const float r = v->t60[j] > 0.0f ? expf(-6.9077553f / (v->t60[j] * v->decay * v->rate)) : 0.0f;
@@ -362,16 +392,14 @@ static void strike(prism_voice *v, const prism_object *o, int ia, int ib, float 
         v->buzz_ref = loud_motion(o) * v->buzz_level;
         v->buzz_th = (1.0f - 0.95f * v->buzz_amt) * v->buzz_ref;
         if (!v->buzz_rng) v->buzz_rng = 0x2545f491u;
-        /* the loose part's resonances: a few per cent apart from one strike to the next, as a part that moves */
-        static const float hz[3] = {2100.0f, 3400.0f, 5300.0f}, t60[3] = {0.06f, 0.045f, 0.03f};
+        /* the loose part's resonances drift from one strike to the next, as a part that moves */
         for (int r = 0; r < 3; r++) {
             uint32_t x = v->buzz_rng; x ^= x << 13; x ^= x >> 17; x ^= x << 5; v->buzz_rng = x;
-            float f = hz[r] * (1.0f + 0.05f * ((float)(int32_t)x * 4.6566e-10f));
-            if (f > 0.45f * rate) f = 0.45f * rate;
-            const float w = 6.2831853f * f / rate, rr = expf(-6.9077553f / (t60[r] * rate));
-            v->buzz_c[r] = rr * cosf(w); v->buzz_k[r] = rr * sinf(w);
+            v->buzz_drift[r] = 1.0f + (v->buzz_jit / 6.0f) * ((float)(int32_t)x * 4.6566e-10f);
             if (!v->sounding) { v->buzz_s[r] = v->buzz_q[r] = 0.0f; v->buzz_prev = 0.0f; }
         }
+        v->rate = rate;
+        buzz_tune(v);
     }
     v->env = 1.0f;
     v->rel_mul = 1.0f;
@@ -526,7 +554,9 @@ int prism_voice_render(prism_voice *v, float *out, int frames) {
         if (buzzes) {                                    /* the contact past the gap rings the loose part */
             /* the speed as a share of the loud motion's, whatever the object's pitch: ÷ its first slot's angle a sample */
             const float w0 = v->sw[0] > 1e-3f ? v->sw[0] : 1e-3f;
-            const float th = v->buzz_th, g = BUZZ_GAIN * v->buzz_g / ((v->buzz_ref > 1e-9f ? v->buzz_ref : 1e-9f) * w0);
+            const float th = v->buzz_th, g = BUZZ_GAIN * v->buzz_g * v->buzz_gain / ((v->buzz_ref > 1e-9f ? v->buzz_ref : 1e-9f) * w0);
+            const float jit = v->buzz_jit;
+            const int both = v->buzz_sides;
             float s0 = v->buzz_s[0], s1 = v->buzz_s[1], s2 = v->buzz_s[2];
             float q0 = v->buzz_q[0], q1 = v->buzz_q[1], q2 = v->buzz_q[2];
             const float c0 = v->buzz_c[0], c1 = v->buzz_c[1], c2 = v->buzz_c[2];
@@ -536,9 +566,12 @@ int prism_voice_render(prism_voice *v, float *out, int frames) {
             for (int n = 0; n < len; n++) {
                 const float b = body[n];
                 float f = 0.0f;
-                if (b > th && prev <= th) {              /* it reaches the part: a strike, as hard as it moves */
+                float hit = 0.0f;
+                if (b > th && prev <= th) hit = b - prev;                  /* it reaches the part: as hard as it moves */
+                else if (both && b < -th && prev >= -th) hit = prev - b;   /* … or, both sides, on the way back */
+                if (hit > 0.0f) {
                     r ^= r << 13; r ^= r >> 17; r ^= r << 5;
-                    f = (b - prev) * g * (1.0f + 0.3f * ((float)(int32_t)r * 4.6566e-10f));
+                    f = hit * g * (1.0f + jit * ((float)(int32_t)r * 4.6566e-10f));
                 }
                 prev = b;
                 dst[n] += s0 + 0.8f * s1 + 0.6f * s2;

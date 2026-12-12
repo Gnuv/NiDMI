@@ -139,6 +139,9 @@ typedef struct {
     float buzz_amt, buzz_level, buzz_th, buzz_g, buzz_ref; /* the rattle (prism_voice_buzz): its gap, gain, the loud motion */
     float buzz_s[3], buzz_q[3], buzz_c[3], buzz_k[3];  /* … the loose part's three resonances, struck by the contact */
     float buzz_prev;                                  /* … the body's last sample: its speed when it reaches the part */
+    float buzz_tone, buzz_spread, buzz_decay, buzz_jit, buzz_gain; /* … its shape (prism_voice_buzz_shape) */
+    float buzz_drift[3];                              /* … each resonance's drift, drawn at the strike */
+    uint8_t buzz_sides;                               /* … 1: struck on both sides of the object's swing */
     uint32_t buzz_rng;
     float amp[PRISM_MAX_MODES];                       /* each mode's strike amplitude, velocity aside (the pressure's shape) */
     float rub[PRISM_MAX_MODES];                       /* … what the pressure feeds it a sample: amp × sqrt(1 − r²) */
@@ -175,6 +178,12 @@ void prism_voice_hardness(prism_voice *v, float h);
  * found at the strike) × `level`, the gain the caller gives every strike before the velocity — so the level is a volume, the
  * velocity a force. A few operations a frame while it buzzes, nothing at 0. */
 void prism_voice_buzz(prism_voice *v, float amount, float level);
+/* The loose part itself (MESURES §461): its first resonance's frequency (Hz), the ratio from one resonance to the next
+ * (the three at tone, tone × spread, tone × spread²), the first's decay (s; the others ¾ and ½ of it), the
+ * irregularity of its strikes (0-1: their force ± jitter, and each resonance drifting jitter / 6 from strike to strike),
+ * the sides it is struck on (0 one, 1 both), and its gain (× the rattle's own). A change re-tunes what rings; the
+ * drifts are drawn again at each strike. Before any call: 2100 Hz, 1.6, 60 ms, 0.3, one side, 1. */
+void prism_voice_buzz_shape(prism_voice *v, float tone, float spread, float decay, float jitter, int sides, float gain);
 /* The PRESSURE of the voice's note, 0 to 1 (MESURES §459): it SUSTAINS what was struck, as a hand rubbing the
  * object — a noise fed to every mode in proportion to its strike amplitude, scaled by sqrt(1 − r²) so that each
  * mode settles at about its amplitude × pressure × level, however long it rings (a long mode swells slowly, as a
