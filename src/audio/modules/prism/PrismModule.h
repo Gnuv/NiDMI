@@ -13,7 +13,10 @@
  * same twice in a row; its first `modes` modes ring, transposed from the model's key center by `keytrack`.
  * `ring` (Résonance) multiplies every mode's decay (0.1 to 10, the ringing modes too: a dry knock made to ring as it
  * never did). Let go, the object rings on, unless `damp` (0-1) muffles it — a hand on it: 0 nothing, 0.5 gone in
- * ~0.3 s, 1 in 30 ms (MESURES §447).
+ * ~0.3 s, 1 in 30 ms (MESURES §447). `hard` (Dureté, -1 to 1) is the mallet: brighter or duller than the hits
+ * recorded, the modes tilted by their frequency and the attack residual filtered alike; `velhard` moves it with the
+ * velocity (a soft note a softer mallet, a loud one a harder) — MESURES §454. Both last in the list: a cue line
+ * written before them keeps its order.
  */
 #pragma once
 #include <stdint.h>
@@ -29,7 +32,7 @@
 extern "C" const void* nidmi_inst_data(uint32_t* bytes);
 
 struct PrismModule {
-  enum { P_PLACE, P_MODES, P_KEYTRACK, P_RING, P_DAMP, P_VELTRACK, P_LEVEL, P_COUNT };
+  enum { P_PLACE, P_MODES, P_KEYTRACK, P_RING, P_DAMP, P_VELTRACK, P_LEVEL, P_HARD, P_VELHARD, P_COUNT };
 
   struct State {
     prism_voice  v;
@@ -50,7 +53,7 @@ struct PrismModule {
     prism_picker_init(&x->pick, (uint32_t)(uintptr_t)mem ^ 0x5eed1234u);
     x->sr = float(sampleRate);
     x->freq = 261.6256f;
-    const float def[P_COUNT] = {0.5f, 16, 1, 1, 0, 0.3f, 1};
+    const float def[P_COUNT] = {0.5f, 16, 1, 1, 0, 0.3f, 1, 0, 0};
     for (int i = 0; i < P_COUNT; i++) x->p[i] = def[i];
     return x;
   }
@@ -92,6 +95,8 @@ struct PrismModule {
       const int i = prism_pick(&x->m, &x->pick, x->vel, x->p[P_PLACE]);
       const float semis = 12.0f * log2f(x->freq / (440.0f * exp2f((float(x->m.key_center) - 69.0f) / 12.0f)));
       const float vt = x->p[P_VELTRACK];
+      // the hardness, and how much the velocity moves it: soft → softer mallet, loud → harder (PROPOSITION §6)
+      prism_voice_hardness(&x->v, x->p[P_HARD] + x->p[P_VELHARD] * (2.0f * x->vel - 1.0f));
       prism_voice_strike(&x->v, &x->m, i, int(x->p[P_MODES] + 0.5f), x->p[P_LEVEL] * (1.0f - vt + vt * x->vel),
                          semis * x->p[P_KEYTRACK], x->sr);
     }

@@ -109,6 +109,10 @@ static void coefficient(prism_voice *v, int j) {
     v->k[j] = r * v->sw[j];
 }
 
+void prism_voice_hardness(prism_voice *v, float h) {
+    v->hard = h < -1.0f ? -1.0f : h > 1.0f ? 1.0f : h;
+}
+
 void prism_voice_decay(prism_voice *v, float factor) {
     if (factor < 0.01f) factor = 0.01f;
     if (factor == v->decay) return;
@@ -131,10 +135,16 @@ void prism_voice_strike(prism_voice *v, const prism_model *m, int i, int profile
     v->rate = rate;
     const int n_old = v->sounding ? v->n : 0;
     const uint8_t *mm = vb + VHEAD_BYTES;
+    const float h = v->hard, f_ref = rdf(mm);          /* the hardness tilts around the first (strongest) mode */
     int n = 0;
     for (int j = 0; j < profile; j++, n++) {
         const float f = rdf(mm + 16 * j) * ratio, t60 = rdf(mm + 16 * j + 4);
-        const float a = rdf(mm + 16 * j + 8) * gain, ph = rdf(mm + 16 * j + 12);
+        float a = rdf(mm + 16 * j + 8) * gain;
+        const float ph = rdf(mm + 16 * j + 12);
+        if (h != 0.0f && f_ref > 0.0f && f > f_ref * ratio) {   /* a shelf: the modes under the first untouched */
+            float t = powf(f / (f_ref * ratio), h);
+            a *= t < 0.0625f ? 0.0625f : t > 4.0f ? 4.0f : t;
+        }
         const float s0 = j < n_old ? v->s[j] * keep : 0.0f, q0 = j < n_old ? v->q[j] * keep : 0.0f;
         if (f <= 0.0f || f >= nyq || t60 <= 0.0f) {          /* above the band: silent, its slot kept */
             v->c[n] = v->k[n] = v->s[n] = v->q[n] = v->cw[n] = v->sw[n] = v->t60[n] = 0.0f;
@@ -153,6 +163,19 @@ void prism_voice_strike(prism_voice *v, const prism_model *m, int i, int profile
     v->res_scale = rdf(vb + 8) / 32767.0f * gain;
     v->pos = 0.0f;
     v->step = (float)m->rate / rate * ratio;
+    /* the residual's tilt: a one-pole lowpass, its output mixed with the input (see prism_voice_hardness) */
+    v->res_lp = 0.0f;
+    if (h > 0.0f) {
+        v->res_a = 1.0f - expf(-6.2831853f * 2000.0f / rate);
+        v->res_wx = 1.0f + 2.0f * h; v->res_wl = -2.0f * h;
+    } else if (h < 0.0f) {
+        float fc = 12000.0f * exp2f(5.0f * h);
+        if (fc > 0.45f * rate) fc = 0.45f * rate;
+        v->res_a = 1.0f - expf(-6.2831853f * fc / rate);
+        v->res_wx = 0.0f; v->res_wl = 1.0f;
+    } else {
+        v->res_a = 0.0f; v->res_wx = 1.0f; v->res_wl = 0.0f;
+    }
     v->env = 1.0f;
     v->rel_mul = 1.0f;
     v->sounding = 1;
@@ -195,11 +218,25 @@ int prism_voice_render(prism_voice *v, float *out, int frames) {
         /* the attack residual, read at the model's rate (linear interpolation) */
         if (v->res && v->pos < (float)(v->res_frames - 1)) {
             const float last = (float)(v->res_frames - 1);
-            for (int n = 0; n < len && v->pos < last; n++) {
-                const int ip = (int)v->pos;
-                const float fr = v->pos - (float)ip;
-                dst[n] += ((float)v->res[ip] + fr * (float)(v->res[ip + 1] - v->res[ip])) * v->res_scale;
-                v->pos += v->step;
+            if (v->res_wl == 0.0f) {                     /* as recorded */
+                for (int n = 0; n < len && v->pos < last; n++) {
+                    const int ip = (int)v->pos;
+                    const float fr = v->pos - (float)ip;
+                    dst[n] += ((float)v->res[ip] + fr * (float)(v->res[ip + 1] - v->res[ip])) * v->res_scale;
+                    v->pos += v->step;
+                }
+            } else {                                     /* tilted by the hardness */
+                const float a = v->res_a, wx = v->res_wx, wl = v->res_wl;
+                float lp = v->res_lp;
+                for (int n = 0; n < len && v->pos < last; n++) {
+                    const int ip = (int)v->pos;
+                    const float fr = v->pos - (float)ip;
+                    const float x = ((float)v->res[ip] + fr * (float)(v->res[ip + 1] - v->res[ip])) * v->res_scale;
+                    lp += a * (x - lp);
+                    dst[n] += wx * x + wl * lp;
+                    v->pos += v->step;
+                }
+                v->res_lp = lp;
             }
         }
         if (env_moves) {

@@ -78,6 +78,8 @@ typedef struct {
     const int16_t *res;                               /* the attack residual */
     float res_scale, pos, step;
     uint16_t res_frames;
+    float hard;                                       /* the hardness, -1 to 1 (prism_voice_hardness) */
+    float res_a, res_lp, res_wx, res_wl;              /* the residual's tilt: y = wx x + wl lp(x) */
     float env, rel_mul;
     uint8_t sounding;
 } prism_voice;
@@ -88,6 +90,14 @@ void prism_voice_init(prism_voice *v);
  * 0.25, a bell is muffled) — the strikes to come, and the modes that ring now (one expf a mode). The attack's
  * residual is the real hit's and is not stretched. */
 void prism_voice_decay(prism_voice *v, float factor);
+
+/* The HARDNESS of the mallet, -1 to 1 (0 = as recorded), for the strikes to come (PROPOSITION_PRISME §11: a filter
+ * on the excitation). Harder, brighter: the modes above the first (the strongest) tilted by their frequency —
+ * (f / f of the first)^h, +6 dB an octave at 1 (+12 at most), -6 at -1 (-24 at most); those under it untouched: a soft
+ * mallet takes highs away, it does not add lows (MESURES §454) — and the attack residual tilted alike, a one-pole shelf: above 0 its
+ * highs raised (+9.5 dB at 1, from ~2 kHz), below 0 lowpassed (12 kHz × 2^(5h): 375 Hz at -1). Costs nothing at
+ * render but the residual's 100 ms; the modes are tilted once, at the strike. */
+void prism_voice_hardness(prism_voice *v, float h);
 
 /* Strike variant i: its first `profile` modes (of the model's list), gain, transposed by `semitones` (modes and
  * residual alike; the decays unchanged), rendered at `rate`. What still rings is halved first (a mallet on a
