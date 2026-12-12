@@ -2,7 +2,7 @@
  * PrismModule.h — the prism of sound as an instrument of the card (PROPOSITION_PRISME §7, §12; MESURES §446, §448):
  * one voice of the DSP core (prism.c) playing the model its block was given.
  *
- * ONE external for every object. The model is a file of the SD card (/prism/<name>/model.bin, written by
+ * ONE external for every object. The model is a file of the SD card (/prism/<name>.prism, written by
  * scripts/prisme/compile.py), named by the cue (`instdata=<block>:<path>`), read whole into PSRAM by the card's
  * sd-card task (InstData.h) and shared by every voice that plays it. An external reads no file: it asks the card,
  * at each compute, for the data of the block it renders — the import nidmi_inst_data (Imports.cpp). Null while the

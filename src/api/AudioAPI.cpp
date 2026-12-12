@@ -1690,8 +1690,8 @@ server.on("/api/midi/scripts", HTTP_GET, [lieuDe](AsyncWebServerRequest *request
         request->send(200, "application/json", InstData::status());
     });
 
-    /* THE OBJECTS ON THE SD (§448): the folders under a module's data folder (`folder=/prism`), each a model
-     * (`<folder>/<name>/model.bin`). A gesture — the inspector's menu opened —, never polled; read through the
+    /* THE OBJECTS ON THE SD (§448): the models in a module's data folder (`folder=/prism`), `<folder>/<name>.prism`,
+     * said by their names. A gesture — the inspector's menu opened —, never polled; read through the
      * web server's guard (SdCard::listForWeb: an empty list while the card is being checked). */
     server.on("/api/instdata/objects", HTTP_GET, [](AsyncWebServerRequest *request){
         const String folder = request->hasParam("folder") ? request->getParam("folder")->value() : String(InstData::FOLDER);
@@ -1701,9 +1701,11 @@ server.on("/api/midi/scripts", HTTP_GET, [lieuDe](AsyncWebServerRequest *request
         if (SdCard::mounted())
             SdCard::listForWeb(folder.c_str(), [](const char* name, bool dir, uint32_t, void* x) -> bool {
                 Ctx* c = (Ctx*)x;
-                if (!dir || name[0] == '.') return true;
-                for (const char* k = name; *k; k++) if (!isalnum((unsigned char)*k) && *k != '-' && *k != '_') return true;
-                *c->j += (c->first ? "\"" : ",\"") + String(name) + "\"";
+                const size_t n = strlen(name), e = strlen(InstData::EXT);
+                if (dir || name[0] == '.' || n <= e || strcasecmp(name + n - e, InstData::EXT)) return true;
+                for (size_t k = 0; k < n - e; k++)
+                    if (!isalnum((unsigned char)name[k]) && name[k] != '-' && name[k] != '_') return true;
+                *c->j += (c->first ? "\"" : ",\"") + String(name).substring(0, n - e) + "\"";
                 c->first = false;
                 return true;
             }, &c);

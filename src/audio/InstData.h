@@ -1,6 +1,6 @@
 #pragma once
 /* WHAT AN INSTRUMENT MODULE READS (MESURES §448): a file of the SD card, whole in PSRAM — the model of an object of
- * the prism of sound (/prism/<name>/model.bin, PROPOSITION_PRISME §7). An external reads no file (it calls nothing
+ * the prism of sound (/prism/<name>.prism, PROPOSITION_PRISME §7 — flat, as a kit's .sfz). An external reads no file (it calls nothing
  * but Imports.cpp): the card reads it FOR the module, and tells the module, while it renders, which data its block
  * was given — the import nidmi_inst_data (Instruments.h). One external for every object; the objects on the SD.
  *
@@ -17,12 +17,13 @@
 namespace InstData {
 
 constexpr const char* FOLDER = "/prism";          // on the SD card
+constexpr const char* EXT = ".prism";             // a model: FOLDER/<name>.prism
 constexpr uint8_t  MAX = 8;
 constexpr uint8_t  PATH_BYTES = 64;
 constexpr size_t   FILE_MAX = 4 * 1024 * 1024;
 constexpr size_t   BUDGET = 3 * 1024 * 1024;
 
-/* A path the store takes: under FOLDER, a .bin, a name FAT and a cue can say. */
+/* A path the store takes: FOLDER/<name>.prism, a name of letters, digits, - and _ (FAT and a cue say it). */
 bool pathOk(const char* path);
 /* What an instrument's entry keeps of a path: 4 bytes, never 0 (FNV-1a). The entries are copied whole on the
  * stack of loopTask (8 KB): 64 bytes of path in each of them overflowed it (MESURES §448). */

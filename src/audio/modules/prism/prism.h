@@ -3,7 +3,7 @@
  *
  * Portable C99, like sfz16: tested on the computer (hardware/bench/prism_test.sh, app repository), then built
  * for the card, the Pi and the browser alike — one algorithm, only the profile changes. Allocation-free: the
- * model is the caller's blob (model.bin, loaded whole), the voices are the caller's memory.
+ * model is the caller's blob (a .prism file, loaded whole), the voices are the caller's memory.
  *
  * A model is a take of hits on one object, compiled (scripts/prisme/compile.py): a bank of modes sorted by
  * importance, and VARIANTS — each hit of the take, with its own frequency, decay, amplitude and phase on every
@@ -11,7 +11,7 @@
  * the real hit minus what its modes render. A voice plays the modes of one variant from t = 0 plus that residual:
  * the real hit over the residual's length, then its modes alone. The profile keeps the first modes of the list.
  *
- * model.bin, little-endian, every section 4-byte aligned:
+ * <name>.prism, little-endian, every section 4-byte aligned:
  *   header   32 B  "PRSM", u16 version (1), u16 header bytes (32), u32 rate, u16 modes, u16 variants,
  *                  u16 head frames (even), u8 layers, u8 places, u8 key center (the MIDI note the take sounds
  *                  at; 0 = 60), 11 B reserved

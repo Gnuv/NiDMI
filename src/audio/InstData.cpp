@@ -139,11 +139,12 @@ uint32_t keyOf(const char* path) {
 bool pathOk(const char* path) {
   const String c = path ? path : "";
   const String dir = String(FOLDER) + "/";
-  if (!c.startsWith(dir) || c.length() >= PATH_BYTES || !c.endsWith(".bin")) return false;
-  if (c.indexOf("..") >= 0 || c.indexOf("//") >= 0) return false;
-  for (size_t i = dir.length(); i < c.length(); i++) {
+  if (!c.startsWith(dir) || c.length() >= PATH_BYTES || !c.endsWith(EXT)) return false;
+  const size_t end = c.length() - strlen(EXT);
+  if (end <= dir.length()) return false;
+  for (size_t i = dir.length(); i < end; i++) {
     const char k = c[i];
-    if (!isalnum((unsigned char)k) && !strchr("-_./", k)) return false;
+    if (!isalnum((unsigned char)k) && k != '-' && k != '_') return false;   // flat: no folder, no dot
   }
   return true;
 }

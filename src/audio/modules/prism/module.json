@@ -12,7 +12,7 @@
   "outputs": 1,
   "data": {
     "folder": "/prism",
-    "file": "model.bin",
+    "ext": ".prism",
     "label": "Objet"
   },
   "params": [
