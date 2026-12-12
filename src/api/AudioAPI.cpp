@@ -128,6 +128,13 @@ void setupAudioAPI(AsyncWebServer& server) {
         json += "\"stack_midi_libre\":"   + String(g_margePileMidi) + ",";
         json += "\"stack_web_libre\":"    +
                 String((uint32_t)uxTaskGetStackHighWaterMark(nullptr) * sizeof(StackType_t)) + ",";
+        /* And the loop's (loopTask: the sequencer applies the cues there, 8 KB) — the least it ever had free
+         * since boot. Two panics came from it overflowing (MESURES §448, §451). */
+        {
+            TaskHandle_t loop = xTaskGetHandle("loopTask");
+            json += "\"stack_loop_libre\":" +
+                    String(loop ? (uint32_t)uxTaskGetStackHighWaterMark(loop) * sizeof(StackType_t) : 0u) + ",";
+        }
         // Garde-fou du chargement au boot : combien de démarrages consécutifs
         // sans que l'interface ait pu être servie, et si le chargement est coupé.
         json += "\"plantages_consecutifs\":" + String(m.bootEssais) + ",";

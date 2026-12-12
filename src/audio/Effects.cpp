@@ -117,7 +117,8 @@ bool parseEntry(const String& item, Entry& x) {
 
 /* The chain a cue (or the route) says: `fx` in signal order, `fxmix` the MIX zone's group. */
 void parse(const String& params, Chain& c) {
-  c = Chain();
+  c.n = 0; c.mixGroup = NO_GROUP; c.refused = 0;      // in place: `c = Chain()` put a 2.3 KB temporary on the stack (§451)
+  for (Entry& x : c.e) x = Entry();
   const String mix = valueOf(params, "fxmix");
   c.mixGroup = mix.length() ? (uint8_t)constrain(mix.toInt(), 0, (long)AudioEngine::GROUP_MAX) : NO_GROUP;
   const String list = valueOf(params, "fx");
@@ -193,9 +194,9 @@ void unlockWriters() { xSemaphoreGive(writers); }
 /* THE CHAIN POSTED: each effect bound to a unit — the one that ran its block, so that it keeps
  * its state (a reverb's tail), else a free one — its DSP allocated, then the chain published
  * whole. An effect whose PSRAM is refused is left out, and said. */
+/* Called under the writers' lock (setChain). */
 bool post(Slot& s, Chain& c, String& reason) {
-  lockWriters();
-  Chain prev;
+  static Chain prev;   // under the lock, off the caller's stack: a chain is ~2.3 KB, loopTask has 8 KB (§451)
   portENTER_CRITICAL(&mux);
   prev = s.posted;
   portEXIT_CRITICAL(&mux);
@@ -228,17 +229,20 @@ bool post(Slot& s, Chain& c, String& reason) {
   s.posted = c;
   s.postedSeq = s.postedSeq + 1;
   portEXIT_CRITICAL(&mux);
-  unlockWriters();
   return ok;
 }
 
 bool setChain(uint8_t slot, const String& params, String& reason) {
   Slot* s = slotOf(slot);
   if (!s) return false;
-  Chain c;
+  /* The chains a cue makes live off the stack, under the writers' lock (§451): loopTask's 8 KB held three of
+   * them (~7 KB) when it applied a cue, and a jump that waited for its externals (one call deeper) overflowed. */
+  lockWriters();
+  static Chain c;
   parse(params, c);
   const uint8_t said = c.refused;
   const bool ok = post(*s, c, reason);
+  unlockWriters();
   if (said) {
     if (reason.length()) reason += "; ";
     reason += String(said) + " effect(s) refused: a cue holds " + PER_SLOT + ", of the kinds " + Modules::ids();

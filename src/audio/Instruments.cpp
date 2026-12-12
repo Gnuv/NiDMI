@@ -137,7 +137,8 @@ bool parseEntry(const String& item, Entry& x) {
 }
 
 void parse(const String& params, Set& c) {
-  c = Set();
+  c.n = 0; c.refused = 0;                              // in place: no Set temporary on the stack (§451)
+  for (Entry& x : c.e) x = Entry();
   const String list = valueOf(params, "inst");
   for (int at = 0; at < (int)list.length();) {
     int end = list.indexOf(',', at);
@@ -215,9 +216,9 @@ void unlockWriters() { xSemaphoreGive(writers); }
 
 /* THE SET POSTED: each instrument in the unit that ran its block (its voices keep ringing), else
  * a free one; its voices' DSP allocated; then published whole. One refused is left out, and said. */
+/* Called under the writers' lock (setSet). */
 bool post(Slot& s, Set& c, String& reason) {
-  lockWriters();
-  /* Under the writers' lock, out of the caller's stack: a Set is ~1.1 KB, loopTask has 8 KB (§448). */
+  /* Out of the caller's stack: a Set is ~1.2 KB, loopTask has 8 KB (§448, §451). */
   static Set prev, out;
   static Entry byUnit[PER_SLOT];
   prev = Set(); out = Set();
@@ -252,17 +253,18 @@ bool post(Slot& s, Set& c, String& reason) {
   s.posted = out;
   s.postedSeq = s.postedSeq + 1;
   portEXIT_CRITICAL(&mux);
-  unlockWriters();
   return ok;
 }
 
 bool setSet(uint8_t slot, const String& params, String& reason) {
   Slot* s = slotOf(slot);
   if (!s) return false;
-  Set c;
+  lockWriters();                                       // the set lives off the stack, under the lock (§451)
+  static Set c;
   parse(params, c);
   const uint8_t said = c.refused;
   const bool ok = post(*s, c, reason);
+  unlockWriters();
   if (said) {
     if (reason.length()) reason += "; ";
     reason += String(said) + " instrument(s) refused: a cue holds " + PER_SLOT + ", of the kinds " + Modules::instIds();
