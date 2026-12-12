@@ -31,7 +31,7 @@ int prism_open(prism_model *m, const void *blob, size_t bytes, char *err, size_t
     const uint8_t *b = (const uint8_t *)blob;
     memset(m, 0, sizeof(*m));
     say(err, errlen, "");
-    if (!b || bytes < HEADER_BYTES || memcmp(b, "PRSM", 4)) { say(err, errlen, "not a prism model"); return -1; }
+    if (!b || bytes < HEADER_BYTES || b[0] != 'P' || b[1] != 'R' || b[2] != 'S' || b[3] != 'M') { say(err, errlen, "not a prism model"); return -1; }
     if (rd16(b + 4) > PRISM_VERSION) { say(err, errlen, "model format newer than this core"); return -1; }
     if (rd16(b + 6) != HEADER_BYTES) { say(err, errlen, "unexpected header size"); return -1; }
     if (((uintptr_t)b) & 3) { say(err, errlen, "model not 4-byte aligned in memory"); return -1; }
@@ -109,31 +109,26 @@ void prism_voice_strike(prism_voice *v, const prism_model *m, int i, int profile
     const float nyq = 0.45f * rate;
     if (profile > m->n_modes) profile = m->n_modes;
     if (profile > PRISM_MAX_MODES) profile = PRISM_MAX_MODES;
-    /* what still rings, halved: its modes keep their place at the head of the arrays */
-    float s_old[PRISM_MAX_MODES], q_old[PRISM_MAX_MODES], c_old[PRISM_MAX_MODES], k_old[PRISM_MAX_MODES];
-    int n_old = v->sounding ? v->n : 0;
-    for (int j = 0; j < n_old; j++) {
-        const float e = 0.5f * v->env * v->gain;
-        s_old[j] = v->s[j] * e; q_old[j] = v->q[j] * e; c_old[j] = v->c[j]; k_old[j] = v->k[j];
-    }
-    /* the new strike's modes, those it has (amplitude > 0) among the profile's */
-    int n = 0;
+    /* Slot j is mode j of the bank in every variant: what still rings there is halved (a mallet on a ringing
+     * object) and the new strike added — the old part takes the new variant's coefficients, a drift of a few
+     * cents. A voice never computes more than its profile, however many strikes. */
+    const float keep = v->sounding ? 0.5f * v->env : 0.0f;
+    const int n_old = v->sounding ? v->n : 0;
     const uint8_t *mm = vb + VHEAD_BYTES;
-    for (int j = 0; j < profile; j++) {
+    int n = 0;
+    for (int j = 0; j < profile; j++, n++) {
         const float f = rdf(mm + 16 * j) * ratio, t60 = rdf(mm + 16 * j + 4);
-        const float a = rdf(mm + 16 * j + 8), ph = rdf(mm + 16 * j + 12);
-        if (a <= 0.0f || f <= 0.0f || f >= nyq || t60 <= 0.0f) continue;
+        const float a = rdf(mm + 16 * j + 8) * gain, ph = rdf(mm + 16 * j + 12);
+        const float s0 = j < n_old ? v->s[j] * keep : 0.0f, q0 = j < n_old ? v->q[j] * keep : 0.0f;
+        if (f <= 0.0f || f >= nyq || t60 <= 0.0f) {          /* above the band: silent, its slot kept */
+            v->c[n] = v->k[n] = v->s[n] = v->q[n] = 0.0f;
+            continue;
+        }
         const float r = expf(-6.9077553f / (t60 * rate));
         const float w = 6.2831853f * f / rate;
         v->c[n] = r * cosf(w); v->k[n] = r * sinf(w);
-        v->s[n] = a * cosf(ph); v->q[n] = a * sinf(ph);
-        n++;
-    }
-    /* the old modes after the new ones, within the array; the gain is folded into them (one gain a voice) */
-    const float gnew = gain;
-    for (int j = 0; j < n; j++) { v->s[j] *= gnew; v->q[j] *= gnew; }
-    for (int j = 0; j < n_old && n < PRISM_MAX_MODES; j++, n++) {
-        v->s[n] = s_old[j]; v->q[n] = q_old[j]; v->c[n] = c_old[j]; v->k[n] = k_old[j];
+        v->s[n] = s0 + (a > 0.0f ? a * cosf(ph) : 0.0f);
+        v->q[n] = q0 + (a > 0.0f ? a * sinf(ph) : 0.0f);
     }
     while (n & 3) { v->s[n] = v->q[n] = v->c[n] = v->k[n] = 0.0f; n++; }
     v->n = n;
@@ -142,7 +137,6 @@ void prism_voice_strike(prism_voice *v, const prism_model *m, int i, int profile
     v->res_scale = rdf(vb + 8) / 32767.0f * gain;
     v->pos = 0.0f;
     v->step = (float)m->rate / rate * ratio;
-    v->gain = 1.0f;                                    /* folded into the modes and the residual */
     v->env = 1.0f;
     v->rel_mul = 1.0f;
     v->sounding = 1;

@@ -74,7 +74,7 @@ typedef struct {
     const int16_t *res;                               /* the attack residual */
     float res_scale, pos, step;
     uint16_t res_frames;
-    float gain, env, rel_mul;
+    float env, rel_mul;
     uint8_t sounding;
 } prism_voice;
 
@@ -82,7 +82,7 @@ void prism_voice_init(prism_voice *v);
 
 /* Strike variant i: its first `profile` modes (of the model's list), gain, transposed by `semitones` (modes and
  * residual alike; the decays unchanged), rendered at `rate`. What still rings is halved first (a mallet on a
- * ringing object): strikes in a row stay bounded. */
+ * ringing object), mode by mode: strikes in a row stay bounded, and never cost more than the profile. */
 void prism_voice_strike(prism_voice *v, const prism_model *m, int i, int profile, float gain, float semitones,
                         float rate);
 
