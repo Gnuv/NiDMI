@@ -149,6 +149,33 @@ void prism_voice_hardness(prism_voice *v, float h) {
     v->hard = h < -1.0f ? -1.0f : h > 1.0f ? 1.0f : h;
 }
 
+void prism_voice_buzz(prism_voice *v, float amount, float level) {
+    amount = amount < 0.0f ? 0.0f : amount > 1.0f ? 1.0f : amount;
+    v->buzz_amt = amount;
+    v->buzz_level = level;
+    v->buzz_g = 4.0f * amount;                          /* the threshold itself is the object's: set at the strike */
+    if (!v->buzz_rng) v->buzz_rng = 0x2545f491u;
+}
+
+/* The motion of a loud hit of the object: the mean, over the variants of its loudest layer, of the sum of the first
+ * four slots' amplitudes (a mean, not the largest: one hit of the boing moved eight times as much as the others). */
+static float loud_motion(const prism_object *o) {
+    float sum = 0.0f;
+    int count = 0;
+    for (int k = 0; k < (o->morph ? 2 : 1); k++) {
+        const prism_model *m = k ? &o->b : &o->a;
+        const uint8_t *slots = k ? o->sb : o->sa;
+        for (int i = 0; i < m->n_variants; i++) {
+            if (prism_variant_layer(m, i) != m->n_layers - 1) continue;
+            const uint8_t *vb = variant(m, i) + VHEAD_BYTES;
+            for (int j = 0; j < 4 && j < o->n_slots; j++)
+                if (slots[j] != PRISM_NO_MODE) sum += fabsf(rdf(vb + 16 * slots[j] + 8));
+            count++;
+        }
+    }
+    return count ? sum / (float)count : 0.0f;
+}
+
 void prism_voice_decay(prism_voice *v, float factor) {
     if (factor < 0.01f) factor = 0.01f;
     if (factor == v->decay) return;
@@ -263,6 +290,7 @@ static void strike(prism_voice *v, const prism_object *o, int ia, int ib, float 
     } else {
         v->res_a = 0.0f; v->res_wx = 1.0f; v->res_wl = 0.0f;
     }
+    if (v->buzz_g > 0.0f) v->buzz_th = (1.0f - 0.95f * v->buzz_amt) * loud_motion(o) * v->buzz_level;
     v->env = 1.0f;
     v->rel_mul = 1.0f;
     v->sounding = 1;
@@ -306,11 +334,13 @@ void prism_voice_release(prism_voice *v, float seconds, float rate) {
 int prism_voice_render(prism_voice *v, float *out, int frames) {
     if (!v->sounding) return 0;
     const int env_moves = v->rel_mul < 1.0f;
+    const int buzzes = v->buzz_g > 0.0f && v->n > 0;
     float tmp[64];                                     /* a release: the block in pieces, the envelope on each */
+    float body[64];                                    /* the rattle: the first four slots' motion */
     int done = 0;
     float energy = 0.0f;
     while (done < frames) {
-        const int len = env_moves ? (frames - done < 64 ? frames - done : 64) : frames;
+        const int len = (env_moves || buzzes) ? (frames - done < 64 ? frames - done : 64) : frames;
         if (env_moves) memset(tmp, 0, sizeof(float) * (size_t)len);
         float *dst = env_moves ? tmp : out + done;
         for (int i = 0; i < v->n; i += 4) {
@@ -318,6 +348,17 @@ int prism_voice_render(prism_voice *v, float *out, int frames) {
             float q0 = v->q[i], q1 = v->q[i + 1], q2 = v->q[i + 2], q3 = v->q[i + 3];
             const float c0 = v->c[i], c1 = v->c[i + 1], c2 = v->c[i + 2], c3 = v->c[i + 3];
             const float k0 = v->k[i], k1 = v->k[i + 1], k2 = v->k[i + 2], k3 = v->k[i + 3];
+            if (buzzes && i == 0) {                      /* the same turn, its sum kept for the rattle */
+                for (int n = 0; n < len; n++) {
+                    const float y = (s0 + s1) + (s2 + s3);
+                    body[n] = y; dst[n] += y;
+                    float t;
+                    t = c0 * s0 - k0 * q0; q0 = k0 * s0 + c0 * q0; s0 = t;
+                    t = c1 * s1 - k1 * q1; q1 = k1 * s1 + c1 * q1; s1 = t;
+                    t = c2 * s2 - k2 * q2; q2 = k2 * s2 + c2 * q2; s2 = t;
+                    t = c3 * s3 - k3 * q3; q3 = k3 * s3 + c3 * q3; s3 = t;
+                }
+            } else
             for (int n = 0; n < len; n++) {
                 dst[n] += (s0 + s1) + (s2 + s3);                 /* the output BEFORE the turn: t = 0 is the strike */
                 float t;
@@ -370,6 +411,19 @@ int prism_voice_render(prism_voice *v, float *out, int frames) {
                 v->pos2 += v->step2;
             }
             v->res2_lp = lp;
+        }
+        if (buzzes) {                                    /* what passes the threshold drives a noise burst, highpassed */
+            const float th = v->buzz_th, g = v->buzz_g;
+            float lp = v->buzz_lp;
+            uint32_t r = v->buzz_rng;
+            for (int n = 0; n < len; n++) {
+                const float b = body[n], over = b > th ? b - th : b < -th ? -th - b : 0.0f;
+                r ^= r << 13; r ^= r >> 17; r ^= r << 5;
+                const float x = over * ((float)(int32_t)r * 4.6566e-10f) * g;
+                lp += 0.12f * (x - lp);                  /* ~1 kHz at 48 kHz: what stays is the rattle's hiss */
+                dst[n] += x - lp;
+            }
+            v->buzz_lp = lp; v->buzz_rng = r;
         }
         if (env_moves) {
             float env = v->env;

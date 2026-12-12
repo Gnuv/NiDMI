@@ -110,6 +110,8 @@ typedef struct {
     uint16_t res2_frames;
     float hard;                                       /* the hardness, -1 to 1 (prism_voice_hardness) */
     float res_a, res_lp, res_wx, res_wl;              /* the residual's tilt: y = wx x + wl lp(x) */
+    float buzz_amt, buzz_level, buzz_th, buzz_g, buzz_lp; /* the rattle (prism_voice_buzz): its threshold, gain, highpass */
+    uint32_t buzz_rng;
     float env, rel_mul;
     uint8_t sounding;
 } prism_voice;
@@ -128,6 +130,15 @@ void prism_voice_decay(prism_voice *v, float factor);
  * highs raised (+9.5 dB at 1, from ~2 kHz), below 0 lowpassed (12 kHz × 2^(5h): 375 Hz at -1). Costs nothing at
  * render but the residual's 100 ms; the modes are tilted once, at the strike. */
 void prism_voice_hardness(prism_voice *v, float h);
+
+/* The RATTLE — the « objet parasite » of a prepared object (PROPOSITION_PRISME §11.1; MESURES §457): something loose
+ * on the object, struck by it when its motion passes a threshold. 0 (as recorded) to 1. The motion is the first four
+ * slots (the strongest modes); what passes the threshold drives a burst of highpassed noise, so loud strikes buzz,
+ * soft ones do not, and a loud one stops buzzing as it decays. The threshold is the OBJECT's: (1 − 0.95 × amount) ×
+ * the motion of a loud hit (the sum of the first four amplitudes, averaged over the variants of the loudest layer,
+ * found at the strike) × `level`, the gain the caller gives every strike before the velocity — so the level is a volume, the
+ * velocity a force. A few operations a frame while it buzzes, nothing at 0. */
+void prism_voice_buzz(prism_voice *v, float amount, float level);
 
 /* Strike variant i: its first `profile` modes (of the model's list), gain, transposed by `semitones` (modes and
  * residual alike; the decays unchanged), rendered at `rate`. What still rings is halved first (a mallet on a

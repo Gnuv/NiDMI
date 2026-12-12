@@ -22,6 +22,11 @@
  * (0-1, last in the list) turns the first object into the second — at the strike, and what rings follows the dial
  * (frequencies and decays; MESURES §456). A variant is drawn in each model, from the same cell. On a model of one
  * object the dial does nothing.
+ *
+ * MESURES §457, last in the list: `keymorph` (Morphing × clavier, -1 to 1) moves the morph with the note — a model
+ * per register (PROPOSITION_PRISME §11.2): at 1, two octaves above C4 add 1 to the morph, two below take 1 away; each
+ * voice keeps its own. `buzz` (Parasite, 0-1) is the rattle of a prepared object (§11.1): loud strikes buzz, soft
+ * ones not; its threshold follows `level`, not the velocity.
  */
 #pragma once
 #include <stdint.h>
@@ -37,7 +42,7 @@
 extern "C" const void* nidmi_inst_data(uint32_t* bytes);
 
 struct PrismModule {
-  enum { P_PLACE, P_MODES, P_KEYTRACK, P_RING, P_DAMP, P_VELTRACK, P_LEVEL, P_HARD, P_VELHARD, P_MORPH, P_COUNT };
+  enum { P_PLACE, P_MODES, P_KEYTRACK, P_RING, P_DAMP, P_VELTRACK, P_LEVEL, P_HARD, P_VELHARD, P_MORPH, P_KEYMORPH, P_BUZZ, P_COUNT };
 
   struct State {
     prism_voice  v;
@@ -46,6 +51,7 @@ struct PrismModule {
     const void*  data;             // the model m was opened from; null: none
     float p[P_COUNT];
     float sr, freq, vel;
+    float key_morph;               // what the note adds to the morph (keymorph × its distance to C4)
     uint8_t gate, strike, release, ok;
   };
 
@@ -59,7 +65,7 @@ struct PrismModule {
     prism_picker_init(&x->pick_b, (uint32_t)(uintptr_t)mem ^ 0x0b0e5eedu);
     x->sr = float(sampleRate);
     x->freq = 261.6256f;
-    const float def[P_COUNT] = {0.5f, 16, 1, 1, 0, 0.3f, 1, 0, 0, 0};
+    const float def[P_COUNT] = {0.5f, 16, 1, 1, 0, 0.3f, 1, 0, 0, 0, 0, 0};
     for (int i = 0; i < P_COUNT; i++) x->p[i] = def[i];
     return x;
   }
@@ -96,8 +102,12 @@ struct PrismModule {
     }
     if (!x->ok) { x->strike = x->release = 0; return; }
     prism_voice_decay(&x->v, x->p[P_RING]);              // a change only: one expf a ringing mode
-    const float mo = x->p[P_MORPH];
+    if (x->strike)                                       // the note's part of the morph: ±1 two octaves from C4
+      x->key_morph = x->p[P_KEYMORPH] * 0.5f * log2f(x->freq / 261.6256f);
+    float mo = x->p[P_MORPH] + x->key_morph;
+    mo = mo < 0.0f ? 0.0f : mo > 1.0f ? 1.0f : mo;
     prism_voice_morph(&x->v, mo);                        // a change only, a morph only: what rings follows the dial
+    prism_voice_buzz(&x->v, x->p[P_BUZZ], x->p[P_LEVEL]);
     if (x->strike) {
       x->strike = 0;
       const int i = prism_pick(&x->m.a, &x->pick, x->vel, x->p[P_PLACE]);
