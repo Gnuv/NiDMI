@@ -176,6 +176,13 @@ La voix doit **retomber au silence** après `gate` 0 : une voix fermée sous −
 bloc puis la rouvre : l'enveloppe doit repartir sur un front de `gate`. Ligne de cue :
 `inst=<id>:<bloc>:<groupe>:<canal>:<voix>:<gain>:<réglages…>` (`Instruments.h`).
 
+**La pression d'une note** (MESURES §459) : un instrument qui a un réglage d'id **`pressure`** (0..1) la reçoit VOIX
+PAR VOIX. La pression polyphonique d'une note (aftertouch par touche) est posée sur la voix qui la joue ; celle du
+canal, sur toutes ses voix. Elle passe d'abord par les scripts de son groupe, comme une note. La voix reçoit la plus
+grande de deux valeurs : celle de sa note et celle du bloc, qu'un CC appris fait bouger pour toutes. Une note
+(note-on ou note-off) remet la sienne à zéro. En Faust : `pressure = hslider("pressure", 0, 0, 1, 0.01);`. Le
+navigateur fait de même (`wam/processor.js`). Rien ne change pour un module qui ne la déclare pas.
+
 ## 4 ter. Ce qu'un module dit aux scripts (MESURES §380)
 
 Un **bargraph** Faust est une sortie vers le bus des scripts : `x : hbargraph("env", 0, 1)` (attaché au signal
