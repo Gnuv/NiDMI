@@ -126,6 +126,12 @@ constexpr uint8_t GROUP_MAX = 29;
 constexpr uint8_t GROUP_INPUT = 30;
 void noteOn(uint8_t canal, uint8_t note, uint8_t velocity, Pour pour = Pour::TOUS, uint8_t group = GROUP_ALL);
 void noteOff(uint8_t canal, uint8_t note, Pour pour = Pour::TOUS, uint8_t group = GROUP_ALL);
+/* A PRESSURE (MESURES §459): the pressure of one note (polyphonic aftertouch), or of every note of the channel
+ * (note TOUCH_CHANNEL: channel aftertouch), to the instrument modules that read it (a "pressure" parameter).
+ * Not a note: only its LAST value counts — kept in a small table, one entry per note, read at the next block;
+ * never through the notes' queue, which a pressure flowing at the pad's rate would fill. */
+constexpr uint8_t TOUCH_CHANNEL = 0xFF;
+void touch(uint8_t canal, uint8_t note, uint8_t pressure, Pour pour = Pour::TOUS, uint8_t group = GROUP_ALL);
 /* The group of each instrument block of a cue, in its slot (at most GROUPS_PER_SLOT) — posted
  * before the slot arrives (§238). */
 constexpr uint8_t GROUPS_PER_SLOT = 24;   // §431: eight instrument modules a cue, kits, lists, the keyboard

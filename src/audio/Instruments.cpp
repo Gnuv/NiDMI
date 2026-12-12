@@ -52,6 +52,7 @@ struct Voice {
   bool     reopen = false;        // stolen: closed for this block, opened at the next
   bool     fading = false;        // cut by the guard: faded out over this block, then free
   float    freq = 0.0f, vel = 0.0f;
+  float    press = 0.0f;          // its note's pressure, 0..1 (§459)
   uint16_t quiet = 0;
   uint32_t age = 0;
 };
@@ -66,7 +67,17 @@ struct Unit {
   float    gainNow = 0.0f;
   uint32_t clock = 0;
   uint8_t  limit = VOICES_MAX;    // the voices the guard leaves it, until the next cue (§383)
+  int8_t   touchParam = -1;       // its module's "pressure" parameter, -1 none (§459)
 };
+
+/* A module's parameter named "pressure": what a note's pressure sets, voice by voice (§459). */
+int8_t touchParamOf(const Modules::Module* m) {
+  for (uint8_t k = 0; m && k < m->paramCount; k++) if (!strcmp(m->params[k].id, "pressure")) return (int8_t)k;
+  return -1;
+}
+
+/* What a voice's "pressure" parameter gets: the larger of the block's value and its note's. */
+inline float touchValue(const Entry& x, const Voice& v, int8_t k) { return x.p[k] > v.press ? x.p[k] : v.press; }
 
 struct Slot {
   Set               posted;
@@ -385,9 +396,11 @@ void beginBlock(uint8_t slot) {
       un.bloc = x.bloc;
       un.gainNow = x.gain;
     }
+    un.touchParam = touchParamOf(m);
     for (uint8_t i = 0; i < x.voices; i++) {
       void* d = un.dsp[x.kind - 1][i];
-      if (d) for (uint8_t k = 0; k < m->paramCount; k++) m->set(d, k, x.p[k]);
+      if (d) for (uint8_t k = 0; k < m->paramCount; k++)
+        m->set(d, k, (int8_t)k == un.touchParam ? touchValue(x, un.v[i], (int8_t)k) : x.p[k]);
     }
     for (uint8_t i = x.voices; i < VOICES_MAX; i++) {        // fewer voices than before: they go
       if (un.v[i].sounding && un.dsp[x.kind - 1][i]) m->clear(un.dsp[x.kind - 1][i]);
@@ -411,7 +424,11 @@ void note(uint8_t slot, uint8_t group, uint8_t channel, uint8_t n, uint8_t veloc
         Voice& v = un.v[i];
         if (v.open && v.note == n) {
           v.open = false; v.reopen = false;
-          if (void* d = un.dsp[x.kind - 1][i]) m->note(d, v.freq, 0.0f, v.vel);
+          v.press = 0.0f;
+          if (void* d = un.dsp[x.kind - 1][i]) {
+            if (un.touchParam >= 0) m->set(d, (uint8_t)un.touchParam, x.p[un.touchParam]);
+            m->note(d, v.freq, 0.0f, v.vel);
+          }
         }
       }
       continue;
@@ -438,8 +455,30 @@ void note(uint8_t slot, uint8_t group, uint8_t channel, uint8_t n, uint8_t veloc
     v.quiet = 0;
     v.sounding = true;
     v.open = true;
+    v.press = 0.0f;                                                    // a new note starts unpressed (§459)
+    if (un.touchParam >= 0) m->set(d, (uint8_t)un.touchParam, x.p[un.touchParam]);
     if (wasOpen) { v.reopen = true; m->note(d, v.freq, 0.0f, v.vel); }   // closed one block: the envelope starts over
     else         { v.reopen = false; m->note(d, v.freq, 1.0f, v.vel); }
+  }
+}
+
+void touch(uint8_t slot, uint8_t group, uint8_t channel, uint8_t n, uint8_t pressure) {
+  Slot* s = slotOf(slot);
+  if (!s) return;
+  const float p = (float)pressure / 127.0f;
+  for (uint8_t u = 0; u < PER_SLOT; u++) {
+    const Entry& x = s->running.e[u];
+    Unit& un = s->unit[u];
+    const Modules::Module* m = moduleOf(x.kind);
+    if (!m || un.kind != x.kind || un.touchParam < 0) continue;
+    if (group != AudioEngine::GROUP_ALL && x.group != group) continue;
+    if (x.channel && channel && x.channel != channel) continue;
+    for (uint8_t i = 0; i < x.voices; i++) {
+      Voice& v = un.v[i];
+      if (!v.open || v.fading || (n != AudioEngine::TOUCH_CHANNEL && v.note != n)) continue;
+      v.press = p;
+      if (void* d = un.dsp[x.kind - 1][i]) m->set(d, (uint8_t)un.touchParam, touchValue(x, v, un.touchParam));
+    }
   }
 }
 

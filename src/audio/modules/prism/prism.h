@@ -138,6 +138,10 @@ typedef struct {
     float res_a, res_lp, res_wx, res_wl;              /* the residual's tilt: y = wx x + wl lp(x) */
     float buzz_amt, buzz_level, buzz_th, buzz_g, buzz_lp; /* the rattle (prism_voice_buzz): its threshold, gain, highpass */
     uint32_t buzz_rng;
+    float amp[PRISM_MAX_MODES];                       /* each mode's strike amplitude, velocity aside (the pressure's shape) */
+    float rub[PRISM_MAX_MODES];                       /* … what the pressure feeds it a sample: amp × sqrt(1 − r²) */
+    float press, press_now, press_gain;               /* the pressure (prism_voice_pressure): asked, smoothed, its scale */
+    uint32_t press_rng;
     float env, rel_mul;
     uint8_t sounding;
 } prism_voice;
@@ -165,6 +169,11 @@ void prism_voice_hardness(prism_voice *v, float h);
  * found at the strike) × `level`, the gain the caller gives every strike before the velocity — so the level is a volume, the
  * velocity a force. A few operations a frame while it buzzes, nothing at 0. */
 void prism_voice_buzz(prism_voice *v, float amount, float level);
+/* The PRESSURE of the voice's note, 0 to 1 (MESURES §459): it SUSTAINS what was struck, as a hand rubbing the
+ * object — a noise fed to every mode in proportion to its strike amplitude, scaled by sqrt(1 − r²) so that each
+ * mode settles at about its amplitude × pressure × level, however long it rings (a long mode swells slowly, as a
+ * bowed one). Smoothed over ~7 ms. A voice that had fallen silent while its note is held sounds again. */
+void prism_voice_pressure(prism_voice *v, float pressure, float level);
 
 /* Strike variant i: its first `profile` modes (of the model's list), gain, transposed by `semitones` (modes and
  * residual alike; the decays unchanged), rendered at `rate`. What still rings is halved first (a mallet on a

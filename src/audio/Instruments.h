@@ -59,6 +59,11 @@ void beginBlock(uint8_t slot);
 /* A note for the slot (velocity 0: its note-off), on the instruments of `group` (GROUP_ALL: all)
  * whose channel listens to `channel`. */
 void note(uint8_t slot, uint8_t group, uint8_t channel, uint8_t note, uint8_t velocity);
+/* A note's pressure, 0..127 (note AudioEngine::TOUCH_CHANNEL: every note of the channel), to the voices that play it
+ * on the instruments of `group` whose channel listens — those whose module has a parameter named "pressure"
+ * (MESURES §459): set on THAT voice only, the larger of it and the block's own value. A note-on and a note-off clear
+ * their voice's pressure. */
+void touch(uint8_t slot, uint8_t group, uint8_t channel, uint8_t note, uint8_t pressure);
 /* The slot's instrument `i` (0..PER_SLOT-1): its block, 0 if none. */
 uint32_t bloc(uint8_t slot, uint8_t i);
 /* Its voices rendered and ADDED into l/r, glided from gain × e0 by de a sample (its block's

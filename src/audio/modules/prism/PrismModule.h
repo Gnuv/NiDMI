@@ -32,6 +32,10 @@
  * plays the link it was struck in). `registers` (Registres, a switch): on a chain whose models are each at their own
  * key (morph.py --keys auto), the note picks its place — each model untransposed at its key, the morph between them;
  * the Morphing dial and Morphing × clavier then rest.
+ *
+ * MESURES §459: `pressure` (Pression), last. The card sets it VOICE BY VOICE from the note's pressure (polyphonic
+ * aftertouch; channel aftertouch: every voice of the channel) — the larger of it and the block's own value, which a
+ * learnt CC moves for all. It sustains what was struck (prism_voice_pressure); a note-on and a note-off clear it.
  */
 #pragma once
 #include <stdint.h>
@@ -47,7 +51,7 @@
 extern "C" const void* nidmi_inst_data(uint32_t* bytes);
 
 struct PrismModule {
-  enum { P_PLACE, P_MODES, P_KEYTRACK, P_RING, P_DAMP, P_VELTRACK, P_LEVEL, P_HARD, P_VELHARD, P_MORPH, P_KEYMORPH, P_BUZZ, P_REGISTERS, P_COUNT };
+  enum { P_PLACE, P_MODES, P_KEYTRACK, P_RING, P_DAMP, P_VELTRACK, P_LEVEL, P_HARD, P_VELHARD, P_MORPH, P_KEYMORPH, P_BUZZ, P_REGISTERS, P_PRESSURE, P_COUNT };
 
   struct State {
     prism_voice  v;
@@ -72,7 +76,7 @@ struct PrismModule {
     x->sr = float(sampleRate);
     x->reg_pos = -1.0f;
     x->freq = 261.6256f;
-    const float def[P_COUNT] = {0.5f, 16, 1, 1, 0, 0.3f, 1, 0, 0, 0, 0, 0, 0};
+    const float def[P_COUNT] = {0.5f, 16, 1, 1, 0, 0.3f, 1, 0, 0, 0, 0, 0, 0, 0};
     for (int i = 0; i < P_COUNT; i++) x->p[i] = def[i];
     return x;
   }
@@ -124,6 +128,7 @@ struct PrismModule {
     }
     prism_voice_morph(&x->v, mo);                        // a change only, a morph only: what rings follows the dial
     prism_voice_buzz(&x->v, x->p[P_BUZZ], x->p[P_LEVEL]);
+    prism_voice_pressure(&x->v, x->p[P_PRESSURE], x->p[P_LEVEL]);   // set voice by voice by the card (§459)
     if (x->strike) {
       x->strike = 0;
       mo = prism_object_select(&x->m, pos);              // the link at the position: a and b are its two models

@@ -194,6 +194,18 @@ static void coefficient(prism_voice *v, int j) {
     const float r = v->t60[j] > 0.0f ? expf(-6.9077553f / (v->t60[j] * v->decay * v->rate)) : 0.0f;
     v->c[j] = r * v->cw[j];
     v->k[j] = r * v->sw[j];
+    v->rub[j] = r > 0.0f ? v->amp[j] * sqrtf(1.0f - r * r) : 0.0f;
+}
+
+void prism_voice_pressure(prism_voice *v, float pressure, float level) {
+    pressure = pressure < 0.0f ? 0.0f : pressure > 1.0f ? 1.0f : pressure;
+    v->press = pressure;
+    v->press_gain = 1.7320508f * level;               /* a uniform noise of variance 1/3: × sqrt 3 */
+    if (!v->press_rng) v->press_rng = 0x9e3779b9u;
+    if (pressure > 0.0f && !v->sounding && v->n > 0 && v->rel_mul >= 1.0f) {   /* held, fallen silent: again */
+        v->sounding = 1;
+        v->env = 1.0f;
+    }
 }
 
 void prism_voice_hardness(prism_voice *v, float h) {
@@ -252,7 +264,7 @@ static void glide(float fa, float fb, float ta, float tb, float x, float *f, flo
 }
 
 static void set_mode(prism_voice *v, int n, float f, float t60, float nyq) {
-    if (f <= 0.0f || f >= nyq || t60 <= 0.0f) { v->c[n] = v->k[n] = v->cw[n] = v->sw[n] = v->t60[n] = 0.0f; return; }
+    if (f <= 0.0f || f >= nyq || t60 <= 0.0f) { v->c[n] = v->k[n] = v->cw[n] = v->sw[n] = v->t60[n] = v->rub[n] = 0.0f; return; }
     const float w = 6.2831853f * f / v->rate;
     v->cw[n] = cosf(w); v->sw[n] = sinf(w); v->t60[n] = t60;
     coefficient(v, n);
@@ -300,6 +312,7 @@ static void strike(prism_voice *v, const prism_object *o, int ia, int ib, float 
             a *= t < 0.0625f ? 0.0625f : t > 4.0f ? 4.0f : t;
         }
         const float s0 = j < n_old ? v->s[j] * keep : 0.0f, q0 = j < n_old ? v->q[j] * keep : 0.0f;
+        v->amp[n] = gain > 0.0f ? fabsf(a) / gain : 0.0f;
         v->fa[n] = fa * ratio; v->fb[n] = fb * ratio; v->ta[n] = ta; v->tb[n] = tb;
         set_mode(v, n, f, t60, nyq);
         if (v->t60[n] == 0.0f) { v->s[n] = v->q[n] = 0.0f; continue; }   /* above the band: silent, its slot kept */
@@ -308,6 +321,7 @@ static void strike(prism_voice *v, const prism_object *o, int ia, int ib, float 
     }
     while (n & 3) {
         v->s[n] = v->q[n] = v->c[n] = v->k[n] = v->cw[n] = v->sw[n] = v->t60[n] = 0.0f;
+        v->amp[n] = v->rub[n] = 0.0f;
         v->fa[n] = v->fb[n] = v->ta[n] = v->tb[n] = 0.0f; n++;
     }
     v->n = n;
@@ -386,19 +400,48 @@ int prism_voice_render(prism_voice *v, float *out, int frames) {
     if (!v->sounding) return 0;
     const int env_moves = v->rel_mul < 1.0f;
     const int buzzes = v->buzz_g > 0.0f && v->n > 0;
+    const int rubs = (v->press > 0.0f || v->press_now > 1e-5f) && v->n > 0;
     float tmp[64];                                     /* a release: the block in pieces, the envelope on each */
     float body[64];                                    /* the rattle: the first four slots' motion */
+    float rub[64];                                     /* the pressure: its noise, a sample each */
     int done = 0;
     float energy = 0.0f;
     while (done < frames) {
-        const int len = (env_moves || buzzes) ? (frames - done < 64 ? frames - done : 64) : frames;
+        const int len = (env_moves || buzzes || rubs) ? (frames - done < 64 ? frames - done : 64) : frames;
         if (env_moves) memset(tmp, 0, sizeof(float) * (size_t)len);
         float *dst = env_moves ? tmp : out + done;
+        if (rubs) {                                      /* the pressure smoothed (~7 ms), times a white noise */
+            float pn = v->press_now;
+            const float target = v->press, g = v->press_gain;
+            uint32_t r = v->press_rng;
+            for (int n = 0; n < len; n++) {
+                pn += 0.003f * (target - pn);
+                r ^= r << 13; r ^= r >> 17; r ^= r << 5;
+                rub[n] = pn * g * ((float)(int32_t)r * 4.6566e-10f);
+            }
+            v->press_now = pn < 1e-6f && target == 0.0f ? 0.0f : pn;
+            v->press_rng = r;
+        }
         for (int i = 0; i < v->n; i += 4) {
             float s0 = v->s[i], s1 = v->s[i + 1], s2 = v->s[i + 2], s3 = v->s[i + 3];
             float q0 = v->q[i], q1 = v->q[i + 1], q2 = v->q[i + 2], q3 = v->q[i + 3];
             const float c0 = v->c[i], c1 = v->c[i + 1], c2 = v->c[i + 2], c3 = v->c[i + 3];
             const float k0 = v->k[i], k1 = v->k[i + 1], k2 = v->k[i + 2], k3 = v->k[i + 3];
+            if (rubs) {                                  /* the turn, then what the pressure feeds each mode */
+                const float e0 = v->rub[i], e1 = v->rub[i + 1], e2 = v->rub[i + 2], e3 = v->rub[i + 3];
+                float *bd = (buzzes && i == 0) ? body : 0;
+                for (int n = 0; n < len; n++) {
+                    const float y = (s0 + s1) + (s2 + s3);
+                    if (bd) bd[n] = y;
+                    dst[n] += y;
+                    const float w = rub[n];
+                    float t;
+                    t = c0 * s0 - k0 * q0; q0 = k0 * s0 + c0 * q0; s0 = t + e0 * w;
+                    t = c1 * s1 - k1 * q1; q1 = k1 * s1 + c1 * q1; s1 = t + e1 * w;
+                    t = c2 * s2 - k2 * q2; q2 = k2 * s2 + c2 * q2; s2 = t + e2 * w;
+                    t = c3 * s3 - k3 * q3; q3 = k3 * s3 + c3 * q3; s3 = t + e3 * w;
+                }
+            } else
             if (buzzes && i == 0) {                      /* the same turn, its sum kept for the rattle */
                 for (int n = 0; n < len; n++) {
                     const float y = (s0 + s1) + (s2 + s3);
@@ -485,9 +528,9 @@ int prism_voice_render(prism_voice *v, float *out, int frames) {
     }
     const int residual_left = (v->res && v->pos < (float)(v->res_frames - 1))
                            || (v->res2 && v->pos2 < (float)(v->res2_frames - 1));
-    if ((energy < 1e-6f && !residual_left) || v->env < 1e-5f) {
-        v->sounding = 0;
-        v->n = 0;
+    if ((energy < 1e-6f && !residual_left && !rubs) || v->env < 1e-5f) {
+        v->sounding = 0;                                 /* its modes kept: a pressure on the held note wakes them */
+        v->press_now = 0.0f;
     }
     return v->sounding;
 }

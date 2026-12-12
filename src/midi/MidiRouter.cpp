@@ -244,6 +244,9 @@ void MidiRouter::sendAftertouch(uint8_t channel, uint8_t pressure) {
     if (usbMidiEnabled && serverCore.usbMidi().isSupported()) {
         serverCore.usbMidi().sendAftertouch(ch, pressure);
     }
+    // the card hears itself, as for a note: a link's pressure to its group's instruments (§459)
+    AudioEngine::touch(ch, AudioEngine::TOUCH_CHANNEL, pressure, pourCourant(),
+                       groupeCourant() == AudioEngine::GROUP_INPUT ? AudioEngine::GROUP_ALL : groupeCourant());
 }
 
 void MidiRouter::sendKeyPressure(uint8_t channel, uint8_t note, uint8_t pressure) {
@@ -259,6 +262,8 @@ void MidiRouter::sendKeyPressure(uint8_t channel, uint8_t note, uint8_t pressure
     if (usbMidiEnabled && serverCore.usbMidi().isSupported()) {
         serverCore.usbMidi().sendKeyPressure(ch, note, pressure);
     }
+    AudioEngine::touch(ch, note, pressure, pourCourant(),   // the card hears itself (§459)
+                       groupeCourant() == AudioEngine::GROUP_INPUT ? AudioEngine::GROUP_ALL : groupeCourant());
 
     // Écho local (cf. sendNoteOn) : module la luminosité des LEDs en mode PWM appairées
     // à cette note, pour que l'aftertouch soit visible sur le boîtier lui-même.
@@ -561,8 +566,8 @@ void MidiRouter::_messageDesGroupes(const Message& m, AudioEngine::Pour seul) {
         }
     }
     /* A CC — out of the chain, or made of the message — goes to its group (learnt CCs, kits);
-     * the components see it once. A pitch bend, a pressure, a program that came out plays
-     * nothing: no instrument of the card reads them (as in the browser). */
+     * the components see it once. A pressure that came out goes to the instrument modules of its group
+     * that read it, voice by voice (§459); a pitch bend or a program plays nothing. */
     bool composants = true;
     for (uint8_t i = 0; i < nIssues; i++) {
         const Issue& x = issues[i];
@@ -570,6 +575,10 @@ void MidiRouter::_messageDesGroupes(const Message& m, AudioEngine::Pour seul) {
         else if (x.passe && x.m.type == MappingEngine::Evenement::Cc) {
             appliquerCc(x.m.c, x.m.a, x.m.b, x.pour, x.groupe, composants); composants = false;
         }
+        else if (x.passe && x.m.type == MappingEngine::Evenement::PolyTouch)
+            AudioEngine::touch(x.m.c, x.m.a, x.m.b, x.pour, x.groupe);
+        else if (x.passe && x.m.type == MappingEngine::Evenement::Touch)
+            AudioEngine::touch(x.m.c, AudioEngine::TOUCH_CHANNEL, x.m.a, x.pour, x.groupe);
     }
 }
 
