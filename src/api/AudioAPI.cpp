@@ -374,7 +374,23 @@ void setupAudioAPI(AsyncWebServer& server) {
             request->send(400, "application/json", "{\"status\":\"error\",\"message\":\"inst manquant : les instruments entiers de la cue\"}");
             return;
         }
-        const String keys = "inst=" + request->getParam("inst", true)->value() + ";";
+        String keys = "inst=" + request->getParam("inst", true)->value() + ";";
+        /* WHAT THE MODULES READ (§448, §452): `instdata`, sent with the instruments. Without it, the playing
+         * cue's — the instruments are rebuilt from these keys, and a dial turned by a sender that omits it
+         * took the prism's model away: silence at the first turn. */
+        if (request->hasParam("instdata", true)) {
+            keys += "instdata=" + request->getParam("instdata", true)->value() + ";";
+        } else {
+            Cues::Cue c;
+            if (Cues::lire(Cues::indexCourant(), c)) {
+                const int at = c.params.indexOf("instdata=");
+                if (at >= 0 && (at == 0 || c.params[at - 1] == ';')) {
+                    int end = c.params.indexOf(';', at);
+                    if (end < 0) end = c.params.length();
+                    keys += c.params.substring(at, end) + ";";
+                }
+            }
+        }
         String reason;
         const int8_t sc = AudioEngine::slotCourant();
         const uint8_t ici = (sc >= 0) ? (uint8_t)sc : 0;
