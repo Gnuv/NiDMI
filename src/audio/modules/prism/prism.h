@@ -27,6 +27,16 @@
  *                  u32 offset of B, u32 bytes of B, u16 slots, 6 B reserved
  *   slots    slots × { u8 mode of A, u8 mode of B }   (0xFF: absent; most important first)
  *   A, B     two .prism models as above, each at its 4-byte aligned offset
+ *
+ * A CHAIN (version 2, MESURES §458): two to four models, one per register — the dial (and the keyboard) runs along
+ * them, each link a morph of two neighbours. One slot table for the whole chain: a slot is a mode in each model that
+ * turns into the next one's (0xFF where a model has none). Little-endian, 4-byte aligned:
+ *   header   16 + 8 × K B  "PRSX", u16 version (2), u16 header bytes (16 + 8 K), u16 K (2..4), u16 slots,
+ *                  4 B reserved, then K × { u32 offset, u32 bytes }
+ *   slots    slots × K × u8   (slot j: its mode in model 0, 1, … K−1; most important first)
+ *   models   K .prism models, each at its 4-byte aligned offset
+ * A voice plays ONE link, chosen at its strike (prism_object_select); a dial moved while it rings moves it along that
+ * link only (a ringing mode never jumps to the next link's).
  */
 #ifndef PRISM_H
 #define PRISM_H
@@ -58,17 +68,33 @@ typedef struct {
     uint32_t variant_bytes;
 } prism_model;
 
-/* What a voice plays: one model, or the morph of two (a slot list either way; one model: slot j = mode j). */
-#define PRISM_NO_MODE 0xFF
+/* What a voice plays: one model, or the morph of two (a slot list either way; one model: slot j = mode j). A chain of
+ * K models keeps them all; a, b, sa, sb are then the link prism_object_select chose (the slots that sound in it). */
+#define PRISM_NO_MODE   0xFF
+#define PRISM_MAX_CHAIN 4
 typedef struct {
     prism_model a, b;
     uint8_t  morph;                     /* 1: a and b, paired by the slots; 0: a alone */
     uint16_t n_slots;
     uint8_t  sa[PRISM_MAX_MODES], sb[PRISM_MAX_MODES];
+    uint8_t  n_chain, seg;              /* models in the chain (1: one model); the link a and b are */
+    uint16_t chain_slots;
+    prism_model chain[PRISM_MAX_CHAIN];
+    uint8_t  cs[PRISM_MAX_CHAIN][PRISM_MAX_MODES];
 } prism_object;
 
 /* A .prism of either kind (PRSM, PRSX): 0, or -1 and why. */
 int prism_object_open(prism_object *o, const void *blob, size_t bytes, char *err, size_t errlen);
+
+/* The link of a chain at `position` (0 to 1 along the whole chain): makes a, b, sa, sb that link's, and returns where
+ * the position falls in it (0 at its first model, 1 at its second) — what prism_voice_strike_object and
+ * prism_voice_morph take. One model: 0; a morph of two: the position itself. */
+float prism_object_select(prism_object *o, float position);
+
+/* Where a note falls along a chain whose models are each at their own key (their key centers rising): 0 to 1, the
+ * models' keys at k / (K − 1), linear in semitones between them, held at the ends. −1 when the keys do not rise
+ * (morph.py --keys auto writes them; a model compiled alone stays at 60). MESURES §458. */
+float prism_object_register(const prism_object *o, float note);
 
 /* The key center the take sounds at, along the morph (semitones interpolated). */
 float prism_object_key(const prism_object *o, float morph);

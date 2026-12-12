@@ -27,6 +27,11 @@
  * per register (PROPOSITION_PRISME §11.2): at 1, two octaves above C4 add 1 to the morph, two below take 1 away; each
  * voice keeps its own. `buzz` (Parasite, 0-1) is the rattle of a prepared object (§11.1): loud strikes buzz, soft
  * ones not; its threshold follows `level`, not the velocity.
+ *
+ * MESURES §458: a morph may be a CHAIN of up to four models (one per register; Morphing runs along it, each voice
+ * plays the link it was struck in). `registers` (Registres, a switch): on a chain whose models are each at their own
+ * key (morph.py --keys auto), the note picks its place — each model untransposed at its key, the morph between them;
+ * the Morphing dial and Morphing × clavier then rest.
  */
 #pragma once
 #include <stdint.h>
@@ -42,7 +47,7 @@
 extern "C" const void* nidmi_inst_data(uint32_t* bytes);
 
 struct PrismModule {
-  enum { P_PLACE, P_MODES, P_KEYTRACK, P_RING, P_DAMP, P_VELTRACK, P_LEVEL, P_HARD, P_VELHARD, P_MORPH, P_KEYMORPH, P_BUZZ, P_COUNT };
+  enum { P_PLACE, P_MODES, P_KEYTRACK, P_RING, P_DAMP, P_VELTRACK, P_LEVEL, P_HARD, P_VELHARD, P_MORPH, P_KEYMORPH, P_BUZZ, P_REGISTERS, P_COUNT };
 
   struct State {
     prism_voice  v;
@@ -52,6 +57,7 @@ struct PrismModule {
     float p[P_COUNT];
     float sr, freq, vel;
     float key_morph;               // what the note adds to the morph (keymorph × its distance to C4)
+    float reg_pos;                 // where the note falls along a chain of registers (-1: not one)
     uint8_t gate, strike, release, ok;
   };
 
@@ -64,8 +70,9 @@ struct PrismModule {
     prism_picker_init(&x->pick, (uint32_t)(uintptr_t)mem ^ 0x5eed1234u);
     prism_picker_init(&x->pick_b, (uint32_t)(uintptr_t)mem ^ 0x0b0e5eedu);
     x->sr = float(sampleRate);
+    x->reg_pos = -1.0f;
     x->freq = 261.6256f;
-    const float def[P_COUNT] = {0.5f, 16, 1, 1, 0, 0.3f, 1, 0, 0, 0, 0, 0};
+    const float def[P_COUNT] = {0.5f, 16, 1, 1, 0, 0.3f, 1, 0, 0, 0, 0, 0, 0};
     for (int i = 0; i < P_COUNT; i++) x->p[i] = def[i];
     return x;
   }
@@ -104,12 +111,22 @@ struct PrismModule {
     prism_voice_decay(&x->v, x->p[P_RING]);              // a change only: one expf a ringing mode
     if (x->strike)                                       // the note's part of the morph: ±1 two octaves from C4
       x->key_morph = x->p[P_KEYMORPH] * 0.5f * log2f(x->freq / 261.6256f);
-    float mo = x->p[P_MORPH] + x->key_morph;
-    mo = mo < 0.0f ? 0.0f : mo > 1.0f ? 1.0f : mo;
+    float pos = x->p[P_MORPH] + x->key_morph;            // along the whole chain (two models: the morph itself)
+    pos = pos < 0.0f ? 0.0f : pos > 1.0f ? 1.0f : pos;
+    if (x->p[P_REGISTERS] >= 0.5f) {                     // Registres: the note picks its place, each model at its key
+      if (x->strike) x->reg_pos = prism_object_register(&x->m, 69.0f + 12.0f * log2f(x->freq / 440.0f));
+      if (x->reg_pos >= 0.0f) pos = x->reg_pos;
+    }
+    float mo = pos;
+    if (x->m.n_chain > 2) {                              // where it falls in the link this voice plays
+      mo = pos * float(x->m.n_chain - 1) - float(x->m.seg);
+      mo = mo < 0.0f ? 0.0f : mo > 1.0f ? 1.0f : mo;
+    }
     prism_voice_morph(&x->v, mo);                        // a change only, a morph only: what rings follows the dial
     prism_voice_buzz(&x->v, x->p[P_BUZZ], x->p[P_LEVEL]);
     if (x->strike) {
       x->strike = 0;
+      mo = prism_object_select(&x->m, pos);              // the link at the position: a and b are its two models
       const int i = prism_pick(&x->m.a, &x->pick, x->vel, x->p[P_PLACE]);
       const int ib = x->m.morph ? prism_pick(&x->m.b, &x->pick_b, x->vel, x->p[P_PLACE]) : 0;
       const float semis = 12.0f * log2f(x->freq / (440.0f * exp2f((prism_object_key(&x->m, mo) - 69.0f) / 12.0f)));

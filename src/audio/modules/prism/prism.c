@@ -65,28 +65,79 @@ int prism_object_open(prism_object *o, const void *blob, size_t bytes, char *err
     const uint8_t *b = (const uint8_t *)blob;
     memset(o, 0, sizeof(*o));
     if (b && bytes >= 4 && b[0] == 'P' && b[1] == 'R' && b[2] == 'S' && b[3] == 'X') {
-        if (bytes < HEADER_BYTES) { say(err, errlen, "morph truncated"); return -1; }
-        if (rd16(b + 4) > 1) { say(err, errlen, "morph format newer than this core"); return -1; }
-        if (rd16(b + 6) != HEADER_BYTES) { say(err, errlen, "unexpected header size"); return -1; }
-        const uint32_t oa = rd32(b + 8), na = rd32(b + 12), ob = rd32(b + 16), nb = rd32(b + 20);
-        const uint16_t ns = rd16(b + 24);
-        if (!ns || ns > PRISM_MAX_MODES || HEADER_BYTES + 2u * ns > bytes || (oa & 3) || (ob & 3)
-            || (uint64_t)oa + na > bytes || (uint64_t)ob + nb > bytes) { say(err, errlen, "malformed morph"); return -1; }
-        if (prism_open(&o->a, b + oa, na, err, errlen) || prism_open(&o->b, b + ob, nb, err, errlen)) return -1;
-        o->morph = 1;
-        o->n_slots = ns;
-        for (int j = 0; j < ns; j++) {
-            const uint8_t a = b[HEADER_BYTES + 2 * j], c = b[HEADER_BYTES + 2 * j + 1];
-            if ((a == PRISM_NO_MODE && c == PRISM_NO_MODE) || (a != PRISM_NO_MODE && a >= o->a.n_modes)
-                || (c != PRISM_NO_MODE && c >= o->b.n_modes)) { say(err, errlen, "slot out of the models"); return -1; }
-            o->sa[j] = a; o->sb[j] = c;
+        if (bytes < 16) { say(err, errlen, "morph truncated"); return -1; }
+        const uint16_t ver = rd16(b + 4), hdr = rd16(b + 6);
+        if (ver > 2) { say(err, errlen, "morph format newer than this core"); return -1; }
+        uint32_t off[PRISM_MAX_CHAIN], len[PRISM_MAX_CHAIN];
+        uint16_t k, ns;
+        if (ver <= 1) {                                  /* two models: offsets at 8, slots at 24 */
+            if (bytes < HEADER_BYTES) { say(err, errlen, "morph truncated"); return -1; }
+            if (hdr != HEADER_BYTES) { say(err, errlen, "unexpected header size"); return -1; }
+            k = 2;
+            off[0] = rd32(b + 8); len[0] = rd32(b + 12); off[1] = rd32(b + 16); len[1] = rd32(b + 20);
+            ns = rd16(b + 24);
+        } else {
+            k = rd16(b + 8); ns = rd16(b + 10);
+            if (k < 2 || k > PRISM_MAX_CHAIN) { say(err, errlen, "chain of 2 to 4 models only"); return -1; }
+            if (hdr != 16u + 8u * k || bytes < hdr) { say(err, errlen, "unexpected header size"); return -1; }
+            for (int m = 0; m < k; m++) { off[m] = rd32(b + 16 + 8 * m); len[m] = rd32(b + 20 + 8 * m); }
         }
+        if (!ns || ns > PRISM_MAX_MODES || (uint32_t)hdr + (uint32_t)k * ns > bytes) { say(err, errlen, "malformed morph"); return -1; }
+        for (int m = 0; m < k; m++) {
+            if ((off[m] & 3) || (uint64_t)off[m] + len[m] > bytes) { say(err, errlen, "malformed morph"); return -1; }
+            if (prism_open(&o->chain[m], b + off[m], len[m], err, errlen)) return -1;
+        }
+        for (int j = 0; j < ns; j++) {
+            int any = 0;
+            for (int m = 0; m < k; m++) {
+                const uint8_t v = b[hdr + k * j + m];
+                if (v != PRISM_NO_MODE && v >= o->chain[m].n_modes) { say(err, errlen, "slot out of the models"); return -1; }
+                o->cs[m][j] = v; any |= v != PRISM_NO_MODE;
+            }
+            if (!any) { say(err, errlen, "slot out of the models"); return -1; }
+        }
+        o->morph = 1; o->n_chain = (uint8_t)k; o->chain_slots = ns; o->seg = 0xFF;
+        prism_object_select(o, 0.0f);
         return 0;
     }
     if (prism_open(&o->a, blob, bytes, err, errlen)) return -1;
+    o->n_chain = 1;
     o->n_slots = o->a.n_modes > PRISM_MAX_MODES ? PRISM_MAX_MODES : o->a.n_modes;
     for (int j = 0; j < o->n_slots; j++) { o->sa[j] = (uint8_t)j; o->sb[j] = PRISM_NO_MODE; }
     return 0;
+}
+
+float prism_object_select(prism_object *o, float position) {
+    if (o->n_chain < 2) return 0.0f;
+    position = position < 0.0f ? 0.0f : position > 1.0f ? 1.0f : position;
+    const float p = position * (float)(o->n_chain - 1);
+    int seg = (int)p;
+    if (seg > o->n_chain - 2) seg = o->n_chain - 2;
+    if (seg != o->seg) {                                 /* the link's slots: those that sound in either model */
+        o->seg = (uint8_t)seg;
+        o->a = o->chain[seg]; o->b = o->chain[seg + 1];
+        int n = 0;
+        for (int j = 0; j < o->chain_slots; j++) {
+            const uint8_t x = o->cs[seg][j], y = o->cs[seg + 1][j];
+            if (x == PRISM_NO_MODE && y == PRISM_NO_MODE) continue;
+            o->sa[n] = x; o->sb[n] = y; n++;
+        }
+        o->n_slots = (uint16_t)n;
+    }
+    const float t = p - (float)seg;
+    return t < 0.0f ? 0.0f : t > 1.0f ? 1.0f : t;
+}
+
+float prism_object_register(const prism_object *o, float note) {
+    const int K = o->n_chain;
+    if (K < 2) return -1.0f;
+    for (int k = 1; k < K; k++) if (o->chain[k].key_center <= o->chain[k - 1].key_center) return -1.0f;
+    if (note <= (float)o->chain[0].key_center) return 0.0f;
+    if (note >= (float)o->chain[K - 1].key_center) return 1.0f;
+    int k = 0;
+    while (note > (float)o->chain[k + 1].key_center) k++;
+    const float lo = (float)o->chain[k].key_center, hi = (float)o->chain[k + 1].key_center;
+    return ((float)k + (note - lo) / (hi - lo)) / (float)(K - 1);
 }
 
 float prism_object_key(const prism_object *o, float morph) {
