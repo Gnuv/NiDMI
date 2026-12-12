@@ -442,7 +442,7 @@ void note(uint8_t slot, uint8_t group, uint8_t channel, uint8_t n, uint8_t veloc
     if (velocity == 0) {
       for (uint8_t i = 0; i < x.voices; i++) {
         Voice& v = un.v[i];
-        if (v.open && v.note == n) {
+        if (v.open && v.note == n && (!channel || !v.channel || v.channel == channel)) {   // MPE: ITS note (§462)
           v.open = false; v.reopen = false;
           v.press = 0.0f;
           if (void* d = un.dsp[x.kind - 1][i]) {
@@ -457,7 +457,9 @@ void note(uint8_t slot, uint8_t group, uint8_t channel, uint8_t n, uint8_t veloc
      * voices the guard leaves it (§383). */
     const uint8_t nv = usable(un, x);
     int8_t pick = -1;
-    for (uint8_t i = 0; i < nv && pick < 0; i++) if (un.v[i].sounding && !un.v[i].fading && un.v[i].note == n) pick = i;
+    for (uint8_t i = 0; i < nv && pick < 0; i++)   // the same note again, on the same channel (MPE: two fingers, two voices)
+      if (un.v[i].sounding && !un.v[i].fading && un.v[i].note == n && (!channel || !un.v[i].channel || un.v[i].channel == channel))
+        pick = i;
     for (uint8_t i = 0; i < nv && pick < 0; i++) if (!un.v[i].sounding && un.dsp[x.kind - 1][i]) pick = i;
     if (pick < 0) {
       uint32_t oldest = UINT32_MAX;
