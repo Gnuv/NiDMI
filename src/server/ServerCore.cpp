@@ -337,7 +337,13 @@ void ServerCore::update() {
      * sienne (voir « LES ONGLETS », ServerCore.h, MESURES §171). */
     uint32_t tc = nidmi_section("rtpmidi");
     g_midiRouter.emettreRtp();      // les envois deposes par les autres taches (§175)
-    rtpMidiInstance.update();
+    /* Read at every turn while a session is open; without one, every 20 ms — enough to answer an invitation.
+     * Each read polls the session's two sockets: 110 µs a turn, a twentieth of core 1, for nobody (§473). */
+    static uint32_t rtpReadAt = 0;
+    if (rtpMidiInstance.isConnected() || (uint32_t)(millis() - rtpReadAt) >= 20) {
+        rtpReadAt = millis();
+        rtpMidiInstance.update();
+    }
     nidmi_chrono("rtpmidi", tc); tc = nidmi_section("bluetooth");
     bluetoothInstance.update();
     nidmi_chrono("bluetooth", tc);

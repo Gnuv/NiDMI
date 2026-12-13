@@ -2024,8 +2024,19 @@ void nidmi_loop() {
         debutPrecedent = debut;
     }
     nidmi_section("tete");
-    Modules::External::retryTick(millis());   // an external waiting for a place the playing cue held (§429)
-    LiveChain::tick(millis());                 // a live chain whose externals were loading (§467)
+    /* TWO PACES (MESURES §473). The loop turns every millisecond for what must fall on time — the cues, the
+     * transport, the network MIDI and OSC that come in, the frames to the tabs. The rest — health, announcements,
+     * values published to the scripts, waits, writes at the silence — is upkeep: every 10 ms. Run at every turn, it
+     * took a third of core 1 at rest (~600 turns a second, each emptying the instruction cache that both cores
+     * share), time the web server lacked when the sound was heavy. Something that must answer within the
+     * millisecond does not go under `upkeep`. */
+    static uint32_t upkeepAt = 0;
+    const bool upkeep = (uint32_t)(millis() - upkeepAt) >= 10;
+    if (upkeep) upkeepAt = millis();
+    if (upkeep) {
+        Modules::External::retryTick(millis());   // an external waiting for a place the playing cue held (§429)
+        LiveChain::tick(millis());                 // a live chain whose externals were loading (§467)
+    }
     /* Chargement du process audio mémorisé, sur un tas encore vierge : c'est
        l'ordre d'allocation qui décide (MESURES.md §15), et trois secondes après
        le boot on est très loin devant l'ouverture d'un navigateur.
@@ -2060,16 +2071,18 @@ void nidmi_loop() {
             askBootPlay();
         }
     }
-    serveBootPlay();
+    if (upkeep) serveBootPlay();
 
     uint32_t tc = nidmi_section("cues");
     executerRepertoire();           // s("sys.compo")…, avant le transport (§186)
-    TransportNotes::service();      // a learnt note: written, announced (§215)
+    if (upkeep) TransportNotes::service();   // a learnt note: written, announced (§215)
     executerTransport();            // ce que les scripts ont demandé (s("sys.nextcue")…, §181)
     Cues::boucle();                 // avance les cues minutées — la carte tient son propre temps
     nidmi_chrono("cues", tc); tc = nidmi_section("differe");
-    ProcessCosts::loop();           // what each process cost, posted for the silence (§231)
-    Differe::boucle();              // ce qui attend le silence pour s'écrire en flash
+    if (upkeep) {
+        ProcessCosts::loop();       // what each process cost, posted for the silence (§231)
+        Differe::boucle();          // ce qui attend le silence pour s'écrire en flash
+    }
     nidmi_chrono("differe", tc);
 
     if (g_crashAsked) esp_system_abort("crash demande par /api/diag/crash (banc)");
@@ -2120,6 +2133,7 @@ void nidmi_loop() {
         g_essai.mesureApres = true;
     }
     tc = nidmi_section("wifiBoucle");
+    if (upkeep) {
     publierEtatsCv();
     Effects::publishBus();      // what the modules say: a follower's envelope (§380)
     CardText::refresh();        // what talk says of the card, every 2 s (§410)
@@ -2137,6 +2151,7 @@ void nidmi_loop() {
     TestLane::poll();           // the test lane: stopped under the lock, announced (§412)
     direRefusRegistre();
     wifiBoucle();
+    }
     nidmi_chrono("wifiBoucle", tc);
     if (g_relanceDemande) {
         g_relanceDemande = false;
@@ -2149,7 +2164,7 @@ void nidmi_loop() {
     // GARDEE PAR LA RADIO : connectSta() appelle WiFi.begin(), qui RALLUMERAIT un
     // WiFi coupe sur commande — la coupure serait un mensonge, et la mesure fausse.
     tc = nidmi_section("sta");
-    if (g_staSsid.length() > 0 && serverCore.radioWifiAllumee() && !g_holdSta) {
+    if (upkeep && g_staSsid.length() > 0 && serverCore.radioWifiAllumee() && !g_holdSta) {
         wl_status_t staStatus = WiFi.status();
         unsigned long now = millis();
         if (staStatus == WL_CONNECTED) {
@@ -2193,10 +2208,12 @@ void nidmi_loop() {
 
     // La sante de la carte : calculee une fois par seconde, annoncee si elle change.
     tc = nidmi_section("sante");
-    verifierSante();
-    announceLoad();                     // the load of the two cores, to the tabs that asked (§210)
-    announceMemory();                   // ... and who holds the memory (§217)
-    HealthLog::tick();                  // ... and kept in time, for Régler → Santé (§362)
+    if (upkeep) {
+        verifierSante();
+        announceLoad();                 // the load of the two cores, to the tabs that asked (§210)
+        announceMemory();               // ... and who holds the memory (§217)
+        HealthLog::tick();              // ... and kept in time, for Régler → Santé (§362)
+    }
     nidmi_chrono("sante", tc);
 
     // Recharger pins si demandé (débounce 500 ms pour grouper les sauvegardes séquentielles)
@@ -2216,20 +2233,20 @@ void nidmi_loop() {
     tc = nidmi_section("ws");
     /* Le resume de ce que la carte a recu (§167) : AVANT le drainage, pour
      * partir dans ce meme tour. Au plus une trame toutes les 150 ms. */
-    Activite::publier(millis());
+    if (upkeep) Activite::publier(millis());   // at most one frame every 150 ms
     impressionsDrainer();           // les print()/graph() des scripts (§173)
     nidmi_ws_drainer();
     nidmi_chrono("ws", tc); tc = nidmi_section("journal");
     nidmi_web_debug_pump();
     nidmi_chrono("journal", tc);
     tc = nidmi_section("sd");
-    SdCard::service();              // la carte SD : reprise, carte perdue, annonce (elle se limite a 250 ms)
+    if (upkeep) SdCard::service();  // la carte SD : reprise, carte perdue, annonce (elle se limite a 250 ms)
     /* The shared clock (PROPOSITION_HORLOGE.md): UDP 8010 opened once an interface exists (asked
      * once a second from 3 s on), then the beacons drained and fitted. A few µs a turn. */
     static bool syncOpen = false;
     static uint32_t syncAsked = 0;
     if (!syncOpen && millis() > 3000 && millis() - syncAsked > 1000) { syncAsked = millis(); syncOpen = SharedClock::begin(); }
-    SharedClock::service();
+    if (upkeep) SharedClock::service();   // the beacons are dated by lwIP: drained and fitted at the upkeep's pace
     nidmi_section("hors boucle");
 
     /* LA BOUCLE DORT A CHAQUE TOUR (MESURES §170 ; elle cedait la main depuis

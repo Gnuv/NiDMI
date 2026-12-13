@@ -267,7 +267,9 @@ void ComponentManager::update() {
     //     lastComponentLog = millis();
     // }
 
-    syncOSCConfig();
+    /* The OSC target read again every 50 ms, not at every turn: two Strings built and parsed, 39 µs a turn (§473). */
+    static uint32_t oscSyncAt = 0;
+    if ((uint32_t)(millis() - oscSyncAt) >= 50) { oscSyncAt = millis(); syncOSCConfig(); }
     
     // Traiter les messages OSC entrants (commandes de calibrage)
     osc_manager.update();
