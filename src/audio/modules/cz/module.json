@@ -122,9 +122,18 @@
       {
         "label": "DCW",
         "params": [
-          "dcw",
-          "dcw_env",
-          "dcw_decay"
+          {
+            "id": "dcw",
+            "label": "Quantité"
+          },
+          {
+            "id": "dcw_env",
+            "label": "Env."
+          },
+          {
+            "id": "dcw_decay",
+            "label": "Déclin"
+          }
         ]
       },
       {
