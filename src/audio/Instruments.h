@@ -7,7 +7,7 @@
  *
  * The cue says them (engine -2), at most PER_SLOT per cue slot (§212):
  *   inst=<module>:<block>:<group>:<channel>:<voices>:<gain>:<setting 1>:<setting 2>…,…
- *   instdata=<block>:<path>,…   the file a block's module reads (§448: a prism's model, /prism/…)
+ *   instdata=<block>:<path>,…   the file a block's module reads (§448: a mold's model, /mold/…)
  * (settings in module.json order; channel 0 = all; gain the block's, faders included). A cue
  * without `inst` has no instrument module. Live: the block's fader (fixerGainBloc), a learnt CC
  * or an automation by the card name of a parameter (<prefix>_<param>, "sin_attack").

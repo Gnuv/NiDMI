@@ -1,10 +1,10 @@
 #pragma once
 /* WHAT AN INSTRUMENT MODULE READS (MESURES §448): a file of the SD card, whole in PSRAM — the model of an object of
- * the prism of sound (/prism/<name>.prism, PROPOSITION_PRISME §7 — flat, as a kit's .sfz). An external reads no file (it calls nothing
+ * the mold of sound (/mold/<name>.mold, PROPOSITION_MOLD §7 — flat, as a kit's .sfz). An external reads no file (it calls nothing
  * but Imports.cpp): the card reads it FOR the module, and tells the module, while it renders, which data its block
  * was given — the import nidmi_inst_data (Instruments.h). One external for every object; the objects on the SD.
  *
- * The cue names it per block: `instdata=<block>:<path>,…` (a path under /prism). Instruments resolves it when the cue
+ * The cue names it per block: `instdata=<block>:<path>,…` (a path under /mold). Instruments resolves it when the cue
  * is posted: ready, the entry carries its address; not yet, it ASKS for it and the entry plays silence until the
  * sd-card task has read it (then the posted entries are given it). Three tasks, each alone on its part, as the
  * kits (SfzStore): any task asks and returns at once; the sd-card task reads and frees; the audio task only reads.
@@ -16,14 +16,14 @@
 
 namespace InstData {
 
-constexpr const char* FOLDER = "/prism";          // on the SD card
-constexpr const char* EXT = ".prism";             // a model: FOLDER/<name>.prism
+constexpr const char* FOLDER = "/mold";          // on the SD card
+constexpr const char* EXT = ".mold";             // a model: FOLDER/<name>.mold
 constexpr uint8_t  MAX = 8;
 constexpr uint8_t  PATH_BYTES = 64;
 constexpr size_t   FILE_MAX = 4 * 1024 * 1024;
 constexpr size_t   BUDGET = 3 * 1024 * 1024;
 
-/* A path the store takes: FOLDER/<name>.prism, a name of letters, digits, - and _ (FAT and a cue say it). */
+/* A path the store takes: FOLDER/<name>.mold, a name of letters, digits, - and _ (FAT and a cue say it). */
 bool pathOk(const char* path);
 /* What an instrument's entry keeps of a path: 4 bytes, never 0 (FNV-1a). The entries are copied whole on the
  * stack of loopTask (8 KB): 64 bytes of path in each of them overflowed it (MESURES §448). */

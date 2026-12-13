@@ -384,7 +384,7 @@ void setupAudioAPI(AsyncWebServer& server) {
         String keys = "inst=" + request->getParam("inst", true)->value() + ";";
         /* WHAT THE MODULES READ (§448, §452): `instdata`, sent with the instruments. Without it, the playing
          * cue's — the instruments are rebuilt from these keys, and a dial turned by a sender that omits it
-         * took the prism's model away: silence at the first turn. */
+         * took the mold's model away: silence at the first turn. */
         if (request->hasParam("instdata", true)) {
             keys += "instdata=" + request->getParam("instdata", true)->value() + ";";
         } else {
@@ -1747,7 +1747,7 @@ server.on("/api/midi/scripts", HTTP_GET, [lieuDe](AsyncWebServerRequest *request
         request->send(200, "application/json", InstData::status());
     });
 
-    /* THE OBJECTS ON THE SD (§448): the models in a module's data folder (`folder=/prism`), `<folder>/<name>.prism`,
+    /* THE OBJECTS ON THE SD (§448): the models in a module's data folder (`folder=/mold`), `<folder>/<name>.mold`,
      * said by their names. A gesture — the inspector's menu opened —, never polled; read through the
      * web server's guard (SdCard::listForWeb: an empty list while the card is being checked). */
     server.on("/api/instdata/objects", HTTP_GET, [](AsyncWebServerRequest *request){

@@ -1,5 +1,5 @@
 /**
- * ModalModule.h — the resonator bench of the prism of sound, by hand (PROPOSITION_PRISME §12 step 1,
+ * ModalModule.h — the resonator bench of the mold of sound, by hand (PROPOSITION_MOLD §12 step 1,
  * MESURES §438).
  *
  * The same sound as the Faust modal-8 … modal-64 (a bank of coupled-form resonators struck by a click), the

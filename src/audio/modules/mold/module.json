@@ -1,20 +1,20 @@
 {
-  "id": "prism",
-  "label": "Prisme",
+  "id": "mold",
+  "label": "Mold",
   "role": "inst",
   "family": "physical-modeling",
   "kind": "cpp",
-  "class": "PrismModule",
-  "header": "PrismModule.h",
+  "class": "MoldModule",
+  "header": "MoldModule.h",
   "sources": [
-    "prism.c"
+    "mold.c"
   ],
-  "prefix": "prism",
+  "prefix": "mold",
   "inputs": 0,
   "outputs": 1,
   "data": {
-    "folder": "/prism",
-    "ext": ".prism",
+    "folder": "/mold",
+    "ext": ".mold",
     "label": "Objet"
   },
   "params": [
@@ -294,7 +294,7 @@
     "origin": "own",
     "license": "mit",
     "author": "NiDMI",
-    "notes": "The prism of sound (PROPOSITION_PRISME): an object's modes and hits, or the morph of two objects, its model read by the card from /prism on the SD (instdata=); its layers — modes, recorded attack, wavetable, noise — each off at 0 (§468)."
+    "notes": "The mold of sound (PROPOSITION_MOLD): an object's modes and hits, or the morph of two objects, its model read by the card from /mold on the SD (instdata=); its layers — modes, recorded attack, wavetable, noise — each off at 0 (§468)."
   },
   "ui": {
     "sections": [

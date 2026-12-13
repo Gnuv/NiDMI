@@ -162,7 +162,7 @@ typedef struct {
     int8_t   sw_last;
     int8_t   sw_lokey, sw_hikey, sw_default;            /* -1 = unset         */
 
-    /* MESURES §437 — standard SFZ opcodes the prism of sound needs (PROPOSITION_PRISME §9):
+    /* MESURES §437 — standard SFZ opcodes the mold of sound needs (PROPOSITION_MOLD §9):
      * a layer with its own release matter, a layer shifted in time, a layer in its band. */
     uint8_t  trigger;              /* sfz16_trigger                           */
     float    rt_decay;             /* dB per second held, taken off a release-triggered region */

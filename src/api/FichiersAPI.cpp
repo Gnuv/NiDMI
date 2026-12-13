@@ -62,7 +62,7 @@
 #include "../config/Instrument.h"
 #include "../config/Interface.h"
 #include "../audio/modules/External.h"
-#include "../audio/InstData.h"       // a prism's model on the SD (§448)
+#include "../audio/InstData.h"       // a mold's model on the SD (§448)
 #include "../server/ServerCore.h"   // nidmi_ws_pousser
 
 namespace {
@@ -321,11 +321,11 @@ bool cheminReserve(const String& c) {
 /* The largest file the SD takes from the app, by kind. */
 size_t maxSd(const String& c) {
   String bas = c; bas.toLowerCase();
-  if (InstData::pathOk(c.c_str())) return InstData::FILE_MAX;       // a prism's model (§448)
+  if (InstData::pathOk(c.c_str())) return InstData::FILE_MAX;       // a mold's model (§448)
   return cheminReserve(c) ? EXTERNAL_MAX : bas.endsWith(".wav") ? SD_WAV_MAX : SD_SFZ_MAX;
 }
 bool cheminKit(const String& c, String& raison) {
-  if (cheminReserve(c) || InstData::pathOk(c.c_str())) return true;   // the externals' reserve, a prism's model (§448)
+  if (cheminReserve(c) || InstData::pathOk(c.c_str())) return true;   // the externals' reserve, a mold's model (§448)
   String bas = c; bas.toLowerCase();
   const String dossier = String(SfzStore::DOSSIER) + "/";
   if (!c.startsWith(dossier) || c.length() <= dossier.length() || c.length() >= 180) {

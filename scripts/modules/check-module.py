@@ -23,7 +23,7 @@ par une IA ou par quiconque. Vert, il peut entrer dans une recette ; rouge, il d
      Sans elle, une carte simulée et le relais sans carte se taisent sur ce module, sans le dire.
      --skip-web l'écarte (le geste unique, faust.py, avant de construire le wasm ; dit en avertissement),
      --web-only ne fait qu'elle (faust.py, après) ;
-  3 quater. un module qui LIT un fichier (`data` du module.json, MESURES §448 : le modèle d'un prisme) le
+  3 quater. un module qui LIT un fichier (`data` du module.json, MESURES §448 : le modèle d'un Mold) le
      demande à la carte (nidmi_inst_data) : --data <fichier> le lui donne ici. Sans lui, il reste muet — dit
      en avertissement, pas en erreur ;
   4. avec --carte : ce que la CARTE a mesuré de ce module (GET /api/audio/costs), s'il a déjà
@@ -292,7 +292,7 @@ def main():
     a.add_argument("--carte")
     a.add_argument("--skip-web", action="store_true")
     a.add_argument("--web-only", action="store_true")
-    a.add_argument("--data", help="le fichier que lit un module qui déclare `data` (le modèle d'un prisme)")
+    a.add_argument("--data", help="le fichier que lit un module qui déclare `data` (le modèle d'un Mold)")
     o = a.parse_args()
     global DATA
     DATA = os.path.abspath(o.data) if o.data else None

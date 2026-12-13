@@ -97,7 +97,7 @@ const Import LIST[] = {
   {"sqrt", (const void*)static_cast<double (*)(double)>(&sqrt)},
   {"floor", (const void*)static_cast<double (*)(double)>(&floor)},
   {"fmod", (const void*)static_cast<double (*)(double, double)>(&fmod)},
-  {"nidmi_inst_data", (const void*)&nidmi_inst_data},   // what an instrument reads: a prism's model (§448)
+  {"nidmi_inst_data", (const void*)&nidmi_inst_data},   // what an instrument reads: a mold's model (§448)
 };
 constexpr uint16_t N = sizeof(LIST) / sizeof(LIST[0]);
 
