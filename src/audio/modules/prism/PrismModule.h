@@ -183,5 +183,12 @@ struct PrismModule {
       if (a > 0.0f) prism_voice_release(&x->v, 3.0f * powf(0.01f, a), x->sr);   // 3 s at the least, 30 ms at 1
     }
     prism_voice_render(&x->v, out[0], frames);
+    /* a voice never past full scale (MESURES §470): untouched under 0.8, then bent softly toward 1. The place, the
+     * hardness and the layers together took one voice to four times full scale — a clipped, glitchy sound. */
+    float* o = out[0];
+    for (int i = 0; i < frames; i++) {
+      const float a = fabsf(o[i]);
+      if (a > 0.8f) o[i] = copysignf(0.8f + 0.2f * tanhf((a - 0.8f) * 5.0f), o[i]);
+    }
   }
 };

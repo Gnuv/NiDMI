@@ -442,23 +442,29 @@ static void strike(prism_voice *v, const prism_object *o, int ia, int ib, float 
     } else {
         v->res_a = 0.0f; v->res_wx = 1.0f; v->res_wl = 0.0f;
     }
-    if (v->buzz_g > 0.0f) {
-        v->buzz_ref = loud_motion(o) * v->buzz_level;
-        v->buzz_th = (1.0f - 0.95f * v->buzz_amt) * v->buzz_ref;
+    /* the loud motion at every strike, the rattle on or not: a dial turned up during the note finds it there
+     * (MESURES §470: measured from 0 at the strike, its gain divided by nothing, the rattle burst) */
+    v->buzz_ref = loud_motion(o) * v->buzz_level;
+    {
         if (!v->buzz_rng) v->buzz_rng = 0x2545f491u;
         /* the loose part's resonances drift from one strike to the next, as a part that moves */
         for (int r = 0; r < 3; r++) {
             uint32_t x = v->buzz_rng; x ^= x << 13; x ^= x >> 17; x ^= x << 5; v->buzz_rng = x;
             v->buzz_drift[r] = 1.0f + (v->buzz_jit / 6.0f) * ((float)(int32_t)x * 4.6566e-10f);
-            if (!v->sounding) { v->buzz_s[r] = v->buzz_q[r] = 0.0f; v->buzz_prev = 0.0f; }
+            if (!v->sounding) { v->buzz_s[r] = v->buzz_q[r] = 0.0f; v->buzz_prev = v->buzz_ex = 0.0f; }
         }
         v->rate = rate;
         buzz_tune(v);
     }
     /* the wavetable and the noise (§468): the nearer model's, struck at the same gain and transposition */
     const prism_model *mn = (mb && x >= 0.5f) ? mb : ma;
+    /* a table that sounds keeps its phase and what it last played: the first sub-block crossfades it into the
+     * new strike (MESURES §470: it restarted from 0, a jump at each note) */
+    const int tb_was = v->wt != 0;
+    v->nz_was = v->nz != 0;
     v->wt = 0; v->nz = 0;
-    v->tb_gain = gain; v->tb_ratio = ratio; v->tb_phase = 0.0f; v->tb_dir = 1.0f;
+    v->tb_gain = gain; v->tb_ratio = ratio; v->tb_dir = 1.0f;
+    if (!tb_was) { v->tb_phase = 0.0f; v->tb_lvl = -1; }
     v->tb_held = 1; v->tb_live = mn->table.frames > 0;
     if (v->tb_live && v->tb_level > 0.0f) {
         v->wt = &mn->table;
@@ -474,7 +480,7 @@ static void strike(prism_voice *v, const prism_object *o, int ia, int ib, float 
             v->nz_env[b] = 1.0f;
             if (!v->sounding) v->nz_lp[b] = v->nz_bp[b] = 0.0f;
         }
-        if (v->nz_level > 0.0f) v->nz = z;
+        if (v->nz_level > 0.0f) { if (!v->nz_was) v->nz_lv = v->nz_level; v->nz = z; }
     }
     v->gate = 1;
     v->env = 1.0f;
@@ -544,8 +550,7 @@ void prism_voice_layers(prism_voice *v, float attack, float table, float noise) 
     v->attack = attack < 0.0f ? 0.0f : attack > 2.0f ? 2.0f : attack;
     v->tb_level = table < 0.0f ? 0.0f : table > 2.0f ? 2.0f : table;
     v->nz_level = noise < 0.0f ? 0.0f : noise > 2.0f ? 2.0f : noise;
-    if (v->tb_level == 0.0f) v->wt = 0;                         /* off: not rendered, from now */
-    if (v->nz_level == 0.0f) v->nz = 0;
+    /* off: faded over the next sub-block, then not rendered (render) — cut at once, it clicked (§470) */
 }
 
 void prism_voice_table_scan(prism_voice *v, float pos, float speed, float loop) {
@@ -680,10 +685,30 @@ static void tb_advance(prism_voice *v, int len) {
     v->tb_T = T;
 }
 
+/* One pair of frames of the table at one level, added to dst: each frame's weight ramps from its first to its last
+ * value over the sub-block; the phase in cycles (0..1), so that a change of level keeps it. */
+static void tb_pair(const prism_table *t, int lvl, int ka, int kb, float phn, float incn,
+                    float ca, float cb, float ca1, float cb1, float *dst, int len) {
+    const int L = t->len0 >> lvl, mask = L - 1;
+    const int16_t *A = t->level[lvl] + (size_t)ka * L, *B = t->level[lvl] + (size_t)kb * L;
+    const float da = (ca1 - ca) / (float)len, db = (cb1 - cb) / (float)len, inc = incn * (float)L;
+    float ph = phn * (float)L;
+    for (int n = 0; n < len; n++) {
+        const int i = (int)ph & mask, i1 = (i + 1) & mask;
+        const float fr = ph - floorf(ph);
+        const float a = (float)A[i] + fr * (float)(A[i1] - A[i]);
+        const float b = (float)B[i] + fr * (float)(B[i1] - B[i]);
+        dst[n] += ca * a + cb * b;
+        ca += da; cb += db;
+        ph += inc;
+        if (ph >= (float)L) ph -= (float)L;
+    }
+}
+
 int prism_voice_render(prism_voice *v, float *out, int frames) {
     if (!v->sounding) return 0;
     const int env_moves = v->rel_mul < 1.0f;
-    const int buzzes = v->buzz_g > 0.0f && v->n > 0;
+    const int buzzes = v->buzz_g > 0.0f && v->buzz_ref > 1e-9f && v->n > 0;
     const int rubs = (v->press > 0.0f || v->press_now > 1e-5f) && v->n > 0;
     const int layered = v->wt || v->nz;                    /* §468: the table and the noise, a sub-block at a time */
     float tmp[64];                                     /* a release: the block in pieces, the envelope on each */
@@ -793,38 +818,42 @@ int prism_voice_render(prism_voice *v, float *out, int frames) {
         }
         if (v->wt) {                                     /* §468: the wavetable — two frames crossfaded, one cycle a frame */
             const prism_table *t = v->wt;
-            int ka, kb; float u0, g0, u1, g1;
+            int ka0, kb0, ka1, kb1; float u0, g0, u1, g1;
             if (v->tb_T < 0.0f) tb_advance(v, 0);
-            tb_at(t, v->tb_T, &ka, &kb, &u0, &g0);
+            tb_at(t, v->tb_T, &ka0, &kb0, &u0, &g0);
             tb_advance(v, len);
-            int ka1, kb1;
             tb_at(t, v->tb_T, &ka1, &kb1, &u1, &g1);
-            if (ka1 != ka) u1 = u0;                         /* the next pair begins with the next sub-block */
             const float fplay = t->f0 * v->tb_ratio * v->bend_r;
             int lvl = 0;                                    /* the level whose harmonics stay under 0.45 of the rate */
             while (lvl < t->levels - 1 && (float)(t->harmonics >> lvl) * fplay >= 0.45f * v->rate) lvl++;
-            const int L = t->len0 >> lvl, mask = L - 1;
-            const int16_t *A = t->level[lvl] + (size_t)ka * L, *B = t->level[lvl] + (size_t)kb * L;
             const float sc = v->tb_gain * v->tb_level / 32767.0f;
-            float ca = (1.0f - u0) * g0 * sc, cb = u0 * g0 * sc;
-            const float da = ((1.0f - u1) * g1 * sc - ca) / (float)len, db = (u1 * g1 * sc - cb) / (float)len;
-            const float inc = (float)L * fplay / v->rate;
-            float ph = v->tb_phase;
-            if (inc < 0.5f * (float)L) {                    /* above the rate's half, nothing to play */
-                for (int n = 0; n < len; n++) {
-                    const int i = (int)ph, i1 = (i + 1) & mask;
-                    const float fr = ph - (float)i;
-                    const float a = (float)A[i] + fr * (float)(A[i1] - A[i]);
-                    const float b = (float)B[i] + fr * (float)(B[i1] - B[i]);
-                    dst[n] += ca * a + cb * b;
-                    ca += da; cb += db;
-                    ph += inc;
-                    if (ph >= (float)L) ph -= (float)L;
+            /* where the last sub-block ended — its table, pair, level and weights: each sub-block starts there
+             * (§470: the level, a dial, a strike, a frame crossed, all moved the table by a step) */
+            const prism_table *t0 = t;
+            int lvl0 = lvl;
+            float ca0 = (1.0f - u0) * g0 * sc, cb0 = u0 * g0 * sc;
+            if (v->tb_lvl >= 0) {
+                t0 = v->tb_t0; ka0 = v->tb_ka; kb0 = v->tb_kb; lvl0 = v->tb_lvl; ca0 = v->tb_ca; cb0 = v->tb_cb;
+            }
+            const float ea = (1.0f - u1) * g1 * sc, eb = u1 * g1 * sc;
+            const float incn = fplay / v->rate;             /* the phase in cycles: the same whatever the level */
+            if (incn < 0.5f) {                              /* above the rate's half, nothing to play */
+                if (t0 == t && ka0 == ka1 && kb0 == kb1 && lvl0 == lvl) {
+                    tb_pair(t, lvl, ka1, kb1, v->tb_phase, incn, ca0, cb0, ea, eb, dst, len);
+                } else {                                    /* the old one fades out as the new one fades in */
+                    tb_pair(t0, lvl0, ka0, kb0, v->tb_phase, incn, ca0, cb0, 0.0f, 0.0f, dst, len);
+                    tb_pair(t, lvl, ka1, kb1, v->tb_phase, incn, 0.0f, 0.0f, ea, eb, dst, len);
                 }
             }
-            v->tb_phase = ph;
-            if (g1 * v->tb_gain * v->tb_level < 1e-6f && (!v->tb_held || (v->tb_speed > 0.0f && v->tb_loop <= 0.0f)))
+            v->tb_t0 = t; v->tb_ka = (int16_t)ka1; v->tb_kb = (int16_t)kb1; v->tb_lvl = (int8_t)lvl;
+            v->tb_ca = incn < 0.5f ? ea : 0.0f; v->tb_cb = incn < 0.5f ? eb : 0.0f;
+            float ph = v->tb_phase + incn * (float)len;
+            v->tb_phase = ph - floorf(ph);
+            if (v->tb_level == 0.0f
+                || (g1 * v->tb_gain * v->tb_level < 1e-6f && (!v->tb_held || (v->tb_speed > 0.0f && v->tb_loop <= 0.0f)))) {
                 v->wt = 0;                                  /* faded, and nothing will bring it back: done */
+                v->tb_lvl = -1;
+            }
         }
         if (v->nz) {                                     /* §468: the noise, a band filter a band on one white noise */
             const prism_noise *z = v->nz;
@@ -843,9 +872,9 @@ int prism_voice_render(prism_voice *v, float *out, int frames) {
                 live += e1;
                 if (e0 == 0.0f) continue;
                 const float tilt = v->nz_color != 0.0f ? powf(fc / 1000.0f, v->nz_color) : 1.0f;
-                const float k = gb * tilt * v->nz_gain * v->nz_level;
-                float g = e0 * k;
-                const float dg = (e1 * k - g) / (float)len;
+                const float k = gb * tilt * v->nz_gain;       /* its level ramps from the last sub-block's (§470) */
+                float g = e0 * k * v->nz_lv;
+                const float dg = (e1 * k * v->nz_level - g) / (float)len;
                 const float f = v->nz_f[b], q = 1.0f / 1.4f;
                 float lp = v->nz_lp[b], bp = v->nz_bp[b];
                 for (int n = 0; n < len; n++) {
@@ -857,13 +886,18 @@ int prism_voice_render(prism_voice *v, float *out, int frames) {
                 if (fabsf(lp) + fabsf(bp) < 1e-12f) lp = bp = 0.0f;
                 v->nz_lp[b] = lp; v->nz_bp[b] = bp;
             }
-            if (live == 0.0f) v->nz = 0;
+            if (live == 0.0f || v->nz_level == 0.0f) v->nz = 0;
+            v->nz_lv = v->nz_level;
         }
         if (buzzes) {                                    /* the contact past the gap rings the loose part */
             /* the speed as a share of the loud motion's, whatever the object's pitch: ÷ its first slot's angle a sample */
             const float w0 = v->sw[0] > 1e-3f ? v->sw[0] : 1e-3f;
-            const float th = v->buzz_th, g = BUZZ_GAIN * v->buzz_g * v->buzz_gain / ((v->buzz_ref > 1e-9f ? v->buzz_ref : 1e-9f) * w0);
+            const float th = (1.0f - 0.95f * v->buzz_amt) * v->buzz_ref, g = BUZZ_GAIN * v->buzz_g * v->buzz_gain * v->buzz_level / ((v->buzz_ref > 1e-9f ? v->buzz_ref : 1e-9f) * w0);
             const float jit = v->buzz_jit;
+            const float hmax = 2.0f * BUZZ_GAIN * v->buzz_g * v->buzz_gain * v->buzz_level;
+            /* the ceiling: half the level at its rattle level 1, the level itself at 2 and over */
+            const float ceil_ = 0.5f * v->buzz_level * (v->buzz_gain < 2.0f ? v->buzz_gain : 2.0f);
+            const float inv_ceil = ceil_ > 1e-6f ? 1.0f / ceil_ : 1e6f;
             const int both = v->buzz_sides;
             float s0 = v->buzz_s[0], s1 = v->buzz_s[1], s2 = v->buzz_s[2];
             float q0 = v->buzz_q[0], q1 = v->buzz_q[1], q2 = v->buzz_q[2];
@@ -871,6 +905,8 @@ int prism_voice_render(prism_voice *v, float *out, int frames) {
             const float k0 = v->buzz_k[0], k1 = v->buzz_k[1], k2 = v->buzz_k[2];
             uint32_t r = v->buzz_rng;
             float prev = v->buzz_prev;
+            float ex = v->buzz_ex;
+            const float ex_a = 1.0f - expf(-6.2831853f * 2500.0f / v->rate);
             for (int n = 0; n < len; n++) {
                 const float b = body[n];
                 float f = 0.0f;
@@ -879,10 +915,21 @@ int prism_voice_render(prism_voice *v, float *out, int frames) {
                 else if (both && b < -th && prev >= -th) hit = prev - b;   /* … or, both sides, on the way back */
                 if (hit > 0.0f) {
                     r ^= r << 13; r ^= r >> 17; r ^= r << 5;
-                    f = hit * g * (1.0f + jit * ((float)(int32_t)r * 4.6566e-10f));
+                    /* a hit's speed as a share of the loud motion's, at most twice it: the upper modes move the body
+                     * far faster than its first slot does, and many modes made a hit a hundred times too strong (§470) */
+                    float h = hit * g;
+                    h = h > hmax ? hmax : h;
+                    f = h * (1.0f + jit * ((float)(int32_t)r * 4.6566e-10f));
                 }
                 prev = b;
-                dst[n] += s0 + 0.8f * s1 + 0.6f * s2;
+                /* a contact lasts a while: the hit through a one-pole of ~2.5 kHz, never a one-sample step (§470) */
+                ex += ex_a * (f - ex);
+                f = ex;
+                {   /* never louder than its ceiling: the hits pile up in what rings, a soft bend under it (§470) */
+                    /* the sine side of what rings: a hit starts it from 0, where the cosine side jumped */
+                    const float y = q0 + 0.8f * q1 + 0.6f * q2;
+                    dst[n] += y / (1.0f + fabsf(y) * inv_ceil);
+                }
                 float t;
                 t = c0 * s0 - k0 * q0; q0 = k0 * s0 + c0 * q0; s0 = t + f;
                 t = c1 * s1 - k1 * q1; q1 = k1 * s1 + c1 * q1; s1 = t + f;
@@ -893,6 +940,7 @@ int prism_voice_render(prism_voice *v, float *out, int frames) {
             v->buzz_q[0] = q0; v->buzz_q[1] = q1; v->buzz_q[2] = q2;
             v->buzz_rng = r;
             v->buzz_prev = prev;
+            v->buzz_ex = fabsf(ex) < 1e-12f ? 0.0f : ex;
         }
         if (env_moves) {
             float env = v->env;

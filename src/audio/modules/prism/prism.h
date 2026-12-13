@@ -163,7 +163,7 @@ typedef struct {
     uint16_t res2_frames;
     float hard;                                       /* the hardness, -1 to 1 (prism_voice_hardness) */
     float res_a, res_lp, res_wx, res_wl;              /* the residual's tilt: y = wx x + wl lp(x) */
-    float buzz_amt, buzz_level, buzz_th, buzz_g, buzz_ref; /* the rattle (prism_voice_buzz): its gap, gain, the loud motion */
+    float buzz_amt, buzz_level, buzz_ex, buzz_g, buzz_ref; /* the rattle (prism_voice_buzz): its gap, gain, the loud motion */
     float buzz_s[3], buzz_q[3], buzz_c[3], buzz_k[3];  /* … the loose part's three resonances, struck by the contact */
     float buzz_prev;                                  /* … the body's last sample: its speed when it reaches the part */
     float buzz_tone, buzz_spread, buzz_decay, buzz_jit, buzz_gain; /* … its shape (prism_voice_buzz_shape) */
@@ -184,6 +184,12 @@ typedef struct {
     const prism_table *wt;                            /* the wavetable layer: null off */
     float tb_level, tb_gain, tb_ratio, tb_phase, tb_T;
     float tb_pos, tb_speed, tb_loop, tb_dir;
+    int8_t tb_lvl;                 /* what the last sub-block ended on: its level (-1: none yet), */
+    int16_t tb_ka, tb_kb;          /* … its pair of frames, their weights, its table */
+    float tb_ca, tb_cb;
+    const prism_table *tb_t0;
+    float nz_lv;                   /* the noise's level the last sub-block ended on */
+    uint8_t nz_was;
     uint8_t tb_held, tb_live;
     const prism_noise *nz;                            /* the noise layer: null off */
     float nz_level, nz_gain, nz_color, nz_hold;
