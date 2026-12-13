@@ -1,3 +1,4 @@
+#include "../config/TaskPriorities.h"
 #include "UsbMidiManager.h"
 #include "../server/WebDebugConsole.h"
 #include "../diag/Activite.h"   // la LED d'activite de l'app (MESURES §167)
@@ -188,9 +189,9 @@ void reconcilier() {
 // cable mourait en quelques minutes — l'emission ne repartait plus —, ou
 // l'interruption USB bouclait sans fin sur le coeur 1 jusqu'au chien de garde
 // (pile relevee : handle_ep_irq). Meme regle qu'au §147 : tout ce qui ecrit
-// dans le controleur USB, sur le coeur de son interruption. Priorite 19 : au
-// rang du MIDI, au-dessus de l'audio (11) — elle ne fait que deposer quatre
-// octets, et dort sur la file ; reveillee toutes les 20 ms seulement quand une
+// dans le controleur USB, sur le coeur de son interruption. Priority: just under
+// the audio and usbd (config/TaskPriorities.h, §474) — it only drops four
+// bytes, et dort sur la file ; reveillee toutes les 20 ms seulement quand une
 // reconciliation attend l'hote.
 void pompe(void*) {
     uint32_t p;
@@ -422,8 +423,9 @@ bool UsbMidiManager::begin() {
         if (stockage != nullptr) {
             s_capacite = n;
             s_file = xQueueCreateStatic(n, sizeof(uint32_t), stockage, &s_fileStruct);
-            // Coeur 1 : celui de l'interruption USB (voir « pompe », MESURES §163).
-            xTaskCreateStaticPinnedToCore(pompe, "usbmidi_tx", sizeof(s_pilePompe), nullptr, 19, s_pilePompe,
+            // Core 1: the USB interrupt's (see « pompe », MESURES §163). Under the audio and usbd (§474).
+            xTaskCreateStaticPinnedToCore(pompe, "usbmidi_tx", sizeof(s_pilePompe), nullptr,
+                                          TaskPriority::USB_MIDI_OUT, s_pilePompe,
                                           &s_tcbPompe, 1);
         } else {
             NIDMI_WEB_LOG("[USB-MIDI] ERREUR : pas de memoire pour la file de sortie");

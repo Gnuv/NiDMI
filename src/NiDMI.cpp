@@ -1,3 +1,4 @@
+#include "config/TaskPriorities.h"
 #include "NiDMI.h"
 #include <soc/rtc_cntl_reg.h>
 #include "server/ServerCore.h"
@@ -1987,13 +1988,17 @@ void nidmi_begin() {
      * 79 ms. Elle porte pourtant ce qui doit tomber a l'heure et que rien
      * d'autre ne porte : les minuteries des cues (le sequenceur de la carte),
      * le RTP-MIDI et l'OSC entrants, les ecritures au silence, la WebSocket.
-     * Au-dessus du web, sous l'audio (11) : la boucle a 10, le web descend a 9
+     * Au-dessus du web, sous l'audio et l'USB : la boucle a 10, le web descend a 9
      * — rien d'autre n'occupe ces rangs sur le coeur 1. Elle dort 1 ms par
      * tour (§170) : le web garde tout le reste du coeur. C'est l'ordre du
      * projet — audio, puis le jeu, puis l'interface. */
-    vTaskPrioritySet(nullptr, 10);
-    if (TaskHandle_t web = xTaskGetHandle("async_tcp")) vTaskPrioritySet(web, 9);
+    vTaskPrioritySet(nullptr, TaskPriority::LOOP);
+    if (TaskHandle_t web = xTaskGetHandle("async_tcp")) vTaskPrioritySet(web, TaskPriority::WEB);
     else NIDMI_WEB_LOG("[NiDMI] tache async_tcp introuvable : le serveur web garde sa priorite");
+    /* ... and nothing of the USB above the audio (§474): Arduino's usbd (until nidmi-core pins its own, at the
+     * same rank) and its USB event loop, unpinned at 24 — its name is cut to 15 characters. */
+    if (TaskHandle_t usbd = xTaskGetHandle("usbd")) vTaskPrioritySet(usbd, TaskPriority::USBD);
+    if (TaskHandle_t ev = xTaskGetHandle("arduino_usb_eve")) vTaskPrioritySet(ev, TaskPriority::USB_EVENTS);
 }
 
 /* ── L'INTERVALLE ENTRE DEUX TOURS DE LA BOUCLE (MESURES §170) ─────────────

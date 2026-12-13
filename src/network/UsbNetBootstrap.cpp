@@ -1,3 +1,4 @@
+#include "../config/TaskPriorities.h"
 #include "UsbNetBootstrap.h"
 
 #if NIDMI_USB_NET
@@ -65,6 +66,8 @@ bool begin() {
   // hors du coeur de l'audio, a une place previsible (MESURES §149).
   cfg.rxCore = 0;
 
+  // usbd under the audio (MESURES §474): applied when nidmi-core pins it to the USB interrupt's core.
+  nidmi_core::UsbNetService::setTaskPriority(TaskPriority::USBD);
   g_started = g_usbNet.begin(cfg);
   if (!g_started) {
     Serial.printf("[UsbNet] begin() a echoue, step=%d\n", (int)g_usbNet.lastStep());

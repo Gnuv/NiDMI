@@ -11,13 +11,13 @@
  *    Bénéfice second : le diagnostic touch du boot (NiDMI.cpp, touchRead(1) =
  *    GPIO1 = BCK) est passé depuis longtemps quand l'I2S s'installe.
  *
- *  - TÂCHE SUR LE CŒUR 1, PRIORITÉ 11. Le cœur 0 porte la pile WiFi (prio ~23)
+ *  - TÂCHE SUR LE CŒUR 1, LA PLUS HAUTE APRÈS ipc1 (config/TaskPriorities.h : 23, au-dessus d'usbd
+ *    depuis le §474 — usbd la coupait en plein rendu). Le cœur 0 porte la pile WiFi (prio ~23)
  *    et la pile TCP/IP (prio 18) — vérifié dans le sdkconfig du core Arduino :
  *    ESP_WIFI_TASK_PINNED_TO_CORE_0, LWIP_TCPIP_TASK_AFFINITY_CPU0,
  *    LWIP_TCPIP_TASK_PRIO=18. Une tâche audio sur le cœur 0 serait préemptée à
- *    chaque paquet — et c'est cette carte qui sert l'app en HTTP. Le cœur 1 ne
- *    porte que loop() (prio 1) et async_tcp (prio 10) : à 11, l'audio y passe
- *    devant. Le téléchargement de l'UI ralentit un peu pendant que le son
+ *    chaque paquet — et c'est cette carte qui sert l'app en HTTP. Sur le cœur 1,
+ *    l'audio passe devant tout : usbd (le MIDI USB), la boucle, le web. Le téléchargement de l'UI ralentit un peu pendant que le son
  *    joue ; c'est le bon arbitrage, l'audio est temps réel, le HTTP non.
  *
  *  - FILE FreeRTOS pour les notes. noteOn/noteOff sont appelés depuis MidiTask

@@ -1,3 +1,4 @@
+#include "../config/TaskPriorities.h"
 #include "../config/Occupations.h"
 #include "../managers/ComponentManager.h"
 #include "../Globals.h"   // g_componentManager : les broches audio peuvent porter un composant
@@ -1792,7 +1793,7 @@ namespace {
  * itself every 2 ms, it did not help (§242): during a burst of flash reads started on core 1,
  * the audio, woken, was not elected for ~83 ms while the guard and IDLE1 ran. What helped is
  * starting those bursts from core 0 (StorageIndex::run). */
-constexpr UBaseType_t GARDE_PRIORITE = 5;       // < web (9), < loop (10), < audio (11)
+constexpr UBaseType_t GARDE_PRIORITE = TaskPriority::ELECTION;   // < web, < loop, < audio
 constexpr uint32_t    GARDE_PERIODE_MS = 2;
 volatile uint32_t gardePireRetardUs = 0;
 TaskHandle_t garde = nullptr;
@@ -1936,11 +1937,10 @@ bool ensureStarted() {
   // du son, la latence prime sur les milliampères.
   WiFi.setSleep(false);
 
-  // Cœur 1, priorité 11 : au-dessus d'async_tcp (10), et loin de la pile WiFi
-  // qui vit sur le cœur 0. Voir l'en-tête.
+  // Core 1, above everything there but ipc1 (config/TaskPriorities.h, MESURES §474). See the header.
   ProcessCosts::begin();                 // the meters, and what this firmware measured before (§231)
   BlockLoads::begin();                   // each block's load, live (§235)
-  if (xTaskCreatePinnedToCore(boucleAudio, "audio", 4096, nullptr, 11, &tache, 1) != pdPASS) {
+  if (xTaskCreatePinnedToCore(boucleAudio, "audio", 4096, nullptr, TaskPriority::AUDIO, &tache, 1) != pdPASS) {
     Serial.println("[audio] tache impossible");
     I2sOut::end(); vQueueDelete(evenements); evenements = nullptr;
     return false;
