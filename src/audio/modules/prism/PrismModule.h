@@ -60,7 +60,7 @@
 #include <new>
 #include "../Module.h"
 
-#include "prism.c"
+#include "prism.h"   // prism.c compiled on its own (module.json "sources"; the card's build compiles every .c)
 
 /* On the card, Imports.cpp; in the browser, the shim of build-web.py — the worklet copies the model the app read
  * (the card's SD, the work folder) into the voice's memory (MESURES §453). */

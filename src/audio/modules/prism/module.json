@@ -6,6 +6,9 @@
   "kind": "cpp",
   "class": "PrismModule",
   "header": "PrismModule.h",
+  "sources": [
+    "prism.c"
+  ],
   "prefix": "prism",
   "inputs": 0,
   "outputs": 1,
