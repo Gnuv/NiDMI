@@ -85,7 +85,7 @@ nommées : `"options": ["Modal", …]`, un nom par entier de `min` à `max`, `st
 dossier `rings/` (compilé une fois) même si la recette ne prend pas Rings, sans l'enregistrer.
 **Un portage expose TOUS ses réglages** (Gaël, 03/12, §390) : la façade entière de l'original, jamais un
 extrait — un Juno-6 a ses 24 réglages (LFO, DCO, HPF, VCF, VCA, ENV, chorus). Un module, Faust ou C++, a
-jusqu'à **32 paramètres** ; la carte dimensionne ses tables sur le plus grand (`Modules::PARAMS_MAX`,
+jusqu'à **32 paramètres** (40 pour un module C++ interne : le prisme et ses couches, §468 ; un external reste à 32) ; la carte dimensionne ses tables sur le plus grand (`Modules::PARAMS_MAX`,
 généré). Les choix et les interrupteurs sont des `"options"` (un menu). Ce qui ne se porte pas (le
 chorus stéréo d'un Juno, joué ici par voix et en mono) se dit dans la source. §386, §390.
 **Un travail de fond** (§387, Clouds) : ce qu'un module Eurorack fait dans sa boucle principale pendant que

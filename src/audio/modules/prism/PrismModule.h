@@ -43,6 +43,15 @@
  * MESURES §459: `pressure` (Pression). The card sets it VOICE BY VOICE from the note's pressure (polyphonic
  * aftertouch; channel aftertouch: every voice of the channel) — the larger of it and the block's own value, which a
  * learnt CC moves for all. It sustains what was struck (prism_voice_pressure); a note-on and a note-off clear it.
+ *
+ * MESURES §468, last — the playable instrument (PROPOSITION_PRISME §10.4), every layer OFF at 0, not computed:
+ * `modes` (Détail) from 0 (no modes; lowered while a voice rings, its last modes dropped at once); `attack` the
+ * recorded attack's level; `table` the WAVETABLE read from the body (layers.py: a WTBL section; none, silence), read
+ * at `tb_pos` (the moment of the sound's life), running at `tb_speed` (1 as recorded, 0 frozen — a strike held as a
+ * drone —, below 0 backwards), turning back and forth in a window of `tb_loop` from tb_pos; a let-go note frees it
+ * (forward, its natural decay). `noise` the NOISE drawn from the attack (a NOIS section), `nz_color` its tilt,
+ * `nz_hold` how long it lasts while the note is held (1: the breath). `stretch` the modes' series stretched or
+ * squeezed around the first, `bright` their tilt — both follow on what rings, good MPE gestures.
  */
 #pragma once
 #include <stdint.h>
@@ -60,7 +69,9 @@ extern "C" const void* nidmi_inst_data(uint32_t* bytes);
 struct PrismModule {
   enum { P_PLACE, P_MODES, P_KEYTRACK, P_RING, P_DAMP, P_VELTRACK, P_LEVEL, P_HARD, P_VELHARD, P_MORPH, P_KEYMORPH, P_BUZZ, P_REGISTERS, P_PRESSURE,
                  P_BUZZ_LEVEL, P_BUZZ_TONE, P_BUZZ_SPREAD, P_BUZZ_DECAY, P_BUZZ_JITTER, P_BUZZ_SIDES,
-                 P_BEND, P_BENDRANGE, P_SLIDE, P_COUNT };
+                 P_BEND, P_BENDRANGE, P_SLIDE,
+                 P_ATTACK, P_TABLE, P_TB_POS, P_TB_SPEED, P_TB_LOOP, P_NOISE, P_NZ_COLOR, P_NZ_HOLD, P_STRETCH, P_BRIGHT,
+                 P_COUNT };
 
   struct State {
     prism_voice  v;
@@ -85,7 +96,8 @@ struct PrismModule {
     x->sr = float(sampleRate);
     x->reg_pos = -1.0f;
     x->freq = 261.6256f;
-    const float def[P_COUNT] = {0.5f, 16, 1, 1, 0, 0.3f, 1, 0, 0, 0, 0, 0, 0, 0, 1, 2100, 1.6f, 60, 0.3f, 0, 0, 2, 0.5f};
+    const float def[P_COUNT] = {0.5f, 16, 1, 1, 0, 0.3f, 1, 0, 0, 0, 0, 0, 0, 0, 1, 2100, 1.6f, 60, 0.3f, 0, 0, 2, 0.5f,
+                                1, 0, 0, 1, 0, 0, 0, 0, 0, 0};
     for (int i = 0; i < P_COUNT; i++) x->p[i] = def[i];
     return x;
   }
@@ -143,6 +155,13 @@ struct PrismModule {
     prism_voice_buzz_shape(&x->v, x->p[P_BUZZ_TONE], x->p[P_BUZZ_SPREAD], x->p[P_BUZZ_DECAY] * 0.001f,
                            x->p[P_BUZZ_JITTER], x->p[P_BUZZ_SIDES] >= 0.5f, x->p[P_BUZZ_LEVEL]);
     prism_voice_pressure(&x->v, x->p[P_PRESSURE], x->p[P_LEVEL]);   // set voice by voice by the card (§459)
+    // §468: the layers (0 = off, not computed), the table's reading, the noise's shape, the object's deformations
+    prism_voice_layers(&x->v, x->p[P_ATTACK], x->p[P_TABLE], x->p[P_NOISE]);
+    prism_voice_table_scan(&x->v, x->p[P_TB_POS], x->p[P_TB_SPEED], x->p[P_TB_LOOP]);
+    prism_voice_noise_shape(&x->v, x->p[P_NZ_COLOR], x->p[P_NZ_HOLD]);
+    prism_voice_stretch(&x->v, x->p[P_STRETCH]);
+    prism_voice_bright(&x->v, x->p[P_BRIGHT]);
+    prism_voice_profile(&x->v, int(x->p[P_MODES] + 0.5f));
     if (x->strike) {
       x->strike = 0;
       mo = prism_object_select(&x->m, pos);              // the link at the position: a and b are its two models
@@ -159,6 +178,7 @@ struct PrismModule {
     }
     if (x->release) {
       x->release = 0;
+      prism_voice_gate(&x->v, 0);                        // the table freed, the noise's hold dropped (§468)
       const float a = x->p[P_DAMP];
       if (a > 0.0f) prism_voice_release(&x->v, 3.0f * powf(0.01f, a), x->sr);   // 3 s at the least, 30 ms at 1
     }

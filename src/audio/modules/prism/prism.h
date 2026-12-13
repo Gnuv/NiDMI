@@ -14,11 +14,21 @@
  * <name>.prism, little-endian, every section 4-byte aligned:
  *   header   32 B  "PRSM", u16 version (1), u16 header bytes (32), u32 rate, u16 modes, u16 variants,
  *                  u16 head frames (even), u8 layers, u8 places, u8 key center (the MIDI note the take sounds
- *                  at; 0 = 60), 11 B reserved
+ *                  at; 0 = 60), 3 B reserved, u32 offset of the SECTIONS (0: none), 4 B reserved
  *   modes    modes × { f32 f, f32 t60, f32 spread_cents, f32 importance }      (most important first)
  *   variants variants × { u8 layer, u8 place, u16 reserved, f32 peak, f32 residual scale, f32 reserved,
  *                         modes × { f32 f, f32 t60, f32 amplitude, f32 phase }   (at t = 0; amplitude 0 = absent)
  *                         i16 residual[head frames] }                            (× scale / 32767)
+ *   sections (optional, MESURES §468; written by scripts/prisme/layers.py) one after the other to the end of the file,
+ *            each { u32 tag, u32 bytes, payload[bytes] }, payload 4-byte aligned; an unknown tag is skipped:
+ *     "WTBL" the WAVETABLE read from the object's body (PROPOSITION_PRISME §10.4): u16 frames K, u16 levels L,
+ *            u16 length of level 0 (a power of two), u16 harmonics at level 0, f32 f0 (Hz, at the key center),
+ *            f32 times[K] (s after the strike), f32 gains[K] (each frame's peak), then the levels, each K frames of
+ *            (length >> level) i16 (× gain / 32767): level l holds the harmonics up to (harmonics >> l), so a
+ *            transposed table never folds past Nyquist; one cycle a frame, every frame with the same phases.
+ *     "NOIS" the NOISE of the object (what its modes do not hold, from the attack residuals): u16 bands B, u16 0,
+ *            B × { f32 centre (Hz), f32 gain (what a white noise of variance 1/3 through the core's band filter
+ *            is multiplied by to sound as measured), f32 t60 (s) }.
  *
  * A MORPH (MESURES §456), <name>.prism too, made by scripts/prisme/morph.py from two models: both kept whole, and
  * the pairing of their modes — a SLOT is a mode of A and a mode of B that turn into each other (or one alone, faded
@@ -59,6 +69,20 @@ typedef struct {
     float f, t60, amp, phase;
 } prism_vmode;
 
+#define PRISM_TB_LEVELS 6
+#define PRISM_NZ_BANDS  8
+typedef struct {
+    uint16_t frames, levels, len0, harmonics;
+    float f0;
+    const float *times, *gains;
+    const int16_t *level[PRISM_TB_LEVELS];      /* level l: frames × (len0 >> l) */
+} prism_table;
+
+typedef struct {
+    uint16_t bands;
+    const float *band;                          /* bands × { centre, gain, t60 } */
+} prism_noise;
+
 typedef struct {
     uint32_t rate;
     uint16_t n_modes, n_variants, head_frames;
@@ -66,6 +90,8 @@ typedef struct {
     const prism_mode *modes;
     const uint8_t *variants;            /* variant i at variants + i * variant_bytes */
     uint32_t variant_bytes;
+    prism_table table;                  /* frames 0: none */
+    prism_noise noise;                  /* bands 0: none */
 } prism_model;
 
 /* What a voice plays: one model, or the morph of two (a slot list either way; one model: slot j = mode j). A chain of
@@ -150,6 +176,21 @@ typedef struct {
     uint32_t press_rng;
     float env, rel_mul;
     uint8_t sounding;
+    /* MESURES §468 — the layers of the playable instrument (PROPOSITION_PRISME §10.4) */
+    float attack;                                     /* the attack residual's level (prism_voice_layers): 0 off */
+    float f_ref;                                      /* the first slot's frequency as struck: stretch and brightness pivot */
+    float stretch_e;                                  /* the stretch, an exponent on f / f_ref (1: as recorded) */
+    float bright, btilt[PRISM_MAX_MODES];             /* the brightness, and the tilt each mode has now */
+    const prism_table *wt;                            /* the wavetable layer: null off */
+    float tb_level, tb_gain, tb_ratio, tb_phase, tb_T;
+    float tb_pos, tb_speed, tb_loop, tb_dir;
+    uint8_t tb_held, tb_live;
+    const prism_noise *nz;                            /* the noise layer: null off */
+    float nz_level, nz_gain, nz_color, nz_hold;
+    float nz_env[PRISM_NZ_BANDS], nz_lp[PRISM_NZ_BANDS], nz_bp[PRISM_NZ_BANDS];
+    float nz_f[PRISM_NZ_BANDS], nz_g[PRISM_NZ_BANDS];
+    uint32_t nz_rng;
+    uint8_t nz_live, gate;
 } prism_voice;
 
 void prism_voice_init(prism_voice *v);
@@ -213,6 +254,38 @@ void prism_voice_morph(prism_voice *v, float morph);
  * bend of its note (MPE) or of its channel. A change only: a cosf and a sinf a ringing mode. */
 void prism_voice_bend(prism_voice *v, float semitones);
 void prism_voice_release(prism_voice *v, float seconds, float rate);
+
+/* ── MESURES §468, the playable instrument (PROPOSITION_PRISME §10.4): layers, each off at 0 — nothing computed ── */
+
+/* The levels of the layers, 0 to 2: the attack residual (1 = as recorded; for the strikes to come), the wavetable and
+ * the noise (0: off — not rendered at all; from the next strike when they were off, at once when they ring). A model
+ * without a WTBL or NOIS section has no such layer. */
+void prism_voice_layers(prism_voice *v, float attack, float table, float noise);
+
+/* How the wavetable is read: `pos` 0..1 the moment of the sound's life (its frames, from the strike to its last),
+ * `speed` the time it runs at (1 as recorded, 0 frozen at pos — a strike held as a drone, scrubbed by pos —, below 0
+ * backwards), `loop` 0..1 the window from pos it turns in, back and forth (0: none). A let-go note frees it: from
+ * where it is, forward at 1, its natural decay (prism_voice_gate). The Résonance slows its time as it slows the modes. */
+void prism_voice_table_scan(prism_voice *v, float pos, float speed, float loop);
+
+/* The noise's colour (-1..1: −6 dB to +6 dB an octave around 1 kHz) and its HOLD (0..1: 0 it falls as measured, 1 it
+ * lasts while the note is held — the breath). */
+void prism_voice_noise_shape(prism_voice *v, float color, float hold);
+
+/* The note held (1) or let go (0): the table freed, the noise's hold dropped. */
+void prism_voice_gate(prism_voice *v, int held);
+
+/* The STRETCH of the object, -1..1: the modes' frequencies f_ref × (f / f_ref)^(2^(stretch/2)) — from a string's
+ * series towards a bell's (1) or squeezed (-1). What rings follows (a change only: a cosf, sinf, powf a mode). */
+void prism_voice_stretch(prism_voice *v, float stretch);
+
+/* The BRIGHTNESS, -1..1: the modes above the first × (f / f_ref)^b (±6 dB an octave, −24 dB to +12 dB at most) — what
+ * rings follows at once (a change only), unlike the hardness, which is the next strike's mallet. */
+void prism_voice_bright(prism_voice *v, float bright);
+
+/* The DETAIL lowered while the voice rings: its last modes dropped (they cost nothing from then); raising it takes
+ * the next strike. */
+void prism_voice_profile(prism_voice *v, int profile);
 
 /* ADDS frames to out. Returns 1 while the voice sounds, 0 once it is silent (the caller frees it). */
 int prism_voice_render(prism_voice *v, float *out, int frames);

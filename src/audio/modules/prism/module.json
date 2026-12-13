@@ -3,7 +3,6 @@
   "label": "Prisme",
   "role": "inst",
   "family": "physical-modeling",
-  "external": true,
   "kind": "cpp",
   "class": "PrismModule",
   "header": "PrismModule.h",
@@ -26,8 +25,8 @@
     },
     {
       "id": "modes",
-      "label": "Modes",
-      "min": 4,
+      "label": "Détail",
+      "min": 0,
       "max": 64,
       "def": 16,
       "step": 1
@@ -201,6 +200,86 @@
       "max": 1,
       "def": 0.5,
       "step": 0.01
+    },
+    {
+      "id": "attack",
+      "label": "Attaque",
+      "min": 0,
+      "max": 2,
+      "def": 1,
+      "step": 0.01
+    },
+    {
+      "id": "table",
+      "label": "Table d'ondes",
+      "min": 0,
+      "max": 2,
+      "def": 0,
+      "step": 0.01
+    },
+    {
+      "id": "tb_pos",
+      "label": "Table · moment",
+      "min": 0,
+      "max": 1,
+      "def": 0,
+      "step": 0.001
+    },
+    {
+      "id": "tb_speed",
+      "label": "Table · vitesse",
+      "min": -2,
+      "max": 2,
+      "def": 1,
+      "step": 0.01
+    },
+    {
+      "id": "tb_loop",
+      "label": "Table · boucle",
+      "min": 0,
+      "max": 1,
+      "def": 0,
+      "step": 0.01
+    },
+    {
+      "id": "noise",
+      "label": "Bruit",
+      "min": 0,
+      "max": 2,
+      "def": 0,
+      "step": 0.01
+    },
+    {
+      "id": "nz_color",
+      "label": "Bruit · couleur",
+      "min": -1,
+      "max": 1,
+      "def": 0,
+      "step": 0.01
+    },
+    {
+      "id": "nz_hold",
+      "label": "Bruit · souffle",
+      "min": 0,
+      "max": 1,
+      "def": 0,
+      "step": 0.01
+    },
+    {
+      "id": "stretch",
+      "label": "Raideur",
+      "min": -1,
+      "max": 1,
+      "def": 0,
+      "step": 0.01
+    },
+    {
+      "id": "bright",
+      "label": "Brillance",
+      "min": -1,
+      "max": 1,
+      "def": 0,
+      "step": 0.01
     }
   ],
   "voices": {
@@ -212,7 +291,7 @@
     "origin": "own",
     "license": "mit",
     "author": "NiDMI",
-    "notes": "The prism of sound (PROPOSITION_PRISME): an object's modes and hits, or the morph of two objects, its model read by the card from /prism on the SD (instdata=)."
+    "notes": "The prism of sound (PROPOSITION_PRISME): an object's modes and hits, or the morph of two objects, its model read by the card from /prism on the SD (instdata=); its layers — modes, recorded attack, wavetable, noise — each off at 0 (§468)."
   },
   "ui": {
     "sections": [
@@ -224,8 +303,48 @@
           "keytrack",
           "ring",
           "damp",
-          "hard"
+          "hard",
+          "stretch",
+          "bright"
+        ],
+        "view": {
+          "type": "modes",
+          "f": "stretch",
+          "q": "bright"
+        }
+      },
+      {
+        "label": "Couches",
+        "params": [
+          "attack",
+          "table",
+          "noise"
         ]
+      },
+      {
+        "label": "Table d'ondes",
+        "params": [
+          "tb_pos",
+          "tb_speed",
+          "tb_loop"
+        ],
+        "view": {
+          "type": "table",
+          "f": "tb_pos",
+          "q": "tb_loop"
+        }
+      },
+      {
+        "label": "Bruit",
+        "params": [
+          "nz_color",
+          "nz_hold"
+        ],
+        "view": {
+          "type": "noise",
+          "f": "nz_color",
+          "q": "nz_hold"
+        }
       },
       {
         "label": "Jeu",
