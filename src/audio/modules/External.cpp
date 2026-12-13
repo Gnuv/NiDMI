@@ -992,6 +992,22 @@ uint32_t prepare() {
 
 uint32_t wantLive(uint8_t kind, const String& params) {
   if (kind > 1) return 0;
+  /* An id neither the firmware carries nor the card stores waits for nothing: answered now, refused and named.
+   * The index is under the Guard, which a load holds for a while: asked without waiting long — busy, the chain
+   * waits as for any external, and the loop says the refusal. */
+  if (xSemaphoreTake(lock(), pdMS_TO_TICKS(20)) == pdTRUE) {
+    std::vector<String> ids;
+    idsOf(params, ids, false);
+    bool unknown = false;
+    for (const String& id : ids) {
+      uint8_t bi = 0;
+      if (builtinOf(id.c_str(), bi)) continue;
+      const Stored* x = shelved(id.c_str());
+      if (!x || x->refused.length()) { unknown = true; break; }
+    }
+    xSemaphoreGive(lock());
+    if (unknown) return 0;
+  }
   int idx[3];
   Cues::preparedIndices(idx);
   xSemaphoreTake(liveMutex(), portMAX_DELAY);

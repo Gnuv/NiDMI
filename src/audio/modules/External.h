@@ -72,7 +72,7 @@ uint32_t prepare();
  * its parameters (fx=, inst=) — is WANTED with the cues' while that cue plays: an external no cue names yet (an
  * effect just put on the cue that plays, its line not yet sent) is loaded, and not unloaded under it. `kind` 0:
  * the effects, 1: the instruments, each its own wish (the last one replaces). Returns the number of the request
- * that loads them (prepare), 0 when all are already loaded. Any task. */
+ * that loads them (prepare), 0 when all are already loaded — or one is neither carried nor stored (refused now). Any task. */
 uint32_t wantLive(uint8_t kind, const String& params);
 /* Are the externals of a cue's parameters (fx=, inst=) loaded — or has the follow of request `seq` run,
  * whatever it could load? Lock-free, never the Guard: the sequencer asks it each turn while a jump waits. */
