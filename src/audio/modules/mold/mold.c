@@ -4,7 +4,8 @@
  * The modes are coupled-form resonators — a phasor turned by w and shrunk by r each frame — the form that stays
  * stable at every frequency in single-precision float (the direct form blew up at low frequencies, §438), four
  * per pass over the output with their state in registers for the whole block: ~12.5 cycles a mode and a frame on
- * the card (§438). The coefficients are computed at the strike only (libm there, never per frame).
+ * the card (§438). The coefficients are computed at the strike, or when a dial moves them — never per frame —
+ * by the core's own polynomials: libm's powf, sinf, expf cost a thousand cycles each on the card (§472).
  */
 #include "mold.h"
 
@@ -19,6 +20,50 @@ static uint32_t rd32(const uint8_t *p) {
     return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
 }
 static float rdf(const uint8_t *p) { uint32_t u = rd32(p); float f; memcpy(&f, &u, 4); return f; }
+
+/* ── the core's own powf, expf, sinf, cosf (MESURES §472) ──
+ * On the card, each libm call costs about a thousand cycles: a strike of 30 modes called ten of them a mode, half a
+ * block; a stretch, a brightness, a bend or a morph turned recomputed every mode at every block; the noise layer
+ * paid twenty of them a block. These are polynomials of a few dozen cycles, as precise as the float they return
+ * (relative error under 2e-7 for 2^x and log2; under 1e-7 absolute for the sine and the cosine). */
+static inline int m_round(float x) { return (int)(x < 0.0f ? x - 0.5f : x + 0.5f); }
+static inline float m_exp2(float x) {                   /* 2^x: 2^i times 2^f, f in [-0.5, 0.5], degree 7 */
+    if (x < -126.0f) return 0.0f;
+    if (x > 126.0f) x = 126.0f;
+    const int i = m_round(x);
+    const float f = x - (float)i;
+    float p = 1.5252734e-5f;
+    p = p * f + 1.5403530e-4f; p = p * f + 1.3333558e-3f; p = p * f + 9.6181291e-3f;
+    p = p * f + 5.5504109e-2f; p = p * f + 2.4022651e-1f; p = p * f + 6.9314718e-1f; p = p * f + 1.0f;
+    union { float f; uint32_t u; } e;
+    e.u = (uint32_t)(i + 127) << 23;
+    return p * e.f;
+}
+static inline float m_log2(float x) {                   /* log2 x, x > 0: the exponent, then atanh's series */
+    if (!(x > 0.0f)) return -126.0f;
+    union { float f; uint32_t u; } m;
+    m.f = x;
+    int e = (int)((m.u >> 23) & 0xff) - 127;
+    m.u = (m.u & 0x007fffffu) | 0x3f800000u;            /* the mantissa, 1 to 2 */
+    if (m.f > 1.41421356f) { m.f *= 0.5f; e++; }        /* … then sqrt(1/2) to sqrt(2) */
+    const float s = (m.f - 1.0f) / (m.f + 1.0f), s2 = s * s;
+    const float ln = 2.0f * s * (1.0f + s2 * (0.33333333f + s2 * (0.2f + s2 * (0.14285714f + s2 * 0.11111111f))));
+    return (float)e + ln * 1.44269504f;
+}
+static inline float m_exp(float x) { return m_exp2(x * 1.44269504f); }
+static inline float m_pow(float a, float b) { return a > 0.0f ? m_exp2(b * m_log2(a)) : 0.0f; }
+/* sine and cosine of x together: x brought to [-pi, pi], then to [-pi/2, pi/2] (cos changes sign there) */
+static inline void m_sincos(float x, float *sn, float *cs) {
+    if (x > 3.14159265f || x < -3.14159265f) x -= 6.28318531f * (float)m_round(x * 0.159154943f);
+    float sign = 1.0f;
+    if (x > 1.57079633f) { x = 3.14159265f - x; sign = -1.0f; }
+    else if (x < -1.57079633f) { x = -3.14159265f - x; sign = -1.0f; }
+    const float x2 = x * x;
+    *sn = x * (1.0f + x2 * (-1.6666667e-1f + x2 * (8.3333333e-3f + x2 * (-1.9841270e-4f
+          + x2 * (2.7557319e-6f + x2 * (-2.5052108e-8f + x2 * 1.6059044e-10f))))));
+    *cs = sign * (1.0f + x2 * (-0.5f + x2 * (4.1666667e-2f + x2 * (-1.3888889e-3f + x2 * (2.4801587e-5f
+          + x2 * (-2.7557319e-7f + x2 * (2.0876757e-9f - x2 * 1.1470746e-11f)))))));
+}
 
 static void say(char *err, size_t n, const char *what) {
     if (!err || !n) return;
@@ -242,8 +287,10 @@ static void buzz_tune(mold_voice *v) {
     for (int r = 0; r < 3; r++, f *= v->buzz_spread) {
         float fr = f * v->buzz_drift[r];
         if (fr > 0.45f * v->rate) fr = 0.45f * v->rate;
-        const float w = 6.2831853f * fr / v->rate, rr = expf(-6.9077553f / (t * tk[r] * v->rate));
-        v->buzz_c[r] = rr * cosf(w); v->buzz_k[r] = rr * sinf(w);
+        const float w = 6.2831853f * fr / v->rate, rr = m_exp(-6.9077553f / (t * tk[r] * v->rate));
+        float sw, cw;
+        m_sincos(w, &sw, &cw);
+        v->buzz_c[r] = rr * cw; v->buzz_k[r] = rr * sw;
     }
 }
 
@@ -256,11 +303,11 @@ void mold_voice_buzz_shape(mold_voice *v, float tone, float spread, float decay,
     v->buzz_jit = jitter; v->buzz_sides = sides ? 1 : 0; v->buzz_gain = gain;
     if (tone == v->buzz_tone && spread == v->buzz_spread && decay == v->buzz_decay) return;
     v->buzz_tone = tone; v->buzz_spread = spread; v->buzz_decay = decay;
-    buzz_tune(v);                                       /* what rings follows: three cosf/sinf/expf, on a change only */
+    buzz_tune(v);                                       /* what rings follows: on a change only */
 }
 
 static void coefficient(mold_voice *v, int j) {
-    const float r = v->t60[j] > 0.0f ? expf(-6.9077553f / (v->t60[j] * v->decay * v->rate)) : 0.0f;
+    const float r = v->t60[j] > 0.0f ? m_exp(-6.9077553f / (v->t60[j] * v->decay * v->rate)) : 0.0f;
     v->c[j] = r * v->cw[j];
     v->k[j] = r * v->sw[j];
     v->rub[j] = r > 0.0f ? v->amp[j] * sqrtf(1.0f - r * r) : 0.0f;
@@ -328,27 +375,27 @@ static void glide(float fa, float fb, float ta, float tb, float x, float *f, flo
     if (fa <= 0.0f) { *f = fb; *t60 = tb; return; }
     if (fb <= 0.0f || x <= 0.0f) { *f = fa; *t60 = ta; return; }
     if (x >= 1.0f) { *f = fb; *t60 = tb; return; }
-    *f = fa * powf(fb / fa, x);
-    *t60 = (ta > 0.0f && tb > 0.0f) ? ta * powf(tb / ta, x) : (ta > 0.0f ? ta : tb);
+    *f = fa * m_pow(fb / fa, x);
+    *t60 = (ta > 0.0f && tb > 0.0f) ? ta * m_pow(tb / ta, x) : (ta > 0.0f ? ta : tb);
 }
 
 /* A mode's frequency stretched around the first slot's (MESURES §468). */
 static float stretched(const mold_voice *v, float f) {
     if (v->stretch_e == 1.0f || f <= 0.0f || v->f_ref <= 0.0f) return f;
-    return v->f_ref * powf(f / v->f_ref, v->stretch_e);
+    return v->f_ref * m_pow(f / v->f_ref, v->stretch_e);
 }
 
 /* The brightness's gain on a mode of frequency f (as struck, before the bend). */
 static float bright_gain(const mold_voice *v, float f) {
     if (v->bright == 0.0f || v->f_ref <= 0.0f || f <= v->f_ref) return 1.0f;
-    const float t = powf(f / v->f_ref, v->bright);
+    const float t = m_pow(f / v->f_ref, v->bright);
     return t < 0.0625f ? 0.0625f : t > 4.0f ? 4.0f : t;
 }
 
 static void set_mode(mold_voice *v, int n, float f, float t60, float nyq) {
     if (f <= 0.0f || f >= nyq || t60 <= 0.0f) { v->c[n] = v->k[n] = v->cw[n] = v->sw[n] = v->t60[n] = v->rub[n] = 0.0f; return; }
     const float w = 6.2831853f * f / v->rate;
-    v->cw[n] = cosf(w); v->sw[n] = sinf(w); v->t60[n] = t60;
+    m_sincos(w, &v->sw[n], &v->cw[n]); v->t60[n] = t60;
     coefficient(v, n);
 }
 
@@ -359,7 +406,7 @@ static void strike(mold_voice *v, const mold_object *o, int ia, int ib, float x,
     if (!mb) x = 0.0f;
     x = x < 0.0f ? 0.0f : x > 1.0f ? 1.0f : x;
     const float wa = 1.0f - x, wb = x;
-    const float ratio = powf(2.0f, semitones / 12.0f);
+    const float ratio = m_exp2(semitones / 12.0f);
     const float nyq = 0.45f * rate;
     if (profile > o->n_slots) profile = o->n_slots;
     if (profile > MOLD_MAX_MODES) profile = MOLD_MAX_MODES;
@@ -391,7 +438,7 @@ static void strike(mold_voice *v, const mold_object *o, int ia, int ib, float x,
         float a = (wb == 0.0f ? aa : wa == 0.0f ? ab : wa * aa + wb * ab) * gain;
         const float ph = x < 0.5f ? (fa > 0.0f ? pa : pb) : (fb > 0.0f ? pb : pa);
         if (h != 0.0f && f_ref > 0.0f && f > f_ref * ratio) {   /* a shelf: the modes under the first untouched */
-            float t = powf(f / (f_ref * ratio), h);
+            float t = m_pow(f / (f_ref * ratio), h);
             a *= t < 0.0625f ? 0.0625f : t > 4.0f ? 4.0f : t;
         }
         const float bg = bright_gain(v, f);                      /* the brightness: the old part keeps its tilt, */
@@ -403,8 +450,10 @@ static void strike(mold_voice *v, const mold_object *o, int ia, int ib, float x,
         v->fa[n] = fa * ratio; v->fb[n] = fb * ratio; v->ta[n] = ta; v->tb[n] = tb;
         set_mode(v, n, stretched(v, f) * v->bend_r, t60, nyq);   /* the bend (§462) moves what rings, not its tilt */
         if (v->t60[n] == 0.0f) { v->s[n] = v->q[n] = 0.0f; continue; }   /* above the band: silent, its slot kept */
-        v->s[n] = s0 + (a > 0.0f ? a * cosf(ph) : 0.0f);
-        v->q[n] = q0 + (a > 0.0f ? a * sinf(ph) : 0.0f);
+        float sp = 0.0f, cp = 0.0f;
+        if (a > 0.0f) m_sincos(ph, &sp, &cp);
+        v->s[n] = s0 + a * cp;
+        v->q[n] = q0 + a * sp;
     }
     while (n & 3) {
         v->s[n] = v->q[n] = v->c[n] = v->k[n] = v->cw[n] = v->sw[n] = v->t60[n] = 0.0f;
@@ -432,12 +481,12 @@ static void strike(mold_voice *v, const mold_object *o, int ia, int ib, float x,
     /* the residual's tilt: a one-pole lowpass, its output mixed with the input (see mold_voice_hardness) */
     v->res_lp = 0.0f; v->res2_lp = 0.0f;
     if (h > 0.0f) {
-        v->res_a = 1.0f - expf(-6.2831853f * 2000.0f / rate);
+        v->res_a = 1.0f - m_exp(-6.2831853f * 2000.0f / rate);
         v->res_wx = 1.0f + 2.0f * h; v->res_wl = -2.0f * h;
     } else if (h < 0.0f) {
-        float fc = 12000.0f * exp2f(5.0f * h);
+        float fc = 12000.0f * m_exp2(5.0f * h);
         if (fc > 0.45f * rate) fc = 0.45f * rate;
-        v->res_a = 1.0f - expf(-6.2831853f * fc / rate);
+        v->res_a = 1.0f - m_exp(-6.2831853f * fc / rate);
         v->res_wx = 0.0f; v->res_wl = 1.0f;
     } else {
         v->res_a = 0.0f; v->res_wx = 1.0f; v->res_wl = 0.0f;
@@ -476,7 +525,9 @@ static void strike(mold_voice *v, const mold_object *o, int ia, int ib, float x,
         for (int b = 0; b < z->bands; b++) {
             float fc = z->band[3 * b];
             if (fc > 0.16f * rate) fc = 0.16f * rate;          /* the Chamberlin filter's stable range */
-            v->nz_f[b] = 2.0f * sinf(3.14159265f * fc / rate);
+            float sn, cs;
+            m_sincos(3.14159265f * fc / rate, &sn, &cs);
+            v->nz_f[b] = 2.0f * sn;
             v->nz_env[b] = 1.0f;
             if (!v->sounding) v->nz_lp[b] = v->nz_bp[b] = 0.0f;
         }
@@ -515,14 +566,14 @@ void mold_voice_morph(mold_voice *v, float morph) {
         f = stretched(v, f) * v->bend_r;
         if (f <= 0.0f || f >= nyq || t60 <= 0.0f) continue;          /* out of the band: it keeps its last turn */
         const float w = 6.2831853f * f / v->rate;
-        v->cw[j] = cosf(w); v->sw[j] = sinf(w); v->t60[j] = t60;
+        m_sincos(w, &v->sw[j], &v->cw[j]); v->t60[j] = t60;
         coefficient(v, j);
     }
 }
 
 void mold_voice_bend(mold_voice *v, float semitones) {
     if (semitones < -48.0f) semitones = -48.0f; else if (semitones > 48.0f) semitones = 48.0f;
-    const float r = exp2f(semitones / 12.0f);
+    const float r = m_exp2(semitones / 12.0f);
     if (r == v->bend_r) return;
     v->bend_r = r;
     if (!v->sounding || v->rate <= 0.0f) return;        /* the next strike takes it */
@@ -535,13 +586,13 @@ void mold_voice_bend(mold_voice *v, float semitones) {
         if (f <= 0.0f || f >= nyq) continue;            /* out of the band: it keeps its last turn */
         const float rm = sqrtf(v->c[j] * v->c[j] + v->k[j] * v->k[j]);   /* its decay a sample, kept */
         const float w = 6.2831853f * f / v->rate;
-        v->cw[j] = cosf(w); v->sw[j] = sinf(w);
+        m_sincos(w, &v->sw[j], &v->cw[j]);
         v->c[j] = rm * v->cw[j]; v->k[j] = rm * v->sw[j];
     }
 }
 
 void mold_voice_release(mold_voice *v, float seconds, float rate) {
-    v->rel_mul = seconds > 0.0f ? expf(-6.9077553f / (seconds * rate)) : 1.0f;
+    v->rel_mul = seconds > 0.0f ? m_exp(-6.9077553f / (seconds * rate)) : 1.0f;
 }
 
 /* ── MESURES §468 ────────────────────────────────────────────────────────── */
@@ -581,14 +632,14 @@ static void retune(mold_voice *v) {
         if (f <= 0.0f || f >= nyq) continue;
         const float rm = sqrtf(v->c[j] * v->c[j] + v->k[j] * v->k[j]);
         const float w = 6.2831853f * f / v->rate;
-        v->cw[j] = cosf(w); v->sw[j] = sinf(w);
+        m_sincos(w, &v->sw[j], &v->cw[j]);
         v->c[j] = rm * v->cw[j]; v->k[j] = rm * v->sw[j];
     }
 }
 
 void mold_voice_stretch(mold_voice *v, float stretch) {
     stretch = stretch < -1.0f ? -1.0f : stretch > 1.0f ? 1.0f : stretch;
-    const float e = exp2f(0.5f * stretch);
+    const float e = m_exp2(0.5f * stretch);
     if (e == v->stretch_e) return;
     v->stretch_e = e;
     retune(v);
@@ -644,9 +695,9 @@ static void tb_at(const mold_table *t, float T, int *ka, int *kb, float *u, floa
     if (K < 2) { *ka = *kb = 0; *u = 0.0f; *g = t->gains[0]; return; }
     if (T > t->times[K - 1]) {
         const float ga = t->gains[K - 2] > 1e-12f ? t->gains[K - 2] : 1e-12f, gb = t->gains[K - 1];
-        const float slope = logf((gb > 1e-12f ? gb : 1e-12f) / ga) / (t->times[K - 1] - t->times[K - 2]);
+        const float slope = 0.693147181f * m_log2((gb > 1e-12f ? gb : 1e-12f) / ga) / (t->times[K - 1] - t->times[K - 2]);
         *ka = *kb = K - 1; *u = 0.0f;
-        *g = gb * expf((slope < 0.0f ? slope : -1.0f) * (T - t->times[K - 1]));
+        *g = gb * m_exp((slope < 0.0f ? slope : -1.0f) * (T - t->times[K - 1]));
         return;
     }
     const float p = tb_index(t, T);
@@ -654,7 +705,7 @@ static void tb_at(const mold_table *t, float T, int *ka, int *kb, float *u, floa
     if (k > K - 2) k = K - 2;
     *ka = k; *kb = k + 1; *u = p - (float)k;
     const float g1 = t->gains[k] > 1e-12f ? t->gains[k] : 1e-12f, g2 = t->gains[k + 1] > 1e-12f ? t->gains[k + 1] : 1e-12f;
-    *g = g1 * powf(g2 / g1, *u);                             /* geometric: the frames decay in dB */
+    *g = g1 * m_pow(g2 / g1, *u);                             /* geometric: the frames decay in dB */
 }
 
 /* The table's time after `len` frames: frozen, free, or turning back and forth in its window. */
@@ -690,18 +741,22 @@ static void tb_advance(mold_voice *v, int len) {
 static void tb_pair(const mold_table *t, int lvl, int ka, int kb, float phn, float incn,
                     float ca, float cb, float ca1, float cb1, float *dst, int len) {
     const int L = t->len0 >> lvl, mask = L - 1;
+    if (L < 2) return;
     const int16_t *A = t->level[lvl] + (size_t)ka * L, *B = t->level[lvl] + (size_t)kb * L;
-    const float da = (ca1 - ca) / (float)len, db = (cb1 - cb) / (float)len, inc = incn * (float)L;
-    float ph = phn * (float)L;
+    const float da = (ca1 - ca) / (float)len, db = (cb1 - cb) / (float)len;
+    /* the phase in 32-bit fixed point, a cycle the whole range (MESURES §472: a floorf a sample) — the index its top
+     * bits, the fraction the next 24 */
+    const int bits = __builtin_ctz((unsigned)L), shift = 32 - bits;
+    uint32_t ph = (uint32_t)(phn * 16777216.0f) << 8;
+    const uint32_t inc = (uint32_t)(incn * 16777216.0f) << 8;
     for (int n = 0; n < len; n++) {
-        const int i = (int)ph & mask, i1 = (i + 1) & mask;
-        const float fr = ph - floorf(ph);
+        const int i = (int)(ph >> shift), i1 = (i + 1) & mask;
+        const float fr = (float)((ph << bits) >> 8) * 5.9604645e-8f;
         const float a = (float)A[i] + fr * (float)(A[i1] - A[i]);
         const float b = (float)B[i] + fr * (float)(B[i1] - B[i]);
         dst[n] += ca * a + cb * b;
         ca += da; cb += db;
         ph += inc;
-        if (ph >= (float)L) ph -= (float)L;
     }
 }
 
@@ -737,6 +792,10 @@ int mold_voice_render(mold_voice *v, float *out, int frames) {
             float q0 = v->q[i], q1 = v->q[i + 1], q2 = v->q[i + 2], q3 = v->q[i + 3];
             const float c0 = v->c[i], c1 = v->c[i + 1], c2 = v->c[i + 2], c3 = v->c[i + 3];
             const float k0 = v->k[i], k1 = v->k[i + 1], k2 = v->k[i + 2], k3 = v->k[i + 3];
+            /* four modes that have fallen silent stay so, unless the pressure feeds them or the rattle reads them:
+             * not turned (MESURES §472 — the upper modes die first, a tail turned them all) */
+            if (!rubs && !(buzzes && i == 0) && s0 == 0.0f && s1 == 0.0f && s2 == 0.0f && s3 == 0.0f
+                && q0 == 0.0f && q1 == 0.0f && q2 == 0.0f && q3 == 0.0f) continue;
             if (rubs) {                                  /* the turn, then what the pressure feeds each mode */
                 const float e0 = v->rub[i], e1 = v->rub[i + 1], e2 = v->rub[i + 2], e3 = v->rub[i + 3];
                 float *bd = (buzzes && i == 0) ? body : 0;
@@ -771,15 +830,18 @@ int mold_voice_render(mold_voice *v, float *out, int frames) {
                 t = c2 * s2 - k2 * q2; q2 = k2 * s2 + c2 * q2; s2 = t;
                 t = c3 * s3 - k3 * q3; q3 = k3 * s3 + c3 * q3; s3 = t;
             }
-            /* a mode under -200 dB is zero: no denormals for the rest of its life */
-            if (fabsf(s0) + fabsf(q0) < 1e-10f) s0 = q0 = 0; if (fabsf(s1) + fabsf(q1) < 1e-10f) s1 = q1 = 0;
-            if (fabsf(s2) + fabsf(q2) < 1e-10f) s2 = q2 = 0; if (fabsf(s3) + fabsf(q3) < 1e-10f) s3 = q3 = 0;
+            /* a mode under -150 dB is zero — under the last bit of a 24-bit converter: no denormals, and no turning
+             * for the rest of its life (§472: at -200 dB, a dying mode was turned for nothing long after it was heard) */
+            if (fabsf(s0) + fabsf(q0) < 3e-8f) s0 = q0 = 0; if (fabsf(s1) + fabsf(q1) < 3e-8f) s1 = q1 = 0;
+            if (fabsf(s2) + fabsf(q2) < 3e-8f) s2 = q2 = 0; if (fabsf(s3) + fabsf(q3) < 3e-8f) s3 = q3 = 0;
             v->s[i] = s0; v->s[i + 1] = s1; v->s[i + 2] = s2; v->s[i + 3] = s3;
             v->q[i] = q0; v->q[i + 1] = q1; v->q[i + 2] = q2; v->q[i + 3] = q3;
             energy += fabsf(s0) + fabsf(s1) + fabsf(s2) + fabsf(s3) + fabsf(q0) + fabsf(q1) + fabsf(q2) + fabsf(q3);
         }
         /* the attack residual, read at the model's rate (linear interpolation); a morph adds B's */
-        if (v->res && v->pos < (float)(v->res_frames - 1)) {
+        if (v->res && v->pos < (float)(v->res_frames - 1) && v->res_scale == 0.0f) {   /* the attack off: not read (§472) */
+            v->pos += v->step * (float)len;
+        } else if (v->res && v->pos < (float)(v->res_frames - 1)) {
             const float last = (float)(v->res_frames - 1);
             if (v->res_wl == 0.0f) {                     /* as recorded */
                 for (int n = 0; n < len && v->pos < last; n++) {
@@ -802,7 +864,9 @@ int mold_voice_render(mold_voice *v, float *out, int frames) {
                 v->res_lp = lp;
             }
         }
-        if (v->res2 && v->pos2 < (float)(v->res2_frames - 1)) {
+        if (v->res2 && v->pos2 < (float)(v->res2_frames - 1) && v->res2_scale == 0.0f) {
+            v->pos2 += v->step2 * (float)len;
+        } else if (v->res2 && v->pos2 < (float)(v->res2_frames - 1)) {
             const float last = (float)(v->res2_frames - 1);
             const float a = v->res_a, wx = v->res_wx, wl = v->res_wl;
             float lp = v->res2_lp;
@@ -867,11 +931,11 @@ int mold_voice_render(mold_voice *v, float *out, int frames) {
             for (int b = 0; b < z->bands; b++) {
                 const float fc = z->band[3 * b], gb = z->band[3 * b + 1], t60 = z->band[3 * b + 2];
                 const float e0 = v->nz_env[b];
-                const float e1 = t60 > 0.0f ? e0 * expf(-6.9077553f * (float)len / (t60 * v->decay * slow * v->rate)) : 0.0f;
+                const float e1 = t60 > 0.0f ? e0 * m_exp(-6.9077553f * (float)len / (t60 * v->decay * slow * v->rate)) : 0.0f;
                 v->nz_env[b] = e1 < 1e-7f ? 0.0f : e1;
                 live += e1;
                 if (e0 == 0.0f) continue;
-                const float tilt = v->nz_color != 0.0f ? powf(fc / 1000.0f, v->nz_color) : 1.0f;
+                const float tilt = v->nz_color != 0.0f ? m_pow(fc / 1000.0f, v->nz_color) : 1.0f;
                 const float k = gb * tilt * v->nz_gain;       /* its level ramps from the last sub-block's (§470) */
                 float g = e0 * k * v->nz_lv;
                 const float dg = (e1 * k * v->nz_level - g) / (float)len;
@@ -906,7 +970,7 @@ int mold_voice_render(mold_voice *v, float *out, int frames) {
             uint32_t r = v->buzz_rng;
             float prev = v->buzz_prev;
             float ex = v->buzz_ex;
-            const float ex_a = 1.0f - expf(-6.2831853f * 2500.0f / v->rate);
+            const float ex_a = 1.0f - m_exp(-6.2831853f * 2500.0f / v->rate);
             for (int n = 0; n < len; n++) {
                 const float b = body[n];
                 float f = 0.0f;
