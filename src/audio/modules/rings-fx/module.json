@@ -3,6 +3,7 @@
   "label": "Rings FX",
   "role": "fx",
   "family": "resonator",
+  "external": true,
   "kind": "cpp",
   "class": "RingsFxModule",
   "header": "RingsFxModule.h",

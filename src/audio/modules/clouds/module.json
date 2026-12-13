@@ -3,6 +3,7 @@
   "label": "Clouds",
   "role": "fx",
   "family": "granular",
+  "external": true,
   "kind": "cpp",
   "class": "CloudsModule",
   "header": "CloudsModule.h",

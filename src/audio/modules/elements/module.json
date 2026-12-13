@@ -3,6 +3,7 @@
   "label": "Elements",
   "role": "inst",
   "family": "physical-modeling",
+  "external": true,
   "kind": "cpp",
   "class": "ElementsModule",
   "header": "ElementsModule.h",

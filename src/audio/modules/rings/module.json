@@ -3,6 +3,7 @@
   "label": "Rings",
   "role": "inst",
   "family": "physical-modeling",
+  "external": true,
   "kind": "cpp",
   "class": "RingsModule",
   "header": "RingsModule.h",
