@@ -37,6 +37,8 @@ struct Entry {
 };
 struct Chain {
   uint8_t n = 0, mixGroup = NO_GROUP, refused = 0;
+  uint8_t over = 0;          // of the refused: past the PER_SLOT a cue holds
+  char    unknown[96] = {};  // of the refused: the ids neither the firmware carries nor an external loaded (§467)
   Entry   e[PER_SLOT];
 };
 
@@ -118,6 +120,7 @@ bool parseEntry(const String& item, Entry& x) {
 /* The chain a cue (or the route) says: `fx` in signal order, `fxmix` the MIX zone's group. */
 void parse(const String& params, Chain& c) {
   c.n = 0; c.mixGroup = NO_GROUP; c.refused = 0;      // in place: `c = Chain()` put a 2.3 KB temporary on the stack (§451)
+  c.over = 0; c.unknown[0] = 0;
   for (Entry& x : c.e) x = Entry();
   const String mix = valueOf(params, "fxmix");
   c.mixGroup = mix.length() ? (uint8_t)constrain(mix.toInt(), 0, (long)AudioEngine::GROUP_MAX) : NO_GROUP;
@@ -129,8 +132,9 @@ void parse(const String& params, Chain& c) {
     item.trim();
     if (item.length()) {
       Entry x;
-      if (c.n < PER_SLOT && parseEntry(item, x)) c.e[c.n++] = x;
-      else c.refused++;
+      if (c.n >= PER_SLOT) { c.refused++; c.over++; }
+      else if (parseEntry(item, x)) c.e[c.n++] = x;
+      else { c.refused++; Modules::noteUnknown(item, c.unknown, sizeof c.unknown); }
     }
     at = end + 1;
   }
@@ -241,11 +245,12 @@ bool setChain(uint8_t slot, const String& params, String& reason) {
   static Chain c;
   parse(params, c);
   const uint8_t said = c.refused;
+  const String why = Modules::refusedSaid("effet", c.unknown, c.over, PER_SLOT);
   const bool ok = post(*s, c, reason);
   unlockWriters();
   if (said) {
     if (reason.length()) reason += "; ";
-    reason += String(said) + " effect(s) refused: a cue holds " + PER_SLOT + ", of the kinds " + Modules::ids();
+    reason += why;
   }
   return ok && !said;
 }

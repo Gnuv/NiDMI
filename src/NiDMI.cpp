@@ -23,6 +23,7 @@
 #include "audio/SdStream.h"
 #include "audio/Effects.h"     // the effects' PSRAM, in the memory report (§217)
 #include "audio/modules/External.h"   // the externals, kept in storage (§398)
+#include "audio/LiveChain.h"             // a live chain that waits for its externals (§467)
 #include "audio/Instruments.h" // the instrument modules' (§378)
 #include "audio/SfzStore.h"
 #include "audio/SampleStore.h"
@@ -2024,6 +2025,7 @@ void nidmi_loop() {
     }
     nidmi_section("tete");
     Modules::External::retryTick(millis());   // an external waiting for a place the playing cue held (§429)
+    LiveChain::tick(millis());                 // a live chain whose externals were loading (§467)
     /* Chargement du process audio mémorisé, sur un tas encore vierge : c'est
        l'ordre d'allocation qui décide (MESURES.md §15), et trois secondes après
        le boot on est très loin devant l'ouverture d'un navigateur.

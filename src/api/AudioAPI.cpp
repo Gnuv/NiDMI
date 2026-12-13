@@ -16,6 +16,7 @@ String nidmi_sections_json();            // NiDMI.cpp: where the loop spends its
 #include "../audio/SfzStore.h"
 #include "../audio/Effects.h"       // the effects of the card (§210)
 #include "../audio/Instruments.h"   // its instrument modules (§378)
+#include "../audio/LiveChain.h"     // a live chain that waits for its externals (§467)
 #include "../audio/modules/Module.h" // the modules this firmware carries (§284)
 #include "../audio/modules/External.h" // externals (§395-397)
 #include "../audio/ProcessCosts.h"  // what each process costs on this card (§231)
@@ -353,7 +354,13 @@ void setupAudioAPI(AsyncWebServer& server) {
         String reason;
         const int8_t sc = AudioEngine::slotCourant();
         const uint8_t ici = (sc >= 0) ? (uint8_t)sc : 0;
-        if (!Effects::applyKeys(ici, keys, reason)) {   // the others run: the chain says which
+        /* An external no cue names yet is loaded first; the chain waits for it (§467). */
+        const LiveChain::Result r = LiveChain::submit(LiveChain::FX, keys, reason);
+        if (r == LiveChain::PENDING) {
+            request->send(202, "application/json", "{\"status\":\"pending\",\"message\":\"externals en chargement : la chaine suivra\"}");
+            return;
+        }
+        if (r == LiveChain::REFUSED) {   // the others run: the chain says which
             request->send(422,"application/json", "{\"status\":\"error\",\"message\":\"" + reason + "\"}");
             return;
         }
@@ -394,7 +401,13 @@ void setupAudioAPI(AsyncWebServer& server) {
         String reason;
         const int8_t sc = AudioEngine::slotCourant();
         const uint8_t ici = (sc >= 0) ? (uint8_t)sc : 0;
-        if (!Instruments::configureFromCue(ici, keys, reason)) {
+        /* An external no cue names yet is loaded first; the instruments wait for it (§467). */
+        const LiveChain::Result r = LiveChain::submit(LiveChain::INST, keys, reason);
+        if (r == LiveChain::PENDING) {
+            request->send(202, "application/json", "{\"status\":\"pending\",\"message\":\"externals en chargement : les instruments suivront\"}");
+            return;
+        }
+        if (r == LiveChain::REFUSED) {
             request->send(422, "application/json", "{\"status\":\"error\",\"message\":\"" + reason + "\"}");
             return;
         }

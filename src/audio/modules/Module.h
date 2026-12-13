@@ -127,5 +127,11 @@ String json();
 /* The ids, comma-separated ("low-pass,ambience"): what a refusal says a cue may hold. */
 const char* ids();
 const char* instIds();
+/* A REFUSED ENTRY OF A CUE, SAID (§467). `noteUnknown`: the id of `item` ("<id>:<block>:…") added to `buf`,
+ * comma-separated, while it fits. `refusedSaid`: the reason, in the user's words — the ids neither the
+ * firmware carries nor an external loaded (one the card stores loads when a cue names it), and how many
+ * went past the `perCue` a cue holds. `what`: « effet », « instrument ». */
+void noteUnknown(const String& item, char* buf, uint32_t size);
+String refusedSaid(const char* what, const char* unknown, uint8_t over, uint8_t perCue);
 
 }  // namespace Modules

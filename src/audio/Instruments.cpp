@@ -41,6 +41,8 @@ struct Entry {
 };
 struct Set {
   uint8_t n = 0, refused = 0;
+  uint8_t over = 0;          // of the refused: past the PER_SLOT a cue holds
+  char    unknown[96] = {};  // of the refused: the ids neither the firmware carries nor an external loaded (§467)
   Entry   e[PER_SLOT];
 };
 
@@ -168,6 +170,7 @@ bool parseEntry(const String& item, Entry& x) {
 
 void parse(const String& params, Set& c) {
   c.n = 0; c.refused = 0;                              // in place: no Set temporary on the stack (§451)
+  c.over = 0; c.unknown[0] = 0;
   for (Entry& x : c.e) x = Entry();
   const String list = valueOf(params, "inst");
   for (int at = 0; at < (int)list.length();) {
@@ -177,8 +180,9 @@ void parse(const String& params, Set& c) {
     item.trim();
     if (item.length()) {
       Entry x;
-      if (c.n < PER_SLOT && parseEntry(item, x)) c.e[c.n++] = x;
-      else c.refused++;
+      if (c.n >= PER_SLOT) { c.refused++; c.over++; }
+      else if (parseEntry(item, x)) c.e[c.n++] = x;
+      else { c.refused++; Modules::noteUnknown(item, c.unknown, sizeof c.unknown); }
     }
     at = end + 1;
   }
@@ -293,11 +297,12 @@ bool setSet(uint8_t slot, const String& params, String& reason) {
   static Set c;
   parse(params, c);
   const uint8_t said = c.refused;
+  const String why = Modules::refusedSaid("instrument", c.unknown, c.over, PER_SLOT);
   const bool ok = post(*s, c, reason);
   unlockWriters();
   if (said) {
     if (reason.length()) reason += "; ";
-    reason += String(said) + " instrument(s) refused: a cue holds " + PER_SLOT + ", of the kinds " + Modules::instIds();
+    reason += why;
   }
   return ok && !said;
 }

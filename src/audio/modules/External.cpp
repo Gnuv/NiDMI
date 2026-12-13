@@ -526,6 +526,11 @@ std::vector<String> named() {
 /* WHAT THE CARD LOADS (§431): the externals of the cue that plays, of the ARMED cue — the one GO plays —
  * and of a cue a jump waits for. Not every cue of the composition: a long piece that changes engine at
  * every cue names as many as it likes. Under the Guard. */
+/* THE LIVE WISH (§467): the last chain each live route asked of the cue that plays, and that cue. */
+SemaphoreHandle_t liveMutex() { static SemaphoreHandle_t m = xSemaphoreCreateMutex(); return m; }
+String liveWish[2];
+int    liveCue[2] = {-1, -1};
+
 std::vector<String> wanted() {
   std::vector<String> ids;
   int idx[3];
@@ -534,6 +539,11 @@ std::vector<String> wanted() {
     Cues::Cue c;
     if (i >= 0 && Cues::lire(i, c)) idsOf(c.params, ids, true);
   }
+  /* What the live routes ask of the cue that plays — not once another cue plays. */
+  xSemaphoreTake(liveMutex(), portMAX_DELAY);
+  for (uint8_t k = 0; k < 2; k++)
+    if (liveCue[k] >= 0 && liveCue[k] == idx[0]) idsOf(liveWish[k], ids, true);
+  xSemaphoreGive(liveMutex());
   return ids;
 }
 
@@ -978,6 +988,17 @@ uint32_t prepare() {
   const uint32_t seq = ++requested;
   if (!__atomic_exchange_n(&followQueued, true, __ATOMIC_SEQ_CST)) StorageIndex::run(followJob, false);
   return seq;
+}
+
+uint32_t wantLive(uint8_t kind, const String& params) {
+  if (kind > 1) return 0;
+  int idx[3];
+  Cues::preparedIndices(idx);
+  xSemaphoreTake(liveMutex(), portMAX_DELAY);
+  liveWish[kind] = params;
+  liveCue[kind]  = idx[0];
+  xSemaphoreGive(liveMutex());
+  return readyFor(params, 0) ? 0 : prepare();
 }
 
 bool readyFor(const String& params, uint32_t seq) {

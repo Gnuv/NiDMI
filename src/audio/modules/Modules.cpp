@@ -97,4 +97,24 @@ String json() {
 const char* instIds() { return INST_IDS; }
 const char* ids() { return IDS; }
 
+void noteUnknown(const String& item, char* buf, uint32_t size) {
+  const int colon = item.indexOf(':');
+  const String id = colon < 0 ? item : item.substring(0, colon);
+  const size_t have = strlen(buf);
+  if (!id.length() || have + id.length() + 2 >= size) return;
+  if (have) strlcat(buf, ",", size);
+  strlcat(buf, id.c_str(), size);
+}
+
+String refusedSaid(const char* what, const char* unknown, uint8_t over, uint8_t perCue) {
+  String r;
+  if (unknown && unknown[0])
+    r = String(what) + " écarté, ni dans le firmware ni chargé : " + unknown;
+  if (over) {
+    if (r.length()) r += " ; ";
+    r += String(over) + " " + what + (over > 1 ? "s" : "") + " au-delà des " + perCue + " d'une cue";
+  }
+  return r;
+}
+
 }  // namespace Modules
