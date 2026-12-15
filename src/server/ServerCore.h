@@ -199,6 +199,7 @@ void nidmi_ws_client_parti(AsyncWebSocketClient* client);    // WS_EVT_DISCONNEC
  * « connexions » les compte, c'est ce que la memoire borne. */
 void nidmi_ws_client_etat(uint32_t id, const char* texte);     // async_tcp : ce que l'onglet dit de lui
 void nidmi_ws_clients_ecrire(String& j);                       // « "n":…,"connexions":…,"generation":…,"clients":[…] », sans accolades
+uint8_t nidmi_ws_pages();                                      // the pages last announced (NIDMI_CLIENTS), one byte, from anywhere
 
 /* ── LES ABONNEMENTS : A CHAQUE ONGLET LES SIENS (MESURES §200) ──────────────
  *

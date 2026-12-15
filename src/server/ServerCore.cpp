@@ -479,6 +479,7 @@ namespace {
     };
     InfoOnglet* g_infos = nullptr;
     volatile uint32_t g_generationClients = 0;
+    volatile uint8_t g_pagesAnnoncees = 0;   // the number last announced: read by the card's beacon (§477)
 
     /* LES ABONNEMENTS DE CHAQUE ONGLET (MESURES §200), au meme indice que
      * g_onglets : des bits NIDMI_ABO_*. En RAM interne, seize octets — pas dans
@@ -517,12 +518,15 @@ namespace {
      * est celui des PAGES (§203). */
     void annoncerClients() {
         g_generationClients = g_generationClients + 1;
+        g_pagesAnnoncees = nombreDePages();
         char trame[40];
         snprintf(trame, sizeof trame, "NIDMI_CLIENTS:%u:%u",
                  (unsigned)nombreDePages(), (unsigned)g_generationClients);
         nidmi_ws_pousser(trame);
     }
 }
+
+uint8_t nidmi_ws_pages() { return g_pagesAnnoncees; }
 
 void nidmi_ws_file_init() {
     if (g_fileWs) return;

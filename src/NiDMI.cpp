@@ -49,6 +49,7 @@
 #include "diag/HeapTrough.h"
 #include "mapping/VocabulaireEmbarque.h"
 #include "sync/SharedClock.h"
+#include "sync/CardBeacon.h"           // what the park shows, said to the servers that call (§477)
 #if defined(NIDMI_USB_MIDI_SUPPORTED) && NIDMI_USB_MIDI_ENABLED_AT_COMPILE_TIME
 #include <esp32-hal-tinyusb.h>
 #endif
@@ -2252,6 +2253,12 @@ void nidmi_loop() {
     static uint32_t syncAsked = 0;
     if (!syncOpen && millis() > 3000 && millis() - syncAsked > 1000) { syncAsked = millis(); syncOpen = SharedClock::begin(); }
     if (upkeep) SharedClock::service();   // the beacons are dated by lwIP: drained and fitted at the upkeep's pace
+    /* The card's beacon (§477): UDP 8011 opened like the clock's; then, at the upkeep's pace, an
+     * answer to whoever called — nothing at all when nobody does. */
+    static bool beaconOpen = false;
+    static uint32_t beaconAsked = 0;
+    if (!beaconOpen && millis() > 3000 && millis() - beaconAsked > 1000) { beaconAsked = millis(); beaconOpen = CardBeacon::begin(); }
+    if (upkeep) CardBeacon::service();
     nidmi_section("hors boucle");
 
     /* LA BOUCLE DORT A CHAQUE TOUR (MESURES §170 ; elle cedait la main depuis

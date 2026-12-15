@@ -1,5 +1,6 @@
 #include "APICommon.h"
 #include "../sync/SharedClock.h"
+#include "../sync/CardBeacon.h"
 
 /* The shared clock (nidmi PROPOSITION_HORLOGE.md): what this card estimates of the master's time.
  *
@@ -11,5 +12,9 @@
 void setupSyncAPI(AsyncWebServer& server) {
     server.on("/api/sync", HTTP_GET, [](AsyncWebServerRequest *request){
         request->send(200, "application/json", SharedClock::statusJson());
+    });
+    /* The card's beacon (MESURES §477): the servers that call it, and what it sent. Read only. */
+    server.on("/api/beacon", HTTP_GET, [](AsyncWebServerRequest *request){
+        request->send(200, "application/json", CardBeacon::statusJson());
     });
 }
