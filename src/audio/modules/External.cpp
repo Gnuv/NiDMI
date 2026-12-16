@@ -114,7 +114,8 @@ bool   restoreSkipped = false;
 std::shared_ptr<char> psramCopy(const String& t) {
   char* p = (char*)heap_caps_malloc(t.length() + 1, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   if (p) memcpy(p, t.c_str(), t.length() + 1);
-  return std::shared_ptr<char>(p, [](char* q) { if (q) heap_caps_free(q); });
+  // Its control block in PSRAM too (§478): one per external of the reserve, a hundred and more.
+  return std::shared_ptr<char>(p, [](char* q) { if (q) heap_caps_free(q); }, PsramAllocator<char>());
 }
 struct Stored {
   String id, file;                  // its id; its file's name in FOLDER
@@ -730,6 +731,7 @@ void scan() {
     }
     if (!x.id.length()) x.id = file.substring(0, file.length() - strlen(".external"));
     if (x.refused.length()) NIDMI_WEB_LOG("[externals] %s refusé : %s", file.c_str(), x.refused.c_str());
+    PsramSmallAllocs ps;   // the copy's Strings in PSRAM (§478)
     shelf.push_back(x);
   }
 }
@@ -877,7 +879,10 @@ void scanSd() {
     if ((why = clash(x.id, x.role, names)).length()) { NIDMI_WEB_LOG("[externals] SD : %s refusé : %s", f.file.c_str(), why.c_str()); continue; }
     x.declared = psramCopy(decl);
     x.names = psramCopy(names);
-    shelf.push_back(x);
+    {
+      PsramSmallAllocs ps;   // the copy's Strings in PSRAM: the SD's reserve holds a hundred and more (§478)
+      shelf.push_back(x);
+    }
     added++;
     changed = true;
   }
@@ -911,18 +916,25 @@ bool load(const uint8_t* image, size_t len, String& id, String& reason, bool* lo
     if (loaded) *loaded = true;
   }
   Stored* x = shelved(id.c_str());
-  if (!x) { shelf.push_back(Stored()); x = &shelf.back(); x->id = id; }
   const String file = id + ".external";
-  if (x->file.length() && x->file != file) Differe::supprimerFichier((String(FOLDER) + "/" + x->file).c_str());
-  x->file = file;
+  /* The same image storage already keeps: nothing written (§478). An app sends its reserve's again after every
+   * restart of the card, before the card has declared it — 635 KB for Plaits, 5 to 9 s of flash each time. */
+  const uint32_t crc = crcOf(image, len);
+  const bool same = x && !x->sd && x->file == file && x->crc == crc && x->bytes == len && !x->refused.length();
+  if (x && x->file.length() && x->file != file) Differe::supprimerFichier((String(FOLDER) + "/" + x->file).c_str());
+  {
+    PsramSmallAllocs ps;   // the entry's Strings in PSRAM (§478)
+    if (!x) { shelf.push_back(Stored()); x = &shelf.back(); x->id = id; }
+    x->file = file;
+  }
   x->role = role;
   x->declared = psramCopy(decl);
   x->names = psramCopy(names);
-  x->crc = crcOf(image, len);
+  x->crc = crc;
   x->bytes = len;
   if (x->sd) { x->sd = false; x->alsoSd = true; }   // the SD's reserve held it: storage's now wins
   x->refused = x->failed = x->other = String();
-  const bool kept = Differe::poserFichierCopie(storedPath(id.c_str()).c_str(), (const char*)image, len);
+  const bool kept = same || Differe::poserFichierCopie(storedPath(id.c_str()).c_str(), (const char*)image, len);
   if (Slot* s = slotOf(id.c_str())) s->stored = kept;
   if (!kept) NIDMI_WEB_LOG("[externals] %s pas rangé : file d'écriture pleine", id.c_str());
   return true;

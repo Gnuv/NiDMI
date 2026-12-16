@@ -7,6 +7,7 @@
 #include "../audio/AudioEngine.h"
 #include "WebDebugConsole.h"
 #include "../diag/HeapTrough.h"
+#include "../audio/PsramArray.h"   // PsramSmallAllocs: the routes in PSRAM (§349)
 #include "../config/Live.h"        // locked: nothing is watched (§363)
 #include "../network/UsbNetBootstrap.h"   // parLeCable : le cable ou le WiFi, pour chaque onglet
 #include <ESPmDNS.h>
@@ -290,9 +291,10 @@ void ServerCore::begin(const char* apSsid, const char* apPass, const char* hostn
      * fopen() abort. A route is read by async_tcp only, at a request: PSRAM serves it. So, for
      * their registration only, every allocation goes to PSRAM; what needs internal RAM (DMA,
      * FreeRTOS objects) asks for it by its caps. */
-    heap_caps_malloc_extmem_enable(1);
-    setupWebAPI(server, ws);
-    heap_caps_malloc_extmem_enable(CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL);
+    {
+        PsramSmallAllocs ps;
+        setupWebAPI(server, ws);
+    }
     server.begin();
     // Serial.println("[ServerCore] HTTP server started on / (Async)");
     // Serial.println("[ServerCore] ServerCore initialization complete!");
