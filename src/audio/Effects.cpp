@@ -200,7 +200,9 @@ void unlockWriters() { xSemaphoreGive(writers); }
  * whole. An effect whose PSRAM is refused is left out, and said. */
 /* Called under the writers' lock (setChain). */
 bool post(Slot& s, Chain& c, String& reason) {
-  static Chain prev;   // under the lock, off the caller's stack: a chain is ~2.3 KB, loopTask has 8 KB (§451)
+  /* Under the lock, off the caller's stack (a chain is ~2.3 KB, loopTask has 8 KB: §451) and in PSRAM: the
+   * writers' scratch, never the audio task's — in .data it took the internal RAM that decides (§478). */
+  static Chain& prev = psramArray<Chain, 1>()[0];
   portENTER_CRITICAL(&mux);
   prev = s.posted;
   portEXIT_CRITICAL(&mux);
@@ -242,7 +244,7 @@ bool setChain(uint8_t slot, const String& params, String& reason) {
   /* The chains a cue makes live off the stack, under the writers' lock (§451): loopTask's 8 KB held three of
    * them (~7 KB) when it applied a cue, and a jump that waited for its externals (one call deeper) overflowed. */
   lockWriters();
-  static Chain c;
+  static Chain& c = psramArray<Chain, 1>()[0];   // PSRAM, as post()'s (§478)
   parse(params, c);
   const uint8_t said = c.refused;
   const String why = Modules::refusedSaid("effet", c.unknown, c.over, PER_SLOT);

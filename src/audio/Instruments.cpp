@@ -253,8 +253,10 @@ void unlockWriters() { xSemaphoreGive(writers); }
 /* Called under the writers' lock (setSet). */
 bool post(Slot& s, Set& c, String& reason) {
   /* Out of the caller's stack: a Set is ~1.2 KB, loopTask has 8 KB (§448, §451). */
-  static Set prev, out;
-  static Entry byUnit[PER_SLOT];
+  /* In PSRAM too (§478): the writers' scratch, never the audio task's; in .data it took the internal RAM. */
+  static Set& prev = psramArray<Set, 1>()[0];
+  static Set& out  = psramArray<Set, 1>()[0];
+  static Entry (&byUnit)[PER_SLOT] = psramArray<Entry, PER_SLOT>();
   prev = Set(); out = Set();
   portENTER_CRITICAL(&mux);
   prev = s.posted;
@@ -294,7 +296,7 @@ bool setSet(uint8_t slot, const String& params, String& reason) {
   Slot* s = slotOf(slot);
   if (!s) return false;
   lockWriters();                                       // the set lives off the stack, under the lock (§451)
-  static Set c;
+  static Set& c = psramArray<Set, 1>()[0];          // PSRAM, as post()'s (§478)
   parse(params, c);
   const uint8_t said = c.refused;
   const String why = Modules::refusedSaid("instrument", c.unknown, c.over, PER_SLOT);
@@ -584,7 +586,7 @@ bool render(uint8_t slot, uint8_t i, float* l, float* r, size_t frames, float e0
 void dataReady() {
   lockWriters();
   for (Slot& s : slots) {
-    static Set c;                      // under the writers' lock, out of the sd-card task's stack
+    static Set& c = psramArray<Set, 1>()[0];   // under the writers' lock, out of the sd-card task's stack, in PSRAM (§478)
     portENTER_CRITICAL(&mux);
     c = s.posted;
     portEXIT_CRITICAL(&mux);
