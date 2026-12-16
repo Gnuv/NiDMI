@@ -3,6 +3,7 @@
 #include "Stockage.h"
 #include <atomic>
 #include "../audio/AudioEngine.h"
+#include "../server/WebDebugConsole.h"
 #include <LittleFS.h>
 #include <Preferences.h>
 #include <esp_heap_caps.h>
@@ -179,6 +180,9 @@ bool traiterFichier(int i, unsigned long now, bool force) {
     AudioEngine::ecritureFlashFin();
   }
   noter(dt, ok);
+  /* Each file written is said (MESURES §478): a write can walk the whole partition, seconds. */
+  NIDMI_WEB_LOG("[flash] %s %s : %u o en %lu ms%s", supprime ? "efface" : "ecrit", chemin, (unsigned)n,
+                (unsigned long)(dt / 1000), ok ? "" : " — ECHEC");
   Garde g;
   Fichier& f = fichiers[i];
   // Une pose plus recente a pu arriver pendant l'ecriture : elle garde sa place.
@@ -377,6 +381,33 @@ uint16_t nombreEnAttente() {
   return n;
 }
 
+/* A FILE IS WRITTEN BY THE STORAGE TASK, ON CORE 0, AT IDLE'S PRIORITY (MESURES §478). A write may make
+ * LittleFS look for free blocks by walking the whole partition (lfs_alloc_scan): 4 400 reads, 3 to 5 s on the
+ * AMYboard. Run by the loop, that held core 1 for seconds (§242: a burst of flash reads never starts there);
+ * async_tcp, under it, stopped taking its events, which piled up in internal RAM until it ran out — and the
+ * board panicked. At IDLE's priority, sharing the ticks with IDLE0, the task watchdog is still fed. */
+namespace {
+std::atomic<bool> s_handed{false};
+
+bool fileReady(unsigned long now) {
+  Garde g;
+  for (auto& f : fichiers)
+    if (f.actif && now - f.poseA >= STABLE_MS && !(f.echecA && now - f.echecA < REESSAI_MS)) return true;
+  return false;
+}
+
+void writeOneFile() {
+  const UBaseType_t before = uxTaskPriorityGet(nullptr);
+  vTaskPrioritySet(nullptr, tskIDLE_PRIORITY);
+  if (AudioEngine::silencePourLaFlash()) {       // checked again: a note may have come meanwhile
+    const unsigned long now = millis();
+    for (int i = 0; i < MAX_FICHIERS; i++) if (traiterFichier(i, now, false)) break;
+  }
+  vTaskPrioritySet(nullptr, before);
+  s_handed = false;
+}
+}  // namespace
+
 void boucle() {
   /* L'ANNONCE : le nombre d'ecritures qui attendent, dit quand il change. La
    * boucle tourne chaque milliseconde ; le compte se relit tous les 100 ms. */
@@ -393,8 +424,13 @@ void boucle() {
   if (!AudioEngine::silencePourLaFlash()) return;
   const unsigned long now = millis();
   // Une ecriture par tour : le silence se reverifie avant la suivante — une
-  // note peut arriver entre deux.
-  for (int i = 0; i < MAX_FICHIERS; i++) if (traiterFichier(i, now, false)) return;
+  // note peut arriver entre deux. Un fichier, par la tache storage (ci-dessus).
+  if (s_handed) return;
+  if (fileReady(now)) {
+    s_handed = true;
+    StorageIndex::run(writeOneFile, false);
+    return;
+  }
   for (int i = 0; i < MAX_NVS; i++)      if (traiterNvs(i, now, false)) return;
 }
 
