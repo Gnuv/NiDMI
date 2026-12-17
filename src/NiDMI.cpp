@@ -1084,6 +1084,9 @@ static void publierEtatsTransport(const Cues::Etat& e){
  * The loop starts it once SdCard::soundsSettled() — at most BOOT_PLAY_WAIT_MS later, the card's task
  * stuck or not. A transport gesture meanwhile (a pedal, the app) has decided: nothing more is done. */
 constexpr uint32_t BOOT_PLAY_WAIT_MS = 30000;
+/* And the fixed IP's verdict (§483): the box can be joined only after 30 s (HOLD_MAX_MS, a cable that
+ * does not live), then 10 s of check. */
+constexpr uint32_t BOOT_PLAY_IP_WAIT_MS = 50000;
 static bool     bootPlayPending = false;
 static uint32_t bootPlayAskedAt = 0;
 static int      bootPlayIndex   = 0;
@@ -1100,8 +1103,9 @@ static void serveBootPlay(){
     if (!bootPlayPending) return;
     const uint32_t waited = millis() - bootPlayAskedAt;
     // The SD's sounds (§236), and the fixed IP's verdict (§483): a cue playing holds its fallback.
-    const bool settled = SdCard::soundsSettled() && FixedIp::settled();
-    if (!settled && waited < BOOT_PLAY_WAIT_MS) return;
+    const bool sounds = SdCard::soundsSettled(), ip = FixedIp::settled();
+    if ((!sounds && waited < BOOT_PLAY_WAIT_MS) || (!ip && waited < BOOT_PLAY_IP_WAIT_MS)) return;
+    const bool settled = sounds;
     bootPlayPending = false;
     if (Cues::enLecture() || Cues::enPause() || Cues::indexCourant() != bootPlayIndex) {
         NIDMI_WEB_LOG("[cues] lecture au demarrage laissee : le transport a ete touche pendant l'attente des sons");
@@ -1112,9 +1116,9 @@ static void serveBootPlay(){
                                bootPlayIndex + 1, (unsigned long)waited);
     else NIDMI_WEB_LOG("[cues] lecture au demarrage : cue %d, SANS les sons de la SD — encore en chargement apres %lu s",
                        bootPlayIndex + 1, (unsigned long)(BOOT_PLAY_WAIT_MS / 1000));
-    if (!FixedIp::settled())
+    if (!ip)
         NIDMI_WEB_LOG("[wifi] IP fixe %s : pas de verdict apres %lu s, la cue part quand meme",
-                      FixedIp::stored().c_str(), (unsigned long)(BOOT_PLAY_WAIT_MS / 1000));
+                      FixedIp::stored().c_str(), (unsigned long)(BOOT_PLAY_IP_WAIT_MS / 1000));
 }
 
 /* CHANGER DE COMPOSITION, C'EST COMME REDEMARRER DESSUS (CONVERGENCE §9.7,
@@ -1586,6 +1590,7 @@ static void wifiBoucle(){
                         : !host && now >= HOLD_NO_HOST_MS    ? "pas d'ordinateur sur le cable"
                         : now >= HOLD_MAX_MS                 ? "le cable ne vit pas"
                         : nullptr;
+        if (why && !*why) FixedIp::wontAssociate();   // the cable took over: no box at this boot (§483)
         if (why) {
             g_holdSta = false;
             g_lastStaConnectAttempt = 0;                  // the box at once
@@ -1835,9 +1840,9 @@ void nidmi_begin() {
             }
         }
         serverCore.connectSta(g_staSsid.c_str(), g_staPass.length() > 0 ? g_staPass.c_str() : nullptr);
-    } else {
-        FixedIp::wontAssociate();   // no box at this boot: the cue at boot does not wait for it
-    }
+    } else if (g_staSsid.length() == 0) {
+        FixedIp::wontAssociate();   // no box at all: the cue at boot does not wait for it. Held for the
+    }                               // cable, it waits: the box may be joined in a few seconds.
     if (g_staSsid.length() == 0) {
         Serial.println("[NiDMI] No STA configuration found");
     }
