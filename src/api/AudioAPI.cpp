@@ -36,6 +36,7 @@ String nidmi_sections_json();            // NiDMI.cpp: where the loop spends its
 #include "../mapping/CompoStore.h"
 #include "../mapping/Repertoire.h"
 #include "../config/Instrument.h"
+#include "../network/FixedIp.h"
 #include "../config/Live.h"       // le verrou du jeu : les routes mixtes (§197)
 
 /* LE SUIVI S'ADRESSE A UNE COMPOSITION (CONVERGENCE §9.7, MESURES §186). Un
@@ -1218,18 +1219,30 @@ void setupAudioAPI(AsyncWebServer& server) {
      * l'interface ; vide : pas de nom. */
     server.on("/api/instrument", HTTP_GET, [](AsyncWebServerRequest *request){
         request->send(200, "application/json", "{\"nom\":" + Repertoire::jsonDe(Instrument::nom()) +
-                      ",\"number\":" + String(Instrument::number()) + "}");
+                      ",\"number\":" + String(Instrument::number()) +
+                      ",\"fixed_ip\":\"" + FixedIp::stored() + "\",\"num_ip\":\"" + FixedIp::state() + "\"}");
     });
     server.on("/api/instrument", HTTP_POST, [=](AsyncWebServerRequest *request){
         String raison;
-        // The device number (§482): `number=N` alone changes the number, not the name.
+        // The device number (§482): `number=N` alone changes the number, not the name. With
+        // `fixip=1` the number gives the WiFi address <network>.N, `fixip=0` takes the fixed IP away
+        // (§483) — written, then a reboot: never a radio reconfigured while it runs.
         if (request->hasParam("number", true) || request->hasParam("number")) {
-            if (!Instrument::setNumber(parametre(request, "number").toInt(), raison)) {
+            const int n = parametre(request, "number").toInt();
+            const String fix = parametre(request, "fixip");
+            bool reboot = false;
+            if (fix.length() && !FixedIp::setFromNumber((uint8_t)constrain(n, 0, 254), fix == "1", raison, reboot)) {
                 request->send(409, "application/json", "{\"status\":\"error\",\"message\":\"" + raison + "\"}");
                 return;
             }
+            if (!Instrument::setNumber(n, raison)) {
+                request->send(409, "application/json", "{\"status\":\"error\",\"message\":\"" + raison + "\"}");
+                return;
+            }
+            if (reboot) nidmi_requestReboot((String("ip fixe · ") + request->client()->remoteIP().toString()).c_str());
             if (!request->hasParam("nom", true) && !request->hasParam("nom")) {
-                request->send(200, "application/json", "{\"status\":\"ok\",\"number\":" + String(Instrument::number()) + "}");
+                request->send(200, "application/json", "{\"status\":\"ok\",\"number\":" + String(Instrument::number()) +
+                              ",\"fixed_ip\":\"" + FixedIp::stored() + "\",\"reboot\":" + (reboot ? "true" : "false") + "}");
                 return;
             }
         }

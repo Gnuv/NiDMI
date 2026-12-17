@@ -13,6 +13,7 @@
 #include "mapping/MappingEngine.h"
 #include "network/UsbMidiManager.h"
 #include "network/UsbNetBootstrap.h"
+#include "network/FixedIp.h"
 #include <esp_heap_caps.h>
 #include <esp_system.h>
 #include "server/WebDebugConsole.h"
@@ -1819,8 +1820,10 @@ void nidmi_begin() {
         if (g_holdSta && g_staSsid.length() > 0)
             NIDMI_WEB_LOG("[NiDMI] WiFi : la box attend le cable (cable prioritaire)");
     }
+    // The fixed IP, unless the previous boot found its network silent (MESURES §483).
+    const bool fixedIpNow = FixedIp::useAtBoot();
     if (g_staSsid.length() > 0 && !g_holdSta) {
-        if (g_staIpStr.length() > 0 && g_staGwStr.length() > 0 && g_staSnStr.length() > 0) {
+        if (fixedIpNow && g_staIpStr.length() > 0 && g_staGwStr.length() > 0 && g_staSnStr.length() > 0) {
             IPAddress ip, gw, sn;
             if (ip.fromString(g_staIpStr) && gw.fromString(g_staGwStr) && sn.fromString(g_staSnStr)) {
                 serverCore.setStaticStaIp(ip, gw, sn);
@@ -2173,6 +2176,7 @@ void nidmi_loop() {
     if (upkeep && g_staSsid.length() > 0 && serverCore.radioWifiAllumee() && !g_holdSta) {
         wl_status_t staStatus = WiFi.status();
         unsigned long now = millis();
+        FixedIp::loop(staStatus == WL_CONNECTED);   // its gateway checked after the association (§483)
         if (staStatus == WL_CONNECTED) {
             if (!g_staWasConnected) {
                 g_staWasConnected = true;
@@ -2186,8 +2190,8 @@ void nidmi_loop() {
             }
             if (now - g_lastStaConnectAttempt >= g_staReconnectInterval) {
                 NIDMI_WEB_LOG("[NiDMI] STA non connecté, reconnexion auto (backoff %lus)...", g_staReconnectInterval / 1000);
-                // Reconfigurer éventuellement l'IP statique
-                if (g_staIpStr.length() > 0 && g_staGwStr.length() > 0 && g_staSnStr.length() > 0) {
+                // Reconfigurer éventuellement l'IP statique (sauf repli DHCP, §483)
+                if (FixedIp::applies() && g_staIpStr.length() > 0 && g_staGwStr.length() > 0 && g_staSnStr.length() > 0) {
                     IPAddress ip, gw, sn;
                     if (ip.fromString(g_staIpStr) && gw.fromString(g_staGwStr) && sn.fromString(g_staSnStr)) {
                         serverCore.setStaticStaIp(ip, gw, sn);

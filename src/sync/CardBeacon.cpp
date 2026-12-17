@@ -12,6 +12,7 @@
 #include "../mapping/CompoStore.h"
 #include "../mapping/Repertoire.h"
 #include "../config/Instrument.h"
+#include "../network/FixedIp.h"
 #include "../config/Live.h"
 #include "../config/SdCard.h"
 #include "../hardware/Board.h"
@@ -42,7 +43,8 @@
  * A call with period 0 FORGETS its caller at once (a server that stops, a park frozen).
  *
  * THE BEACON, card → server: "NCRD", version (1), then one JSON object (no terminator):
- *   v, chip, fw, variant, board, app, webapp, sd, name (the instrument), num (its device number, 0: none), compo, compo_name,
+ *   v, chip, fw, variant, board, app, webapp, sd, name (the instrument), num (its device number, 0: none),
+ *   num_ip (its fixed IP: dhcp, unchecked, checking, fixed, fallback), compo, compo_name,
  *   up (ms since boot), period (ms), heap {free, block, min}, psram, audio {started, underruns,
  *   underruns_writes}, transport {playing, pause, cue, count, armed}, locked, pages, why
  *   ("call" the first answer, "period", "change").
@@ -185,13 +187,13 @@ void build(const char* why, uint32_t periodMs) {
     const size_t room = TEXT_MAX - 5;
     int n = snprintf(o, room,
         "{\"v\":1,\"chip\":\"%s\",\"fw\":\"%s\",\"variant\":\"%s\",\"board\":\"%s\",\"app\":\"%s\","
-        "\"webapp\":\"%s\",\"sd\":\"%s\",\"name\":%s,\"num\":%u,\"compo\":%u,\"compo_name\":%s,\"rev\":\"%08x\",\"up\":%lu,\"period\":%lu,"
+        "\"webapp\":\"%s\",\"sd\":\"%s\",\"name\":%s,\"num\":%u,\"num_ip\":\"%s\",\"compo\":%u,\"compo_name\":%s,\"rev\":\"%08x\",\"up\":%lu,\"period\":%lu,"
         "\"heap\":{\"free\":%u,\"block\":%u,\"min\":%u},\"psram\":%u,"
         "\"audio\":{\"started\":%s,\"underruns\":%lu,\"underruns_writes\":%lu},"
         "\"transport\":{\"playing\":%s,\"pause\":%s,\"cue\":%d,\"count\":%d,\"armed\":%d},"
         "\"locked\":%s,\"pages\":%u,\"why\":\"%s\"}",
         chipId(), NIDMI_FW_VERSION, NIDMI_FW_VARIANT, Board::NAME, WebApp::appVersion(),
-        WebApp::stateName(), SdCard::state(), Repertoire::jsonDe(Instrument::nom()).c_str(), (unsigned)Instrument::number(),
+        WebApp::stateName(), SdCard::state(), Repertoire::jsonDe(Instrument::nom()).c_str(), (unsigned)Instrument::number(), FixedIp::state(),
         (unsigned)Repertoire::numeroOuvert(), Repertoire::jsonDe(Repertoire::nomOuvert()).c_str(), (unsigned)Compo::revision(),
         (unsigned long)millis(), (unsigned long)periodMs,
         (unsigned)m.heapLibre, (unsigned)m.heapPlusGrosBloc, (unsigned)m.heapMiniJamais, (unsigned)m.psramLibre,

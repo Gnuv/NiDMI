@@ -15,7 +15,9 @@ namespace {
 
 // Les espaces de la NVS qui SONT l'interface, et ce qui, dedans, n'en est pas.
 constexpr const char* ESPACES[] = { "nidmi", "nidmi-cues" };
-constexpr const char* HORS[]    = { "compo", "instrument", "number", "interface", "nvs_schema" };   // de « nidmi »
+// The number and the fixed IP it gives are the card's identity (§482-483): an interface reloaded
+// on another card must not give it the same address.
+constexpr const char* HORS[]    = { "compo", "instrument", "number", "sta_ip", "sta_gw", "sta_sn", "interface", "nvs_schema" };   // de « nidmi »
 constexpr const char* SECRET    = "sta_pass";                                              // de « nidmi »
 constexpr const char* NVS_ESPACE = "nidmi";
 constexpr const char* NVS_CLE    = "interface";

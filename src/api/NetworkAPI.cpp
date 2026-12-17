@@ -1,6 +1,7 @@
 #include "../config/SdCard.h"
 #include "../hardware/Board.h"
 #include "../config/Instrument.h"
+#include "../network/FixedIp.h"
 #include "APICommon.h"
 #include "../Globals.h"
 #include "../server/ServerCore.h"
@@ -72,6 +73,8 @@ void setupNetworkAPI(AsyncWebServer& server) {
         json += ",\"fw_variant\":\"" NIDMI_FW_VARIANT "\"";
         json += ",\"fw_board\":\"" + String(Board::NAME) + "\"";   // hardware/Board.h
         json += ",\"number\":" + String(Instrument::number());       // the device number (§482)
+        json += ",\"fixed_ip\":\"" + FixedIp::stored() + "\"";       // the address it gives (§483)
+        json += ",\"num_ip\":\"" + String(FixedIp::state()) + "\"";
         json += ",\"app_version\":\"" + String(WebApp::appVersion()) + "\"";
         json += ",\"webapp\":\"" + String(WebApp::stateName()) + "\"";
         json += ",\"webapp_fw\":\"" + String(WebApp::builtFor()) + "\"";
