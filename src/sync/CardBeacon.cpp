@@ -9,6 +9,7 @@
 #include "lwip/netif.h"
 #include "../audio/AudioEngine.h"
 #include "../mapping/CueStore.h"
+#include "../mapping/CompoStore.h"
 #include "../mapping/Repertoire.h"
 #include "../config/Instrument.h"
 #include "../config/Live.h"
@@ -170,6 +171,7 @@ uint32_t signature() {
     mix((uint32_t)Cues::nombre());
     mix(Live::verrouille() ? 1u : 0u);
     mix(Repertoire::numeroOuvert());
+    mix(Compo::revision());          // what the composition is (§479): the Conducteur shows what the card holds
     mix(nidmi_ws_pages());
     return h;
 }
@@ -182,14 +184,14 @@ void build(const char* why, uint32_t periodMs) {
     const size_t room = TEXT_MAX - 5;
     int n = snprintf(o, room,
         "{\"v\":1,\"chip\":\"%s\",\"fw\":\"%s\",\"variant\":\"%s\",\"board\":\"%s\",\"app\":\"%s\","
-        "\"webapp\":\"%s\",\"sd\":\"%s\",\"name\":%s,\"compo\":%u,\"compo_name\":%s,\"up\":%lu,\"period\":%lu,"
+        "\"webapp\":\"%s\",\"sd\":\"%s\",\"name\":%s,\"compo\":%u,\"compo_name\":%s,\"rev\":\"%08x\",\"up\":%lu,\"period\":%lu,"
         "\"heap\":{\"free\":%u,\"block\":%u,\"min\":%u},\"psram\":%u,"
         "\"audio\":{\"started\":%s,\"underruns\":%lu,\"underruns_writes\":%lu},"
         "\"transport\":{\"playing\":%s,\"pause\":%s,\"cue\":%d,\"count\":%d,\"armed\":%d},"
         "\"locked\":%s,\"pages\":%u,\"why\":\"%s\"}",
         chipId(), NIDMI_FW_VERSION, NIDMI_FW_VARIANT, Board::NAME, WebApp::appVersion(),
         WebApp::stateName(), SdCard::state(), Repertoire::jsonDe(Instrument::nom()).c_str(),
-        (unsigned)Repertoire::numeroOuvert(), Repertoire::jsonDe(Repertoire::nomOuvert()).c_str(),
+        (unsigned)Repertoire::numeroOuvert(), Repertoire::jsonDe(Repertoire::nomOuvert()).c_str(), (unsigned)Compo::revision(),
         (unsigned long)millis(), (unsigned long)periodMs,
         (unsigned)m.heapLibre, (unsigned)m.heapPlusGrosBloc, (unsigned)m.heapMiniJamais, (unsigned)m.psramLibre,
         m.demarre ? "true" : "false", (unsigned long)m.sousAlimentations, (unsigned long)m.retardsEcritures,

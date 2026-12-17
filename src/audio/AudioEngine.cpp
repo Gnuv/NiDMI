@@ -574,6 +574,8 @@ struct Liste {
   uint8_t  preload;                      // 1: "Preload" — on the cue before, its heads are read ahead
   uint8_t  canal;                        // the MIDI channel its notes come on, 1..16 (0: all) — §210
   uint8_t  slot;                         // the cue slot it plays in (§212)
+  uint8_t  start;                        // 1: its clip 1 starts when its cue arrives (`lstart`, §479)
+  uint8_t  launch;                       // posed by a cue's arrival, done (and cleared) by the adoption
   float    gain;
   Clip     clips[CLIPS_MAX];
 };
@@ -883,6 +885,10 @@ void _adopter(int8_t prop) {
   banqueActive = prop;
   __sync_synchronize();
   banqueProposee = -1;
+  /* `lstart` (§479): the lists a cue's arrival marked start their clip 1 now — a streamed sound
+   * dropped on a cue plays as a play-sf does. A head still loading: the start waits (_lancerClip). */
+  for (uint8_t k = 0; k < nv.n; k++)
+    if (nv.listes[k].launch) { nv.listes[k].launch = 0; _lancerClip(nv, k, 1); }
   genListes = genListes + 1;
 }
 
@@ -2850,13 +2856,14 @@ String _partieCompletee(const String& s, char sep, int k) {
   return n ? _partie(s, sep, (k < n) ? k : n - 1) : String();
 }
 
-struct Champs { String liste, bloc, note, suite, gain, debut, fin, boucle, preload, canal; };
+struct Champs { String liste, bloc, note, suite, gain, debut, fin, boucle, preload, canal, start; };
 Champs _champs(const String& params) {
   return Champs{ _valeurParam(params, "liste"),  _valeurParam(params, "lbloc"),
                  _valeurParam(params, "lnote"),  _valeurParam(params, "lsuite"),
                  _valeurParam(params, "lgain"),  _valeurParam(params, "ldebut"),
                  _valeurParam(params, "lfin"),   _valeurParam(params, "lboucle"),
-                 _valeurParam(params, "lpreload"), _valeurParam(params, "lch") };
+                 _valeurParam(params, "lpreload"), _valeurParam(params, "lch"),
+                 _valeurParam(params, "lstart") };
 }
 
 /* Le son d'un clip, cherche dans le magasin ; ses secondes, en trames DU
@@ -2948,6 +2955,7 @@ bool _remplirListe(Liste& L, const Champs& ch, int i, String* absents, bool anti
   L.suite = s.length() ? (uint8_t)constrain(s.toInt(), 0, 2)   : 0;
   L.gain  = g.length() ? _borneGain(g.toFloat()) : 1.0f;
   L.preload = (_partie(ch.preload, ',', i).toInt() != 0) ? 1 : 0;      // absent: no
+  L.start   = (_partie(ch.start,   ',', i).toInt() != 0) ? 1 : 0;      // absent: on a note only
   const String c = _partieCompletee(ch.canal, ',', i);                  // its track's channel (§210)
   L.canal = c.length() ? (uint8_t)constrain(c.toInt(), 0, 16) : 0;
   const String noms = _partie(ch.liste, ',', i), debs = _partie(ch.debut,  ',', i),
@@ -3041,7 +3049,19 @@ void poserListes(const String& params, int8_t slot, int8_t garder) {
       Serial.printf("[audio] %d play lists, %u gardees\n", nl, (unsigned)LISTES_MAX);
       break;
     }
-    if (_remplirListe(b->listes[b->n], ch, i, nullptr)) { b->listes[b->n].slot = ici; b->n++; }
+    if (_remplirListe(b->listes[b->n], ch, i, nullptr)) {
+      Liste& L = b->listes[b->n];
+      L.slot = ici;
+      /* `lstart`: started by the adoption — unless the list goes on from the cue before (the same
+       * block, a chained cell), whose clip keeps playing. */
+      if (L.start && banques) {
+        bool goesOn = false;
+        const Banque& an = banques[banqueActive];
+        for (uint8_t k = 0; k < an.n; k++) if (an.listes[k].bloc == L.bloc) { goesOn = true; break; }
+        L.launch = goesOn ? 0 : 1;
+      }
+      b->n++;
+    }
   }
   /* THE LISTS OF THE CUE IN ITS RELEASE, kept playable in their slot (§211-212): those the
    * arriving cue does not continue. */
@@ -3058,6 +3078,7 @@ void poserListes(const String& params, int8_t slot, int8_t garder) {
         continue;
       }
       b->listes[b->n] = L;
+      b->listes[b->n].launch = 0;
       b->n++;
     }
   }
