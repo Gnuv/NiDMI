@@ -3053,12 +3053,14 @@ void poserListes(const String& params, int8_t slot, int8_t garder) {
       Liste& L = b->listes[b->n];
       L.slot = ici;
       /* `lstart`: started by the adoption — unless the list goes on from the cue before (the same
-       * block, a chained cell), whose clip keeps playing. */
+       * block, a chained cell) with a clip still SOUNDING (`courant`, counted from the voices). A
+       * STOP leaves the lists in the bank, silent: the same block found there is no reason to wait
+       * for a note (17/12, the first try on the AMYboard: GO after STOP played nothing). */
       if (L.start && banques) {
-        bool goesOn = false;
+        bool sounding = false;
         const Banque& an = banques[banqueActive];
-        for (uint8_t k = 0; k < an.n; k++) if (an.listes[k].bloc == L.bloc) { goesOn = true; break; }
-        L.launch = goesOn ? 0 : 1;
+        for (uint8_t k = 0; k < an.n; k++) if (an.listes[k].bloc == L.bloc && an.listes[k].courant) { sounding = true; break; }
+        L.launch = sounding ? 0 : 1;
       }
       b->n++;
     }
