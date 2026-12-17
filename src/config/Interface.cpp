@@ -15,7 +15,7 @@ namespace {
 
 // Les espaces de la NVS qui SONT l'interface, et ce qui, dedans, n'en est pas.
 constexpr const char* ESPACES[] = { "nidmi", "nidmi-cues" };
-constexpr const char* HORS[]    = { "compo", "instrument", "interface", "nvs_schema" };   // de « nidmi »
+constexpr const char* HORS[]    = { "compo", "instrument", "number", "interface", "nvs_schema" };   // de « nidmi »
 constexpr const char* SECRET    = "sta_pass";                                              // de « nidmi »
 constexpr const char* NVS_ESPACE = "nidmi";
 constexpr const char* NVS_CLE    = "interface";

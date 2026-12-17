@@ -1217,10 +1217,22 @@ void setupAudioAPI(AsyncWebServer& server) {
      * barre de titre, pour s'y retrouver dans les sauvegardes. Hors de
      * l'interface ; vide : pas de nom. */
     server.on("/api/instrument", HTTP_GET, [](AsyncWebServerRequest *request){
-        request->send(200, "application/json", "{\"nom\":" + Repertoire::jsonDe(Instrument::nom()) + "}");
+        request->send(200, "application/json", "{\"nom\":" + Repertoire::jsonDe(Instrument::nom()) +
+                      ",\"number\":" + String(Instrument::number()) + "}");
     });
     server.on("/api/instrument", HTTP_POST, [=](AsyncWebServerRequest *request){
         String raison;
+        // The device number (§482): `number=N` alone changes the number, not the name.
+        if (request->hasParam("number", true) || request->hasParam("number")) {
+            if (!Instrument::setNumber(parametre(request, "number").toInt(), raison)) {
+                request->send(409, "application/json", "{\"status\":\"error\",\"message\":\"" + raison + "\"}");
+                return;
+            }
+            if (!request->hasParam("nom", true) && !request->hasParam("nom")) {
+                request->send(200, "application/json", "{\"status\":\"ok\",\"number\":" + String(Instrument::number()) + "}");
+                return;
+            }
+        }
         if (!Instrument::renommer(parametre(request, "nom"), raison)) {
             raison.replace("\"", "'");
             request->send(409, "application/json", "{\"status\":\"error\",\"message\":\"" + raison + "\"}");

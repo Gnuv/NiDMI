@@ -23,4 +23,11 @@ String nom();
 /* Le nom vaut tout de suite, et s'ecrit au silence (Differe). "" le retire. */
 bool   renommer(const String& nom, String& raison);
 
+/* THE DEVICE NUMBER (PROPOSITION_DISPOSITIF §4, MESURES §482): what one calls the card in a
+ * concert — « 4 » —, the way a Pi son is called by the end of its fixed IP. 1 to 254, 0: none.
+ * In NVS (« nidmi », « number »), OUT of the interface like the name: an interface reloaded on
+ * another card must not give it the same number. Valid at once, written in the silence. */
+uint8_t number();
+bool    setNumber(int n, String& why);
+
 }  // namespace Instrument
