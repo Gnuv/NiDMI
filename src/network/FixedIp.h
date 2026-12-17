@@ -19,6 +19,12 @@ namespace FixedIp {
 bool useAtBoot();
 /* Whether a fixed IP is applied this boot (read by the reconnection too). */
 bool applies();
+/* Whether the boot's verdict is known: no fixed IP, its gateway answered, or the fallback. The cue
+ * played at boot waits for it (§483): a playing cue holds the fallback's reboot, and the card
+ * would stay unreachable on a silent network. `wontAssociate()`: the WiFi will not join the box
+ * at this boot (no network, the cable first) — nothing to wait for. */
+bool settled();
+void wontAssociate();
 /* The loop, every turn: the gateway check while it is due. */
 void loop(bool staConnected);
 /* "dhcp" (none stored), "checking", "fixed" (its gateway answered), "fallback" (DHCP after a

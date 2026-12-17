@@ -1099,7 +1099,8 @@ static void askBootPlay(){
 static void serveBootPlay(){
     if (!bootPlayPending) return;
     const uint32_t waited = millis() - bootPlayAskedAt;
-    const bool settled = SdCard::soundsSettled();
+    // The SD's sounds (§236), and the fixed IP's verdict (§483): a cue playing holds its fallback.
+    const bool settled = SdCard::soundsSettled() && FixedIp::settled();
     if (!settled && waited < BOOT_PLAY_WAIT_MS) return;
     bootPlayPending = false;
     if (Cues::enLecture() || Cues::enPause() || Cues::indexCourant() != bootPlayIndex) {
@@ -1111,6 +1112,9 @@ static void serveBootPlay(){
                                bootPlayIndex + 1, (unsigned long)waited);
     else NIDMI_WEB_LOG("[cues] lecture au demarrage : cue %d, SANS les sons de la SD — encore en chargement apres %lu s",
                        bootPlayIndex + 1, (unsigned long)(BOOT_PLAY_WAIT_MS / 1000));
+    if (!FixedIp::settled())
+        NIDMI_WEB_LOG("[wifi] IP fixe %s : pas de verdict apres %lu s, la cue part quand meme",
+                      FixedIp::stored().c_str(), (unsigned long)(BOOT_PLAY_WAIT_MS / 1000));
 }
 
 /* CHANGER DE COMPOSITION, C'EST COMME REDEMARRER DESSUS (CONVERGENCE §9.7,
@@ -1831,7 +1835,10 @@ void nidmi_begin() {
             }
         }
         serverCore.connectSta(g_staSsid.c_str(), g_staPass.length() > 0 ? g_staPass.c_str() : nullptr);
-    } else if (g_staSsid.length() == 0) {
+    } else {
+        FixedIp::wontAssociate();   // no box at this boot: the cue at boot does not wait for it
+    }
+    if (g_staSsid.length() == 0) {
         Serial.println("[NiDMI] No STA configuration found");
     }
     

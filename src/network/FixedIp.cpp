@@ -79,6 +79,10 @@ bool useAtBoot() {
 }
 
 bool applies() { return s_applies; }
+// Not waited for: the box joined later (cable first, then silent) still takes the fixed IP.
+bool s_noWait = false;
+bool settled() { return s_noWait || !s_applies || s_state == State::Fixed; }
+void wontAssociate() { s_noWait = true; }
 String stored() { return s_stored; }
 
 const char* state() {
