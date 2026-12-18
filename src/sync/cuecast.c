@@ -280,7 +280,13 @@ static void mech_pos(const grid_* g, int64_t t, int64_t* beat_start, int32_t* ba
 static int grid_at(const cuecast_follower* f, int64_t t, grid_* g) {
     if (!f->has_beacon) return 0;
     const cuecast_beacon* b = &f->grid;
-    if (!(b->flags & CUECAST_GRID)) return 0;
+    if (!(b->flags & CUECAST_GRID)) {
+        /* no grid yet, one announced: it exists from its instant, bar 1 (a measured cue after silence) */
+        if (!(b->flags & CUECAST_NEXT_GRID) || t < b->next_us || !grid_ok(b->next_beat_us, b->next_num)) return 0;
+        g->anchor = b->next_us; g->bar = 1; g->beat = 0; g->tactus = 0;
+        g->beat_us = b->next_beat_us; g->num = b->next_num; g->den = b->next_den;
+        return 1;
+    }
     g->anchor = b->anchor_us; g->bar = b->bar; g->beat = b->beat;
     g->beat_us = b->beat_us; g->num = b->num; g->den = b->den;
     g->tactus = (b->flags & CUECAST_TACTUS) != 0;
@@ -321,7 +327,14 @@ int cuecast_position(const cuecast_follower* f, int64_t t, cuecast_beat* out, do
 
 int cuecast_next_beat(const cuecast_follower* f, int64_t after, int64_t now, cuecast_beat* out) {
     grid_ g;
-    if (!grid_at(f, after, &g)) return 0;
+    if (!grid_at(f, after, &g)) {
+        /* no grid until an announced one: its first beat is its anchor */
+        const cuecast_beacon* b = &f->grid;
+        if (!f->has_beacon || (b->flags & CUECAST_GRID) || !(b->flags & CUECAST_NEXT_GRID) || after >= b->next_us) return 0;
+        if (!grid_at(f, b->next_us, &g)) return 0;
+        fill_beat(out, &g, b->next_us, g.bar, g.beat);
+        return 1;
+    }
     if (g.tactus) {
         if (g.anchor <= after) return 0;                /* no press, no beat */
         const int64_t tol = g.beat_us > 0.0 ? (int64_t)(g.beat_us / 4.0) : TAP_TOLERANCE_US;
