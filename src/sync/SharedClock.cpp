@@ -4,6 +4,7 @@
 #include <string.h>
 #include <esp_timer.h>
 #include <esp_heap_caps.h>
+#include <esp_wifi.h>
 #include "lwip/udp.h"
 #include "lwip/pbuf.h"
 #include "lwip/tcpip.h"
@@ -276,7 +277,11 @@ String statusJson() {
     if (m.valid && tl.on && tl.beatUs > 0.0f)
         n += snprintf(b + n, sizeof b - n, ",\"timeline\":{\"num\":%u,\"den\":%u,\"bpm\":%.3f,\"bar0_us\":%lld}",
                       tl.num, tl.den, 60000000.0 / tl.beatUs * 4.0 / (tl.den ? tl.den : 4), (long long)tl.bar0Us);
-    snprintf(b + n, sizeof b - n, "}");
+    // The radio's modem sleep: asleep, the beacon waits for the access point's DTIM (PROPOSITION_PROTOCOLE_HORLOGE).
+    wifi_ps_type_t ps;
+    const char* sleep = esp_wifi_get_ps(&ps) != ESP_OK ? "off"
+                      : ps == WIFI_PS_NONE ? "none" : ps == WIFI_PS_MIN_MODEM ? "min_modem" : "max_modem";
+    snprintf(b + n, sizeof b - n, ",\"wifi_sleep\":\"%s\"}", sleep);
     return String(b);
 }
 

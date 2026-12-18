@@ -37,7 +37,7 @@ bool OSCQueue::begin() {
     }
     
     // Configuration WiFi optimisée pour la fiabilité
-    WiFi.setSleep(false); // Désactiver le sleep WiFi pour éviter les pertes
+    // WiFi modem sleep: cut at every start of the radio (ServerCore::demarrerRadioWifi).
     WiFi.setAutoReconnect(true); // Reconnexion automatique
     
     initialized = true;

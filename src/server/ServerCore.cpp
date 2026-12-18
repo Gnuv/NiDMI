@@ -13,6 +13,7 @@
 #include <ESPmDNS.h>
 #include <mdns.h>
 #include <esp_netif.h>
+#include <esp_wifi.h>
 #include <Preferences.h>
 // setupWebAPI est déclaré plus bas et défini dans WebAPI.cpp
 
@@ -76,6 +77,15 @@ void ServerCore::demarrerRadioWifi() {
     }
     radioAllumee = true;
     if (apOnlyRetenu) Serial.println("[ServerCore] WiFi: mode AP uniquement");
+
+    /* No modem sleep, at every start of the radio. Asleep, the station only wakes at the access point's DTIM
+     * beacons: the box holds every broadcast until then (the shared clock's beacon) and a note sent from the
+     * app waited its turn (141 ms round trip on average, measured). Arduino's WiFi.setSleep(false) is not
+     * enough once the station runs: it applies the PREVIOUS value and only stores the new one for the next
+     * start (core 3.3.5, WiFiGeneric.cpp) — called by the audio start, after the radio, it changed nothing.
+     * setSleep stores the choice for the next start; esp_wifi_set_ps applies it now. */
+    WiFi.setSleep(false);
+    if (esp_wifi_set_ps(WIFI_PS_NONE) != ESP_OK) Serial.println("[ServerCore] WiFi: economie d'energie non coupee");
 
     // Augmenter la puissance WiFi pour XIAO_ESP32C3
     WiFi.setTxPower(WIFI_POWER_19_5dBm); // Puissance maximale

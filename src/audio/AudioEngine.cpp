@@ -1933,15 +1933,7 @@ bool ensureStarted() {
   if (!ticPose) ticPose = esp_register_freertos_tick_hook_for_cpu(sondeTic, 1) == ESP_OK;
   if (!srReel) srReel = SAMPLE_RATE;
 
-  // Couper l'économie d'énergie WiFi. MESURÉ sur cette carte, avant/après :
-  // l'aller-retour passait de 141 ms de moyenne (min 28, max 261, écart-type 76)
-  // à quelque chose d'utilisable. La station ne se réveillant qu'aux balises
-  // DTIM, chaque note jouée depuis l'interface attendait son tour — d'où une
-  // latence de clavier inacceptable.
-  // Le firmware le faisait déjà, mais uniquement dans OSCQueue::begin() : donc
-  // seulement si la file OSC démarrait. On le fait ici parce que dès qu'il y a
-  // du son, la latence prime sur les milliampères.
-  WiFi.setSleep(false);
+  // WiFi modem sleep: cut at every start of the radio (ServerCore::demarrerRadioWifi), not here.
 
   // Core 1, above everything there but ipc1 (config/TaskPriorities.h, MESURES §474). See the header.
   ProcessCosts::begin();                 // the meters, and what this firmware measured before (§231)
