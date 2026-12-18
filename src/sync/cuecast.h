@@ -38,6 +38,9 @@ enum {
     CUECAST_TACTUS    = 1u << 7,   /* the grid is beaten by hand */
 };
 
+/* Bit 7 of den and next_den: the beat is the DOTTED note value (6/8 beaten in two: num 2, den 4 | DOTTED). */
+#define CUECAST_DOTTED   0x80u
+
 /* ── The beacon ─────────────────────────────────────────────────────────────── */
 
 typedef struct {
