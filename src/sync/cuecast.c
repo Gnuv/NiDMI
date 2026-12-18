@@ -290,7 +290,7 @@ static int grid_at(const cuecast_follower* f, int64_t t, grid_* g) {
     g->anchor = b->anchor_us; g->bar = b->bar; g->beat = b->beat;
     g->beat_us = b->beat_us; g->num = b->num; g->den = b->den;
     g->tactus = (b->flags & CUECAST_TACTUS) != 0;
-    if (g->tactus) return g->num > 0;
+    if (g->tactus) return 1;                           /* num 0: a free tactus, beats numbered by bar */
     if (!grid_ok(g->beat_us, g->num)) return 0;
     if ((b->flags & CUECAST_NEXT_GRID) && t >= b->next_us && grid_ok(b->next_beat_us, b->next_num)) {
         int32_t bar = 1;
