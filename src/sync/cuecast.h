@@ -1,6 +1,6 @@
-/* cuecast.h — the portable core of Cuecast, version 1.
+/* cuecast.h — the portable core of NiDMI Cuecast, version 1.
  *
- * Cuecast: broadcast the clock and the cues to every device in the room. One master broadcasts an
+ * NiDMI Cuecast (Cuecast, for short): broadcast the clock and the cues to every device in the room. One master broadcasts an
  * 80-byte beacon; nobody answers. Specification: CUECAST_SPEC.md (NiDMI app repository).
  *
  * This core does no I/O, reads no clock, starts no task and allocates nothing. The host receives
