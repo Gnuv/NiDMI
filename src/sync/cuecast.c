@@ -10,7 +10,7 @@
 #define REJECT_US         300.0      /* a second more than this above the line is dropped */
 #define STEP_US           1000       /* a second this far from the line... */
 #define STEP_SECONDS      3          /* ...three times in a row, on the same side: a step */
-#define TAP_TOLERANCE_US  50000      /* a late tapped beat, without an estimate of the beat */
+#define TAP_TOLERANCE_US  50000      /* a late tactus beat, without an estimate of the beat */
 
 /* ── Wire ───────────────────────────────────────────────────────────────────── */
 
@@ -258,7 +258,7 @@ void cuecast_stats_get(const cuecast_follower* f, cuecast_stats* o) {
 /* ── Grid ───────────────────────────────────────────────────────────────────── */
 
 typedef struct {
-    int64_t anchor; int32_t bar; int beat; double beat_us; int num, den, tapped;
+    int64_t anchor; int32_t bar; int beat; double beat_us; int num, den, tactus;
 } grid_;
 
 static int grid_ok(double beat_us, int num) { return beat_us > 0.0 && num > 0; }
@@ -283,8 +283,8 @@ static int grid_at(const cuecast_follower* f, int64_t t, grid_* g) {
     if (!(b->flags & CUECAST_GRID)) return 0;
     g->anchor = b->anchor_us; g->bar = b->bar; g->beat = b->beat;
     g->beat_us = b->beat_us; g->num = b->num; g->den = b->den;
-    g->tapped = (b->flags & CUECAST_TAPPED) != 0;
-    if (g->tapped) return g->num > 0;
+    g->tactus = (b->flags & CUECAST_TACTUS) != 0;
+    if (g->tactus) return g->num > 0;
     if (!grid_ok(g->beat_us, g->num)) return 0;
     if ((b->flags & CUECAST_NEXT_GRID) && t >= b->next_us && grid_ok(b->next_beat_us, b->next_num)) {
         int32_t bar = 1;
@@ -302,13 +302,13 @@ static int grid_at(const cuecast_follower* f, int64_t t, grid_* g) {
 static void fill_beat(cuecast_beat* o, const grid_* g, int64_t at, int32_t bar, int beat) {
     o->master_us = at; o->bar = bar; o->beat = (uint8_t)beat;
     o->num = (uint8_t)g->num; o->den = (uint8_t)g->den; o->beat_us = (float)g->beat_us;
-    o->tapped = g->tapped; o->late = 0;
+    o->tactus = g->tactus; o->late = 0;
 }
 
 int cuecast_position(const cuecast_follower* f, int64_t t, cuecast_beat* out, double* phase) {
     grid_ g;
     if (!grid_at(f, t, &g)) return 0;
-    if (g.tapped) {
+    if (g.tactus) {
         fill_beat(out, &g, g.anchor, g.bar, g.beat);
         if (phase) *phase = 0.0;
         return 1;
@@ -322,7 +322,7 @@ int cuecast_position(const cuecast_follower* f, int64_t t, cuecast_beat* out, do
 int cuecast_next_beat(const cuecast_follower* f, int64_t after, int64_t now, cuecast_beat* out) {
     grid_ g;
     if (!grid_at(f, after, &g)) return 0;
-    if (g.tapped) {
+    if (g.tactus) {
         if (g.anchor <= after) return 0;                /* no press, no beat */
         const int64_t tol = g.beat_us > 0.0 ? (int64_t)(g.beat_us / 4.0) : TAP_TOLERANCE_US;
         if (now - g.anchor > tol) return 0;             /* too late to be a beat */

@@ -35,7 +35,7 @@ enum {
     CUECAST_BACKUP    = 1u << 4,   /* the emitter is a backup that took over */
     CUECAST_STOPPED   = 1u << 5,   /* the form is stopped since cue_us */
     CUECAST_PAUSED    = 1u << 6,   /* cue is paused at position cue_us */
-    CUECAST_TAPPED    = 1u << 7,   /* the grid is beaten by hand */
+    CUECAST_TACTUS    = 1u << 7,   /* the grid is beaten by hand */
 };
 
 /* ── The beacon ─────────────────────────────────────────────────────────────── */
@@ -142,17 +142,17 @@ typedef struct {
     uint8_t  beat;                 /* within the bar, from 0 */
     uint8_t  num, den;
     float    beat_us;
-    int      tapped;
-    int      late;                 /* tapped: announced after it fell (still within tolerance) */
+    int      tactus;
+    int      late;                 /* tactus: announced after it fell (still within tolerance) */
 } cuecast_beat;
 
 /* The position at master time t: 1 and *out filled (bar, beat, num, den, beat_us; master_us = the
- * beat's start), with *phase in [0, 1) within the beat. 0 without a grid. A tapped grid reports
+ * beat's start), with *phase in [0, 1) within the beat. 0 without a grid. A tactus grid reports
  * the last beaten beat (phase 0): it never extrapolates. */
 int cuecast_position(const cuecast_follower* f, int64_t t, cuecast_beat* out, double* phase);
 
-/* The first beat strictly after master time `after`: 1 and *out, or 0 (no grid, or a tapped grid
- * whose next beat is not beaten yet). `now` is the master time now: a tapped beat older than the
+/* The first beat strictly after master time `after`: 1 and *out, or 0 (no grid, or a tactus grid
+ * whose next beat is not beaten yet). `now` is the master time now: a tactus beat older than the
  * tolerance (a quarter beat, 50 ms without an estimate) is not returned. A host keeps the last
  * beat it produced and asks again with it. */
 int cuecast_next_beat(const cuecast_follower* f, int64_t after, int64_t now, cuecast_beat* out);
