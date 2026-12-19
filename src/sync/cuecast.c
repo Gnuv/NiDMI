@@ -290,19 +290,20 @@ static int grid_at(const cuecast_follower* f, int64_t t, grid_* g) {
     g->anchor = b->anchor_us; g->bar = b->bar; g->beat = b->beat;
     g->beat_us = b->beat_us; g->num = b->num; g->den = b->den;
     g->tactus = (b->flags & CUECAST_TACTUS) != 0;
-    if (g->tactus) return 1;                           /* num 0: a free tactus, beats numbered by bar */
-    if (!grid_ok(g->beat_us, g->num)) return 0;
-    if ((b->flags & CUECAST_NEXT_GRID) && t >= b->next_us && grid_ok(b->next_beat_us, b->next_num)) {
+    if (!g->tactus && !grid_ok(g->beat_us, g->num)) return 0;
+    if ((b->flags & CUECAST_NEXT_GRID) && t >= b->next_us) {
+        if (!grid_ok(b->next_beat_us, b->next_num)) return 0;   /* next_beat_us 0: the grid ends there */
         int32_t bar = 1;
-        if (!(b->flags & CUECAST_START)) {
+        if (g->tactus && !(b->flags & CUECAST_START)) bar = g->bar + 1;
+        else if (!(b->flags & CUECAST_START)) {
             int64_t s; int beat;
             mech_pos(g, b->next_us, &s, &bar, &beat, NULL);
             if (beat > 0 || s < b->next_us) bar++;     /* next_us is a barline: the bar that begins there */
         }
-        g->anchor = b->next_us; g->bar = bar; g->beat = 0;
+        g->anchor = b->next_us; g->bar = bar; g->beat = 0; g->tactus = 0;
         g->beat_us = b->next_beat_us; g->num = b->next_num; g->den = b->next_den;
     }
-    return 1;
+    return 1;                                          /* a tactus: num 0 = free, beats numbered by bar */
 }
 
 static void fill_beat(cuecast_beat* o, const grid_* g, int64_t at, int32_t bar, int beat) {
@@ -336,7 +337,13 @@ int cuecast_next_beat(const cuecast_follower* f, int64_t after, int64_t now, cue
         return 1;
     }
     if (g.tactus) {
-        if (g.anchor <= after) return 0;                /* no press, no beat */
+        if (g.anchor <= after) {                        /* no press, no beat — unless a grid is announced */
+            const cuecast_beacon* b = &f->grid;
+            grid_ h;
+            if (!(b->flags & CUECAST_NEXT_GRID) || after >= b->next_us || !grid_at(f, b->next_us, &h)) return 0;
+            fill_beat(out, &h, b->next_us, h.bar, h.beat);
+            return 1;
+        }
         const int64_t tol = g.beat_us > 0.0 ? (int64_t)(g.beat_us / 4.0) : TAP_TOLERANCE_US;
         if (now - g.anchor > tol) return 0;             /* too late to be a beat */
         fill_beat(out, &g, g.anchor, g.bar, g.beat);

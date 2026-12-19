@@ -22,16 +22,28 @@
 #include "esp_heap_caps.h"
 #endif
 
-/* WHERE click() READS THE TIME AND THE GRID. On the card: esp_timer and the grid that rules
- * (src/sync/Beat). On the bench (NMS_BANC_HOTE): the event's millisecond and a FIXED grid — 4/4 at
- * 120 bpm from t = 0, the one the bench gives the web engine too (comparer.mjs). */
+/* WHERE clock(), grid(), tactus() AND cue() READ THE TIME (nidmi CUECAST_SPEC.md, appendix C). On the
+ * card: esp_timer, the master's time (src/sync/SharedClock), the grid that rules and the conductor's
+ * beats (src/sync/Beat), the sequencer's form (CueStore). On the bench (NMS_BANC_HOTE): the event's
+ * millisecond, no master (the master's time is the local one), a FIXED grid — 4/4 at 120 bpm from
+ * t = 0, the one the bench gives the web engine too (comparer.mjs) —, no conductor, no cue. */
 #ifndef NMS_BANC_HOTE
 #include <esp_timer.h>
-static int64_t clickNowUs(uint32_t) { return esp_timer_get_time(); }
-static bool clickGrid(int64_t nowUs, Beat::Grid& g) { return Beat::grid(nowUs, g); }
+#include "../sync/SharedClock.h"
+#include "CueStore.h"
+static int64_t clockNowUs(uint32_t) { return esp_timer_get_time(); }
+static int64_t clockMasterUs(int64_t localUs) { return SharedClock::toMasterUs(localUs); }
+static int64_t clockLocalUs(int64_t masterUs) { return SharedClock::toLocalUs(masterUs); }
+static bool clockGrid(int64_t nowUs, Beat::Grid& g) { return Beat::grid(nowUs, g); }
+static bool clockTap(int64_t afterUs, int64_t nowUs, Beat::Tap& t) { return Beat::nextTap(afterUs, nowUs, t); }
+static bool clockForm(uint32_t& seq, int& value, uint32_t& atMs) { return Cues::formEvent(seq, value, atMs); }
 #else
-static int64_t clickNowUs(uint32_t instantMs) { return (int64_t)instantMs * 1000; }
-static bool clickGrid(int64_t, Beat::Grid& g) { g = Beat::Grid(); g.beatUs = 500000.0; return true; }
+static int64_t clockNowUs(uint32_t instantMs) { return (int64_t)instantMs * 1000; }
+static int64_t clockMasterUs(int64_t localUs) { return localUs; }
+static int64_t clockLocalUs(int64_t masterUs) { return masterUs; }
+static bool clockGrid(int64_t, Beat::Grid& g) { g = Beat::Grid(); g.beatUs = 500000.0; return true; }
+static bool clockTap(int64_t, int64_t, Beat::Tap&) { return false; }
+static bool clockForm(uint32_t&, int&, uint32_t&) { return false; }
 #endif
 
 /* Le verrou des scripts : voir MappingEngine.h. Cree a l'initialisation
@@ -481,7 +493,8 @@ Source evaluerSource(const String& seg, const Evt& e, MappingEngine::Etat& st) {
      * APRES l'horloge — « metro(50) : r("bouton") : ... » — ce qui a le merite
      * de dire sa cadence dans le script. */
     if (e.type == Evt::Tick || e.type == Evt::Init) {
-        const bool horloge = (seg == "loadbang()") || seg.startsWith("metro(") || seg.startsWith("click(");
+        const bool horloge = (seg == "loadbang()") || seg.startsWith("metro(") || seg.startsWith("clock(") ||
+                             seg.startsWith("grid(") || seg.startsWith("tactus(") || seg.startsWith("cue(");
         if (!horloge) return non;
     }
 
@@ -586,20 +599,59 @@ Source evaluerSource(const String& seg, const Evt& e, MappingEngine::Etat& st) {
         noterIndice(st.metroProchain);
         return { 1.0f, true };
     }
-    /* click([n]) — n bangs per beat (1 by default, 16 at most) of the GRID THAT RULES: the master's
-     * measured cue when the card follows one, its own measured cue otherwise; silent without
-     * (PROPOSITION_HORLOGE.md §3). Its value: the subdivision's place in the bar, from 1 (1 = the
-     * first beat; with n = 2 in 4/4, 1..8). Unlike metro(), the beat that falls when the pipeline
-     * arms fires — the first beat of a cue is heard. To the loop's millisecond. The pipeline's
-     * metro fields hold the last subdivision fired (a source is one per pipeline). */
-    if (verbe(seg, "click", args)) {
+    /* ONE SOURCE PER LAYER OF CUECAST (nidmi CUECAST_SPEC.md, appendix C), beside metro(), which
+     * stays the card's own. Each is a clock source (Tick), to the loop's millisecond; the pipeline's
+     * metro fields hold what it fired last (a source is one per pipeline). */
+
+    /* clock(ms) — every `ms` of the MASTER's time (layer 0): at each multiple of `ms`, the same instant
+     * on every card. Without a master, on the card's own clock (it goes on, no longer aligned). Its
+     * value: the period's number on that clock (modulo 2^24) — k % 2 alternates alike everywhere. Like
+     * grid(), the period that falls as the pipeline arms (less than 20 ms ago) fires. */
+    if (verbe(seg, "clock", args)) {
+        if (e.type != Evt::Tick) return non;
+        const long ms = (long)valeurArg(args.length() ? args : String("0"));
+        if (ms <= 0) { st.metroArme = false; noterIndice(e.instant + 1); return non; }
+        const int64_t nowUs = clockNowUs(e.instant);
+        const int64_t m = clockMasterUs(nowUs);
+        const int64_t per = (int64_t)ms * 1000;
+        const int64_t k = m >= 0 ? m / per : -1;
+        /* When to look again: the next multiple, in local time. */
+        int64_t d = (clockLocalUs((k + 1) * per) - nowUs + 999) / 1000;
+        if (d < 1) d = 1;
+        if (d > 1000) d = 1000;
+        noterIndice(e.instant + (uint32_t)d);
+        if (k < 0) return non;
+        const uint32_t kk = (uint32_t)k;
+        if (!st.metroArme) {
+            st.metroArme = true;
+            const bool justFell = m - k * per < 20000;
+            st.metroProchain = justFell ? kk - 1 : kk;
+        }
+        if ((int32_t)(kk - st.metroProchain) <= 0) return non;
+        st.metroProchain = kk;
+        return { (float)(k % 16777216), true };
+    }
+    /* grid([n]) — n bangs per beat (1 by default, 16 at most) of the GRID THAT RULES (layer 1): the
+     * master's when it rules, the card's own measured cue otherwise; silent without (a cue without
+     * grid, a beaten grid). Its value: the subdivision's place in the bar, from 1 (1 = the first
+     * beat; with n = 2 in 4/4, 1..8). Unlike metro(), the beat that falls when the pipeline arms
+     * fires — the first beat of a cue is heard. */
+    if (verbe(seg, "grid", args)) {
         if (e.type != Evt::Tick) return non;
         long sub = args.length() ? (long)valeurArg(args) : 1;
         if (sub < 1) sub = 1;
         if (sub > 16) sub = 16;
-        const int64_t nowUs = clickNowUs(e.instant);
+        const int64_t nowUs = clockNowUs(e.instant);
         Beat::Grid g;
-        if (!clickGrid(nowUs, g)) { st.metroArme = false; noterIndice(e.instant + 20); return non; }
+        if (!clockGrid(nowUs, g)) {
+            st.metroArme = false;
+            /* A grid announced (a measured cue after silence): looked at again at its instant. */
+            int64_t d = g.changeUs > nowUs ? (g.changeUs - nowUs + 999) / 1000 : 20;
+            if (d < 1) d = 1;
+            if (d > 20) d = 20;
+            noterIndice(e.instant + (uint32_t)d);
+            return non;
+        }
         const double step = g.beatUs / (double)sub;
         const double el = (double)(nowUs - g.bar0Us);
         const int64_t k = el >= 0 ? (int64_t)floor(el / step) : -1;
@@ -623,6 +675,39 @@ Source evaluerSource(const String& seg, const Evt& e, MappingEngine::Etat& st) {
         st.metroProchain = (uint32_t)k;
         const int64_t perBar = (int64_t)g.num * sub;
         return { (float)(k % perBar + 1), true };
+    }
+    /* tactus() — each beat of the CONDUCTOR (layer 2), as soon as it is heard: never predicted, never
+     * subdivided (the beat exists once beaten). Its value: the beat's place in the bar, from 1; a free
+     * tactus (no bar): the beat's number. A beat heard too late (a quarter of a beat) is dropped. The
+     * metro fields hold the millisecond after the last beat fired. */
+    if (verbe(seg, "tactus", args)) {
+        if (e.type != Evt::Tick) return non;
+        const int64_t nowUs = clockNowUs(e.instant);
+        noterIndice(e.instant + 1);   // a beat may come at any millisecond
+        const uint32_t nowMs = (uint32_t)(nowUs / 1000);
+        if (!st.metroArme) { st.metroArme = true; st.metroProchain = nowMs - 50; }   // a beat 50 ms old is heard
+        /* After the stored millisecond (it wraps like any uint32 ms clock): strictly after the last beat. */
+        const int64_t afterUs = nowUs - (int64_t)(int32_t)(nowMs - st.metroProchain) * 1000;
+        Beat::Tap t;
+        if (!clockTap(afterUs, nowUs, t) || t.atUs > nowUs) return non;
+        st.metroProchain = (uint32_t)(t.atUs / 1000) + 1;
+        return { (float)(t.num ? t.beat + 1 : t.bar), true };
+    }
+    /* cue() — each start of a cue on this card (layer 3, the form it plays): its number, from 1; and
+     * 0 when the transport stops. A cue's own scripts hear the start that loaded them (it is noted
+     * after they are). The metro fields hold the last event's sequence number. */
+    if (verbe(seg, "cue", args)) {
+        if (e.type != Evt::Tick) return non;
+        noterIndice(e.instant + 1);
+        uint32_t seq, at; int value;
+        if (!clockForm(seq, value, at)) { st.metroArme = true; st.metroProchain = 0; return non; }
+        if (!st.metroArme) {
+            st.metroArme = true;
+            st.metroProchain = (e.instant - at < 200) ? seq - 1 : seq;   // a start just made: heard
+        }
+        if (seq == st.metroProchain) return non;
+        st.metroProchain = seq;
+        return { (float)value, true };
     }
     const bool note = (e.type == Evt::NoteOn || e.type == Evt::NoteOff);
     int f1, f2;
@@ -705,7 +790,8 @@ uint16_t evenementsDeSource(const String& seg) {
     // repondent qu'a leur propre battement, et le reste ne repond qu'hors horloge.
     if (seg == "loadbang()")         return M::masqueDe(Evt::Init);
     if (seg.startsWith("metro("))    return M::masqueDe(Evt::Tick);
-    if (seg.startsWith("click("))    return M::masqueDe(Evt::Tick);
+    if (seg.startsWith("clock(") || seg.startsWith("grid(") || seg.startsWith("tactus(") || seg.startsWith("cue("))
+                                     return M::masqueDe(Evt::Tick);
     if (estNombre(seg))              return horsHorloge;
     if (verbe(seg, "in", args) || verbe(seg, "inlet", args) || verbe(seg, "raw.in", args))
                                      return horsHorloge;

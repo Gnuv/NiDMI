@@ -1222,6 +1222,20 @@ static void direRefusRegistre(){
                       FluxRegistry::NAME_LENGTH, nom);
 }
 
+/* THE SHARED CLOCK, for the scripts (nidmi CUECAST_SPEC.md, appendix C), each turn of the loop:
+ * r("sys.clock") its state — 0 no master, 1 locking, 2 locked, 3 holdover —, said when it changes;
+ * r("sys.time") the master's time in seconds WITHIN ITS HOUR (0..3600): a float keeps a tenth of a
+ * millisecond there, and a phase whose period divides an hour goes on across the wrap. Without a
+ * master: the card's own time, like clock(). */
+static void publishClock(){
+    static int8_t said = -1;
+    const int8_t st = (int8_t)SharedClock::state();
+    if (st != said) { said = st; FluxRegistry::update("sys.clock", (float)st); }
+    const int64_t m = SharedClock::masterNowUs();
+    const int64_t hourUs = 3600LL * 1000000LL;
+    FluxRegistry::update("sys.time", (float)((double)(((m % hourUs) + hourUs) % hourUs) / 1e6));
+}
+
 static void publierEtatsCv(){
     float v;
     if (CvIo::takeInput(0, v))  FluxRegistry::update("sys.cv1", v);
@@ -2263,12 +2277,13 @@ void nidmi_loop() {
     nidmi_chrono("journal", tc);
     tc = nidmi_section("sd");
     if (upkeep) SdCard::service();  // la carte SD : reprise, carte perdue, annonce (elle se limite a 250 ms)
-    /* The shared clock (PROPOSITION_HORLOGE.md): UDP 8010 opened once an interface exists (asked
-     * once a second from 3 s on), then the beacons drained and fitted. A few µs a turn. */
+    /* The shared clock (NiDMI Cuecast, CUECAST_SPEC.md): UDP 8010 opened once an interface exists
+     * (asked once a second from 3 s on), then the beacons drained into the core. A few µs a turn. */
     static bool syncOpen = false;
     static uint32_t syncAsked = 0;
     if (!syncOpen && millis() > 3000 && millis() - syncAsked > 1000) { syncAsked = millis(); syncOpen = SharedClock::begin(); }
     if (upkeep) SharedClock::service();   // the beacons are dated by lwIP: drained and fitted at the upkeep's pace
+    publishClock();                       // sys.clock, sys.time: what the scripts read of it
     /* The card's beacon (§477): UDP 8011 opened like the clock's; then, at the upkeep's pace, an
      * answer to whoever called — nothing at all when nobody does. */
     static bool beaconOpen = false;

@@ -92,8 +92,10 @@ def fonctions_de_la_carte(source):
     transport = corps_de(source, "static void publierEtatsTransport(") or ""
     # Les CV de l'AMYboard, publies a chaque tour de boucle (MESURES §348).
     cv = corps_de(source, "static void publierEtatsCv(") or ""
+    # L'horloge partagee (Cuecast) : son etat et l'heure du maitre, a chaque tour de boucle.
+    horloge = corps_de(source, "static void publishClock(") or ""
     if envoi is None or lecture is None: return None
-    return dans_l_ordre(FORME_SYS_ENVOI, envoi), dans_l_ordre(FORME_SYS_LECTURE, lecture + transport + cv)
+    return dans_l_ordre(FORME_SYS_ENVOI, envoi), dans_l_ordre(FORME_SYS_LECTURE, lecture + transport + cv + horloge)
 
 def echappe(n):
     return n.replace('\\', '\\\\').replace('"', '\\"')

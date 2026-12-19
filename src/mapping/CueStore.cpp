@@ -1127,6 +1127,15 @@ static void _annoncer() {
 
 /* ── THE ARMED CUE (§431) ─────────────────────────────────────────────────── */
 /* The cue, applied now: its externals are there, or it waited long enough. */
+/* THE FORM, FOR cue() OF THE SCRIPTS (CUECAST_SPEC §8): each start of a cue (its number from 1) and
+ * each stop (0), with a sequence number and when — packed for the scripts, read lock-free. */
+portMUX_TYPE _formMux = portMUX_INITIALIZER_UNLOCKED;
+uint32_t _formSeq = 0; int _formValue = 0; uint32_t _formAtMs = 0;
+static void _noteForm(int value) {
+  portENTER_CRITICAL(&_formMux);
+  _formSeq++; _formValue = value; _formAtMs = millis();
+  portEXIT_CRITICAL(&_formMux);
+}
 static bool _allerMaintenant(int index, const Cue& c) {
   _pending = -1;
   _index = index;
@@ -1145,6 +1154,7 @@ static bool _allerMaintenant(int index, const Cue& c) {
   const uint32_t t0 = micros();
   _appliquer(c);
   Chronos::applicationCue.noter(micros() - t0);
+  _noteForm(index + 1);      // after its scripts are loaded: cue() of the cue's own scripts hears it
   _annoncer();
   return true;
 }
@@ -1280,6 +1290,7 @@ void arreter() {
   _releaseSortant = 0.0f;    // STOP fades out in 10 ms: the next PLAY releases nothing (§211)
   AudioEngine::couperSon();
   g_midiRouter.fixerTransport(false);   // idem : l'horloge des scripts s'arrete
+  _noteForm(0);
   _annoncer();
   Serial.println("[cues] arret");
 }
@@ -1363,7 +1374,7 @@ static void _serveMeter() {
   static bool gridMaster = false;
   const double gel = (double)(nowUs - g.bar0Us);
   const int64_t beat = gel >= 0 ? (int64_t)(gel / g.beatUs) : -1;
-  const double tickUs = g.beatUs * g.den / 96.0;                // 24 per quarter note
+  const double tickUs = Beat::midiTickUs(g);                    // 24 per quarter note
   if (g.master != gridMaster) {
     gridMaster = g.master; _beatSeen = beat;
     _clockSent = gel >= 0 ? (int64_t)(gel / tickUs) + 1 : 0;
@@ -1515,6 +1526,12 @@ bool meterGrid(int64_t& bar0Us, double& beatUs, uint8_t& num, uint8_t& den) {
   if (!g.on || g.beatUs <= 0.0) return false;
   bar0Us = g.t0; beatUs = g.beatUs; num = g.num; den = g.den;
   return true;
+}
+bool formEvent(uint32_t& seq, int& value, uint32_t& atMs) {
+  portENTER_CRITICAL(&_formMux);
+  seq = _formSeq; value = _formValue; atMs = _formAtMs;
+  portEXIT_CRITICAL(&_formMux);
+  return seq != 0;
 }
 String meterJson() {
   VerrouSeq verrou;

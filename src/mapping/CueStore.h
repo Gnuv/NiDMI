@@ -156,10 +156,13 @@ float restantSec();        // temps restant sur la cue courante (0 si infinie)
 float  elapsedSec();
 bool   goHeld();
 String meterJson();
-/* The measured cue that plays, for the grid of click() (src/sync/Beat): its first barline (local
+/* The measured cue that plays, for the grid of grid() (src/sync/Beat): its first barline (local
  * µs), one beat, its signature. False when none plays (stopped, paused, not measured). Lock-free:
  * a snapshot the sequencer publishes each turn — the scripts read it under their own lock. */
 bool   meterGrid(int64_t& bar0Us, double& beatUs, uint8_t& num, uint8_t& den);
+/* THE FORM, for cue() of the scripts: the latest start of a cue (`value` = its number from 1) or stop
+ * (0), its sequence number (0: none yet) and when (millis). Lock-free. */
+bool   formEvent(uint32_t& seq, int& value, uint32_t& atMs);
 
 /* THE POLYPHONY OF A BLOCK, live (MESURES §220) — the inspector bar's « Voix », for every engine:
  * the block's instrument in the cue that plays — its play-sf keyboard (1..8), its SFZ kit (1..32),
