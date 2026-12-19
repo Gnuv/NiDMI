@@ -79,8 +79,9 @@ int refresh(const char* fichier);
 // ── Audio task only ─────────────────────────────────────────────────────────
 void adopter();                       // block start: swap the proposed instruments, every engine
 bool notesArmees(uint8_t moteur);     // a cue routes notes to that engine
-void noteOn(uint8_t moteur, uint8_t note, uint8_t velo);
-void noteOff(uint8_t moteur, uint8_t note);
+void noteOn(uint8_t moteur, uint8_t note, uint8_t velo, uint8_t canal);
+void noteOff(uint8_t moteur, uint8_t note, uint8_t canal);
+void expression(uint8_t moteur, uint8_t canal, uint8_t note, uint8_t kind, uint8_t value);
 void toutEteindre(uint8_t moteur);    // its cue slot is emptied: its voices stop now (the output is silent)
 
 // ── The block's fader: the cue says which block asked for the kit, and its gain ──

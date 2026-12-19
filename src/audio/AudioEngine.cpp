@@ -152,20 +152,6 @@ static uint8_t nTouches = 0;
 static volatile uint32_t touchesDropped = 0;
 static portMUX_TYPE touchMux = portMUX_INITIALIZER_UNLOCKED;
 
-/* The audio task: after the block's notes (a note-on clears its voice's pressure; the pressure after it counts). */
-static void _applyTouches() {
-  if (!nTouches) return;
-  Touch t[TOUCHES_MAX];
-  portENTER_CRITICAL(&touchMux);
-  const uint8_t n = nTouches;
-  memcpy(t, touches, sizeof(Touch) * n);
-  nTouches = 0;
-  portEXIT_CRITICAL(&touchMux);
-  for (uint8_t i = 0; i < n; i++)
-    for (uint8_t s = 0; s < CUE_SLOTS; s++)
-      if (t[i].slots & (1u << s)) Instruments::expression(s, t[i].group, t[i].canal, t[i].note, t[i].kind, t[i].value);
-}
-
 
 struct Voix {
   bool  active   = false;
@@ -354,6 +340,34 @@ static uint8_t _groupOf(const CueSlot& c, uint32_t bloc) {
 static inline bool _forGroup(uint8_t group, const CueSlot& c, uint32_t bloc) {
   return group == GROUP_ALL || _groupOf(c, bloc) == group;
 }
+/* The audio task: after the block's notes (a note-on clears its voice's pressure; the pressure after it counts). */
+static void _applyTouches() {
+  if (!nTouches) return;
+  Touch t[TOUCHES_MAX];
+  portENTER_CRITICAL(&touchMux);
+  const uint8_t n = nTouches;
+  memcpy(t, touches, sizeof(Touch) * n);
+  nTouches = 0;
+  portEXIT_CRITICAL(&touchMux);
+  for (uint8_t i = 0; i < n; i++) {
+    const Touch& touch = t[i];
+    for (uint8_t s = 0; s < CUE_SLOTS; s++) {
+      if (!(touch.slots & (1u << s))) continue;
+      Instruments::expression(s, touch.group, touch.canal, touch.note, touch.kind, touch.value);
+      if (touch.kind == 1) continue;
+      const CueSlot& c = slots[s];
+      for (uint8_t k = 0; k < KITS_PER_SLOT; k++) {
+        const int8_t kit = c.kit[k];
+        if (kit >= 0 && _ecoute(c.kitCanal[k], touch.canal)
+            && _forGroup(touch.group, c, SfzStore::blocId((uint8_t)kit)))
+          SfzStore::expression((uint8_t)kit, touch.canal, touch.note, touch.kind,
+                               (uint8_t)(touch.value * 127.0f + 0.5f));
+      }
+    }
+  }
+}
+
+
 /* THE METERS OF THE OTHER INSTRUMENTS (MESURES §220): the SFZ kits (one meter per engine: one slot
  * holds it at a time, §234) and the audio input of each slot,
  * their peak since the last reading, after their gain — as a sample voice's (picG/picD), in int16
@@ -1264,8 +1278,8 @@ void appliquer(const Evenement& e) {
         const int8_t kit = c.kit[k];
         if (!(kit >= 0 && SfzStore::notesArmees((uint8_t)kit) && _ecoute(c.kitCanal[k], e.canal)
               && _forGroup(e.group, c, SfzStore::blocId((uint8_t)kit)))) continue;
-        if (e.velo == 0) SfzStore::noteOff((uint8_t)kit, e.note);
-        else             SfzStore::noteOn((uint8_t)kit, e.note, e.velo);
+        if (e.velo == 0) SfzStore::noteOff((uint8_t)kit, e.note, e.canal);
+        else             SfzStore::noteOn((uint8_t)kit, e.note, e.velo, e.canal);
       }
       /* EN MODE « SUR CUE », le clavier ne touche pas l'echantillon : c'est la cue
        * qui le declenche. La note est ABSORBEE quand meme — sans le retour plus

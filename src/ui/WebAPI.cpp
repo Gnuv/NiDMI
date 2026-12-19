@@ -13,6 +13,7 @@
 #include "../server/ServerCallbacks.h"
 #include "../components/ComponentRegistry.h"
 #include "../processors/TouchProcessor.h"
+#include <cstdio>
 #include <Preferences.h>
 #include <ESPAsyncWebServer.h>
 #include <AsyncWebSocket.h>
@@ -228,19 +229,39 @@ void onWsEvent(AsyncWebSocket *server, AsyncWebSocketClient *client, AwsEventTyp
          *   CC:<controleur>,<valeur>
          * Volontairement sans accusé de réception : une note perdue vaut mieux
          * qu'un aller-retour sur le chemin temps réel. */
+        // A browser-attached MIDI controller retains its member channel on the card.
+        if (message.startsWith("MIDI:")) {
+            int status, a, b;
+            if (sscanf(message.c_str() + 5, "%3d,%3d,%3d", &status, &a, &b) != 3 ||
+                status < 0x80 || status >= 0xF0 || a < 0 || a > 127 || b < 0 || b > 127) return;
+            const uint8_t c = (uint8_t)((status & 15) + 1);
+            switch (status & 0xF0) {
+            case 0x80: g_midiRouter.noteEntrante(c, a, b, true); break;
+            case 0x90: g_midiRouter.noteEntrante(c, a, b, b == 0); break;
+            case 0xA0: g_midiRouter.polytouchEntrant(c, a, b); break;
+            case 0xB0: g_midiRouter.ccEntrant(c, a, b); break;
+            case 0xD0: g_midiRouter.touchEntrant(c, a); break;
+            }
+            return;
+        }
         if (message.startsWith("NOTE_ON:")) {
             const String corps = message.substring(8);
             const int v = corps.indexOf(',');
             const int note = (v > 0 ? corps.substring(0, v) : corps).toInt();
             const int velo = (v > 0 ? corps.substring(v + 1).toInt() : 100);
-            if (note >= 0 && note <= 127) {
-                g_midiRouter.noteEntrante(1, (uint8_t)note, (uint8_t)constrain(velo, 1, 127), false);
+            const int c = v >= 0 ? corps.indexOf(',', v + 1) : -1;
+            const int canal = c >= 0 ? corps.substring(c + 1).toInt() : 1;
+            if (note >= 0 && note <= 127 && canal >= 1 && canal <= 16) {
+                g_midiRouter.noteEntrante((uint8_t)canal, (uint8_t)note, (uint8_t)constrain(velo, 1, 127), false);
             }
             return;
         }
         if (message.startsWith("NOTE_OFF:")) {
             const int note = message.substring(9).toInt();
-            if (note >= 0 && note <= 127) g_midiRouter.noteEntrante(1, (uint8_t)note, 0, true);
+            const int c = message.indexOf(',', 9);
+            const int canal = c >= 0 ? message.substring(c + 1).toInt() : 1;
+            if (note >= 0 && note <= 127 && canal >= 1 && canal <= 16)
+                g_midiRouter.noteEntrante((uint8_t)canal, (uint8_t)note, 0, true);
             return;
         }
 

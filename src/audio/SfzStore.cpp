@@ -727,7 +727,9 @@ void controle(uint8_t m, uint8_t cc, uint8_t valeur) {
   _ccRecus++;
 }
 
-void noteOn(uint8_t m, uint8_t note, uint8_t velo) {
+static uint8_t sfzChannel(uint8_t canal) { return canal ? (uint8_t)(canal - 1) : 0; }
+
+void noteOn(uint8_t m, uint8_t note, uint8_t velo, uint8_t canal) {
   sfz16_engine* eng = (m < MOTEURS) ? _engs[m] : nullptr;
   if (!velo || !eng) return;
   _notesRecues++;
@@ -737,18 +739,31 @@ void noteOn(uint8_t m, uint8_t note, uint8_t velo) {
   for (int i = 0; i < 128; i++) eng->cc[i] = _ccEntrant[m][i];
   eng->max_voices = _maxVoix[m];          // the kit's polyphony (§220)
   const uint32_t c0 = ESP.getCycleCount();
-  sfz16_note_on(eng, note, velo);
+  sfz16_note_on_ch(eng, sfzChannel(canal), note, velo);
   const uint32_t dc = ESP.getCycleCount() - c0;
   BlockLoads::add(1, _blocId[m], dc);     // its block's load, live (§235): the audio task plays the notes
   _costOnN++; _costOnKcyc += dc >> 10; if (dc > _costOnMax) _costOnMax = dc;
   _costBlockOn += dc; if (_costBlockNotes < 255) _costBlockNotes++;
 }
-void noteOff(uint8_t m, uint8_t note) { sfz16_engine* e = (m < MOTEURS) ? _engs[m] : nullptr; if (e) sfz16_note_off(e, note); }
+void noteOff(uint8_t m, uint8_t note, uint8_t canal) {
+  sfz16_engine* e = (m < MOTEURS) ? _engs[m] : nullptr;
+  if (e) sfz16_note_off_ch(e, sfzChannel(canal), note);
+}
+
+void expression(uint8_t m, uint8_t canal, uint8_t note, uint8_t kind, uint8_t value) {
+  sfz16_engine* e = (m < MOTEURS) ? _engs[m] : nullptr;
+  if (!e) return;
+  const uint8_t ch = sfzChannel(canal);
+  if (kind == 2) sfz16_midi(e, 0xB0 | ch, 74, value);
+  else if (note == AudioEngine::TOUCH_CHANNEL) sfz16_midi(e, 0xD0 | ch, value, 0);
+  else sfz16_midi(e, 0xA0 | ch, note, value);
+}
 /* Its cue slot is emptied, its output already silent (§212): the voices stop NOW — a release
  * tail left in the engine would ring in the next cue that takes it. */
 void toutEteindre(uint8_t m) {
   sfz16_engine* e = (m < MOTEURS) ? _engs[m] : nullptr;
   if (!e) return;
+  sfz16_all_notes_off(e);
   for (int i = 0; i < SFZ16_MAX_VOICES; i++) e->voices[i].active = 0;
 }
 

@@ -170,6 +170,8 @@ typedef struct {
     uint8_t  fil_type;             /* sfz16_fil_type                          */
     uint8_t  fil_keycenter;
     float    cutoff;               /* Hz, 0 = no filter                       */
+    int16_t  cutoff_cc74;          /* cents of per-channel slide              */
+    float    gain_cc74;            /* dB of per-channel slide                 */
     float    resonance;            /* dB (2-pole types)                       */
     int16_t  fil_keytrack;         /* cents per key from fil_keycenter        */
     int16_t  fil_veltrack;         /* cents at velocity 127                   */
@@ -210,6 +212,7 @@ typedef struct {
 typedef struct {
     uint8_t  active, note, velocity, releasing, held;
     uint8_t  stolen;              /* fading out over the engine's polyphony   */
+    uint8_t  channel, channel_pressure, poly_pressure, slide;
     uint32_t age;                 /* note-on order: the oldest is stolen      */
 
     const sfz16_region *region;
@@ -235,8 +238,18 @@ typedef struct {
     uint8_t  fil;                 /* sfz16_fil_type + 1, 0 = no filter       */
     float    fa1, fa2, fa3, fk;   /* the filter's coefficients, set at the note */
     float    fs[4];               /* its state: two per channel              */
+    float    cutoff_slide;         /* smoothed CC74 value for the filter     */
+    float    slide_gain;
+    uint8_t  gain_slide;
     float    xfcc_inc;            /* this block's CC-crossfade ramp step     */
 } sfz16_voice_state;
+
+/* Held MIDI notes are sparse even when the instrument listens to all 16 channels. */
+typedef struct {
+    float roll;
+    uint16_t onset;
+    uint8_t channel, note, velocity, pressure;  /* velocity zero marks a free entry */
+} sfz16_key;
 
 typedef struct {
     sfz16_instrument *inst;         /* current instrument, NULL = silent       */
@@ -247,12 +260,9 @@ typedef struct {
     uint8_t           cc[128];      /* CC state survives instrument swaps     */
     float             host_sample_rate;
 
-    /* The keys, for trigger=release / first / legato and rt_decay (§437): 400 bytes, not 900 —
-     * the engine is internal RAM on the card. */
-    uint8_t           key_down[16];  /* one bit per key                       */
-    uint8_t           key_vel[128];  /* the velocity of its note-on           */
-    uint16_t          key_on[128];   /* when: the frame clock / 256 (5.3 ms; wraps at 349 s) */
-    uint32_t          frames;        /* frames rendered, the clock of key_on   */
+    sfz16_key         keys[128];
+    uint8_t           channel_pressure[16], slide[16];
+    uint32_t          frames;        /* key onset uses this clock / 256 */
 } sfz16_engine;
 
 /* ── Public API ──────────────────────────────────────────────────────────── */
@@ -288,6 +298,10 @@ void sfz16_set_instrument(sfz16_engine *eng, sfz16_instrument *inst);
  * trigger release / release_key, at the note-on's velocity, rt_decay taken off for the time it was held. */
 void sfz16_note_on(sfz16_engine *eng, uint8_t note, uint8_t velocity);
 void sfz16_note_off(sfz16_engine *eng, uint8_t note);
+void sfz16_note_on_ch(sfz16_engine *eng, uint8_t channel, uint8_t note, uint8_t velocity);
+void sfz16_note_off_ch(sfz16_engine *eng, uint8_t channel, uint8_t note);
+/* Raw MIDI bytes. Channel is zero-based as in the status byte. */
+void sfz16_midi(sfz16_engine *eng, uint8_t status, uint8_t a, uint8_t b);
 void sfz16_all_notes_off(sfz16_engine *eng);
 /* The CC state is read at the note (locc/hicc gates, CC crossfades) AND at
  * each render (CC crossfades follow the controller): keep eng->cc current. */

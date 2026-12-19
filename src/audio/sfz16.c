@@ -299,7 +299,7 @@ static int apply_opcode(sfz16_instrument *inst, sfz16_region *t,
     } else if ((!strncmp(key, "xfin_locc", 9) || !strncmp(key, "xfin_hicc", 9))
                && isdigit((unsigned char)key[9])) {
         int cc = atoi(key + 9);
-        if (cc >= 0 && cc < 128) {
+        if ((cc >= 0 && cc < 128) || cc == 129 || cc == 130) {
             int slot = xf_cc_slot(t, cc);
             if (slot < 0) {
                 snprintf(err, err_len, "trop de controleurs xfin/xfout distincts (max %d)",
@@ -312,7 +312,7 @@ static int apply_opcode(sfz16_instrument *inst, sfz16_region *t,
     } else if ((!strncmp(key, "xfout_locc", 10) || !strncmp(key, "xfout_hicc", 10))
                && isdigit((unsigned char)key[10])) {
         int cc = atoi(key + 10);
-        if (cc >= 0 && cc < 128) {
+        if ((cc >= 0 && cc < 128) || cc == 129 || cc == 130) {
             int slot = xf_cc_slot(t, cc);
             if (slot < 0) {
                 snprintf(err, err_len, "trop de controleurs xfin/xfout distincts (max %d)",
@@ -361,6 +361,11 @@ static int apply_opcode(sfz16_instrument *inst, sfz16_region *t,
         else if (!strcmp(val, "bpf_2p")) t->fil_type = SFZ16_FIL_BPF_2P;
         else if (!strcmp(val, "brf_2p")) t->fil_type = SFZ16_FIL_BRF_2P;
         else { t->fil_type = SFZ16_FIL_UNSUPPORTED; goto unknown; }   /* lpf_4p, pkf_2p…: unfiltered, SAID */
+    } else if (!strcmp(key, "gain_cc74") || !strcmp(key, "volume_cc74")
+               || !strcmp(key, "gain_oncc74") || !strcmp(key, "volume_oncc74")) {
+        t->gain_cc74 = fminf(48.0f, fmaxf(-144.0f, (float)atof(val)));
+    } else if (!strcmp(key, "cutoff_cc74") || !strcmp(key, "cutoff_oncc74")) {
+        t->cutoff_cc74 = (int16_t)fminf(9600.0f, fmaxf(-9600.0f, (float)atof(val)));
     } else if (!strcmp(key, "cutoff")) {
         float v = (float)atof(val); t->cutoff = v < 0.0f ? 0.0f : v;
     } else if (!strcmp(key, "resonance")) {
@@ -571,6 +576,7 @@ void sfz16_set_instrument(sfz16_engine *eng, sfz16_instrument *inst) {
         const float rel = 0.003f;
         v->env_inc = -v->env / (rel * eng->host_sample_rate);
     }
+    if (eng->inst != inst) memset(eng->keys, 0, sizeof(eng->keys));
     eng->inst = inst;
 }
 
@@ -677,10 +683,12 @@ static float xf_vel_key(const sfz16_region *r, uint8_t note, uint8_t vel) {
          * xf_out(note, r->xfout_lokey, r->xfout_hikey, r->xf_keycurve);
 }
 
-static float xf_cc_gain(const sfz16_engine *eng, const sfz16_region *r) {
+static float xf_cc_gain(const sfz16_engine *eng, const sfz16_region *r,
+                        uint8_t channel_pressure, uint8_t poly_pressure) {
     float g = 1.0f;
     for (int i = 0; i < r->xf_cc_count; i++) {
-        const uint8_t v = eng->cc[r->xf_cc[i]];
+        const uint8_t cc = r->xf_cc[i];
+        const uint8_t v = cc == 129 ? channel_pressure : cc == 130 ? poly_pressure : eng->cc[cc];
         g *= xf_in (v, r->xfin_locc[i],  r->xfin_hicc[i],  r->xf_cccurve)
            * xf_out(v, r->xfout_locc[i], r->xfout_hicc[i], r->xf_cccurve);
     }
@@ -699,23 +707,50 @@ static void voice_release_in(sfz16_voice_state *v, float seconds, float sr) {
     v->env_inc = -v->env / (seconds * sr);
 }
 
-/* Is a key (not a switch key) down, other than `note`? For trigger=first / legato. */
-static int other_key_down(const sfz16_engine *eng, const sfz16_instrument *inst, uint8_t note) {
-    for (int k = 0; k < 128; k++) {
-        if (k == note || !(eng->key_down[k >> 3] & (1u << (k & 7)))) continue;
-        if (inst->sw_lokey >= 0 && k >= inst->sw_lokey && k <= inst->sw_hikey) continue;
+static sfz16_key *find_key(sfz16_engine *eng, uint8_t channel, uint8_t note, int insert) {
+    sfz16_key *free_key = NULL;
+    for (int i = 0; i < 128; i++) {
+        sfz16_key *key = &eng->keys[i];
+        if (key->velocity && key->channel == channel && key->note == note) return key;
+        if (!key->velocity && !free_key) free_key = key;
+    }
+    return insert ? free_key : NULL;
+}
+
+/* Is another key on this channel down, excluding switch keys? */
+static int other_key_down(const sfz16_engine *eng, const sfz16_instrument *inst,
+                          uint8_t channel, uint8_t note) {
+    for (int i = 0; i < 128; i++) {
+        const sfz16_key *key = &eng->keys[i];
+        if (!key->velocity || key->channel != channel || key->note == note) continue;
+        if (inst->sw_lokey >= 0 && key->note >= inst->sw_lokey && key->note <= inst->sw_hikey) continue;
         return 1;
     }
     return 0;
+}
+
+static void filter_coefficients(sfz16_voice_state *v, float sr) {
+    const sfz16_region *r = v->region;
+    const float cents = (float)r->fil_keytrack * ((float)v->note - r->fil_keycenter)
+                      + (float)r->fil_veltrack * v->velocity / 127.0f
+                      + (float)r->cutoff_cc74 * v->cutoff_slide / 127.0f;
+    const float fc = fminf(0.49f * sr, fmaxf(5.0f, r->cutoff * powf(2.0f, cents / 1200.0f)));
+    const float g = tanf(3.14159265f * fc / sr);
+    if (r->fil_type == SFZ16_FIL_LPF_1P || r->fil_type == SFZ16_FIL_HPF_1P) {
+        v->fa1 = g / (1.0f + g);
+    } else {
+        v->fa1 = 1.0f / (1.0f + g * (g + v->fk));
+        v->fa2 = g * v->fa1;
+        v->fa3 = g * v->fa2;
+    }
 }
 
 /* Starts the voices of every region `note` reaches in this phase: at the note-on (release = 0: trigger
  * attack, first or legato) or at the note-off (release = 1: trigger release / release_key, the note-on's
  * velocity, `held_s` seconds held for rt_decay). Returns whether one started. */
 static int fire_regions(sfz16_engine *eng, sfz16_instrument *inst, uint8_t note, uint8_t velocity,
-                        int release, int others_down, float held_s) {
-    /* [0, 1): hirand=1 takes the top of the range (rand()/RAND_MAX reached 1.0 and lost it) */
-    const float roll = (float)((double)rand() / ((double)RAND_MAX + 1.0));
+                        int release, int others_down, float held_s, float roll,
+                        uint8_t channel, uint8_t poly_pressure) {
     int any_fired = 0;
     for (int r = 0; r < inst->region_count; r++) {
         const sfz16_region *reg = &inst->regions[r];
@@ -740,8 +775,14 @@ static int fire_regions(sfz16_engine *eng, sfz16_instrument *inst, uint8_t note,
          * A sustained layer therefore does not fade in by moving the CC after
          * the note — a hit, the case this is for, is the same either way. */
         const float xf_static = xf_vel_key(reg, note, velocity);
-        const float xf_dyn    = xf_cc_gain(eng, reg);
-        if (xf_static <= 0.0f || xf_dyn <= 0.0f) continue;
+        const uint8_t channel_pressure = eng->channel_pressure[channel];
+        const float xf_dyn = xf_cc_gain(eng, reg, channel_pressure, poly_pressure);
+        if (xf_static <= 0.0f) continue;
+        if (xf_dyn <= 0.0f) {
+            int pressure_fade = 0;
+            for (int i = 0; i < reg->xf_cc_count; i++) pressure_fade |= reg->xf_cc[i] >= 129;
+            if (!pressure_fade) continue;
+        }
 
         /* exclusion groups: the choked voice leaves as ITS region says */
         if (reg->group != 0) {
@@ -765,7 +806,7 @@ static int fire_regions(sfz16_engine *eng, sfz16_instrument *inst, uint8_t note,
                 sfz16_voice_state *oldest = NULL;
                 for (int i = 0; i < SFZ16_MAX_VOICES; i++) {
                     sfz16_voice_state *ov = &eng->voices[i];
-                    if (!ov->active || ov->releasing || ov->note != note || !ov->region
+                    if (!ov->active || ov->releasing || ov->note != note || ov->channel != channel || !ov->region
                         || ov->region->group != reg->group) continue;
                     n++;
                     if (!oldest || ov->age < oldest->age) oldest = ov;
@@ -779,6 +820,13 @@ static int fire_regions(sfz16_engine *eng, sfz16_instrument *inst, uint8_t note,
         sfz16_voice_state *v = alloc_voice(eng);
         v->active = 1;
         v->note = note;
+        v->channel = channel;
+        v->poly_pressure = poly_pressure;
+        v->channel_pressure = channel_pressure;
+        v->slide = eng->slide[channel];
+        v->cutoff_slide = v->slide;
+        v->gain_slide = v->slide;
+        v->slide_gain = reg->gain_cc74 ? powf(10.0f, reg->gain_cc74 * v->slide / (20.0f * 127.0f)) : 1.0f;
         v->velocity = velocity;
         v->releasing = 0;
         v->held = release ? 0 : 1;   /* a release-triggered voice plays out its sample: no note-off for it */
@@ -826,7 +874,7 @@ static int fire_regions(sfz16_engine *eng, sfz16_instrument *inst, uint8_t note,
                        - (release ? reg->rt_decay * held_s : 0.0f);
         float vol_lin  = powf(10.0f, vol_db / 20.0f);
         v->amp = vel_gain * vol_lin * xf_static;
-        v->xfcc = xf_dyn;
+        v->xfcc = xf_dyn * v->slide_gain;
 
         float p = reg->pan; if (p < -100.0f) p = -100.0f; if (p > 100.0f) p = 100.0f;
         float theta = (p + 100.0f) / 200.0f * 1.57079633f;
@@ -840,27 +888,12 @@ static int fire_regions(sfz16_engine *eng, sfz16_instrument *inst, uint8_t note,
             v->release_after_attack = 0;
         }
 
-        /* the region's filter (§437): coefficients once, at the note */
         v->fil = 0;
         if (reg->cutoff > 0.0f && reg->fil_type != SFZ16_FIL_UNSUPPORTED) {
-            const float cents = (float)reg->fil_keytrack * ((float)note - (float)reg->fil_keycenter)
-                              + (float)reg->fil_veltrack * (float)velocity / 127.0f;
-            float fc = reg->cutoff * powf(2.0f, cents / 1200.0f);
-            const float nyq = 0.49f * eng->host_sample_rate;
-            if (fc < 5.0f) fc = 5.0f;
-            if (fc > nyq) fc = nyq;
-            const float g = tanf(3.14159265f * fc / eng->host_sample_rate);
             v->fil = (uint8_t)(reg->fil_type + 1);
-            if (reg->fil_type == SFZ16_FIL_LPF_1P || reg->fil_type == SFZ16_FIL_HPF_1P) {
-                v->fa1 = g / (1.0f + g);                            /* one-pole, trapezoidal */
-            } else {
-                /* state-variable, trapezoidal (Zavalishin): stable when it moves; 0 dB = Butterworth */
-                const float q = 0.70710678f * powf(10.0f, reg->resonance / 20.0f);
-                v->fk  = 1.0f / q;
-                v->fa1 = 1.0f / (1.0f + g * (g + v->fk));
-                v->fa2 = g * v->fa1;
-                v->fa3 = g * v->fa2;
-            }
+            if (reg->fil_type != SFZ16_FIL_LPF_1P && reg->fil_type != SFZ16_FIL_HPF_1P)
+                v->fk = 1.0f / (0.70710678f * powf(10.0f, reg->resonance / 20.0f));
+            filter_coefficients(v, eng->host_sample_rate);
             v->fs[0] = v->fs[1] = v->fs[2] = v->fs[3] = 0.0f;
         }
 
@@ -882,9 +915,11 @@ static int fire_regions(sfz16_engine *eng, sfz16_instrument *inst, uint8_t note,
     return any_fired;
 }
 
-void sfz16_note_on(sfz16_engine *eng, uint8_t note, uint8_t velocity) {
+void sfz16_note_on_ch(sfz16_engine *eng, uint8_t channel, uint8_t note, uint8_t velocity) {
     sfz16_instrument *inst = eng->inst;
+    channel &= 15;
     note &= 127;
+    if (!velocity) { sfz16_note_off_ch(eng, channel, note); return; }
     if (!inst) return;
 
     /* a key of the switch range chooses the regions' state (sw_last); it
@@ -899,7 +934,7 @@ void sfz16_note_on(sfz16_engine *eng, uint8_t note, uint8_t velocity) {
        hit in 5 ms and left only itself ("the sounds get sucked away") */
     for (int i = 0; i < SFZ16_MAX_VOICES; i++) {
         sfz16_voice_state *v = &eng->voices[i];
-        if (v->active && v->note == note && v->held && velocity >= v->velocity) {
+        if (v->active && v->note == note && v->channel == channel && v->held && velocity >= v->velocity) {
             v->held = 0;
             v->releasing = 1;
             v->env_stage = S16_ENV_RELEASE;
@@ -908,20 +943,22 @@ void sfz16_note_on(sfz16_engine *eng, uint8_t note, uint8_t velocity) {
         }
     }
 
-    const int others = other_key_down(eng, inst, note);
-    const int any_fired = fire_regions(eng, inst, note, velocity, 0, others, 0.0f);
+    const int others = other_key_down(eng, inst, channel, note);
+    /* Keep the same draw for the note's release and stay below hirand=1 even after rounding. */
+    const float roll = fminf((float)((double)rand() / ((double)RAND_MAX + 1.0)), 0x1.fffffep-1f);
+    const int any_fired = fire_regions(eng, inst, note, velocity, 0, others, 0.0f, roll, channel, 0);
     if (any_fired || inst->seq_counter[note]) inst->seq_counter[note]++;
 
-    eng->key_down[note >> 3] |= (uint8_t)(1u << (note & 7));
-    eng->key_vel[note] = velocity;
-    eng->key_on[note]  = (uint16_t)(eng->frames >> 8);
+    sfz16_key *key = find_key(eng, channel, note, 1);
+    if (key) *key = (sfz16_key){roll, (uint16_t)(eng->frames >> 8), channel, note, velocity, 0};
 }
 
-void sfz16_note_off(sfz16_engine *eng, uint8_t note) {
+void sfz16_note_off_ch(sfz16_engine *eng, uint8_t channel, uint8_t note) {
+    channel &= 15;
     note &= 127;
     for (int i = 0; i < SFZ16_MAX_VOICES; i++) {
         sfz16_voice_state *v = &eng->voices[i];
-        if (!v->active || v->note != note || !v->held) continue;
+        if (!v->active || v->note != note || v->channel != channel || !v->held) continue;
         v->held = 0;
         if (v->region->loop_mode == SFZ16_LOOP_ONESHOT) continue;
         if (v->wait > 0) {                /* still in its delay: it sounds, then leaves at the top of its attack */
@@ -936,18 +973,53 @@ void sfz16_note_off(sfz16_engine *eng, uint8_t note) {
     }
 
     /* the release matter (trigger=release): at the note-on's velocity, quieter the longer it was held */
-    const uint8_t bit = (uint8_t)(1u << (note & 7));
-    if (!(eng->key_down[note >> 3] & bit)) return;      /* no note-on seen: nothing to release */
-    eng->key_down[note >> 3] &= (uint8_t)~bit;
+    sfz16_key *key = find_key(eng, channel, note, 0);
+    if (!key) return;
+    const uint8_t velocity = key->velocity;
+    key->velocity = 0;
     sfz16_instrument *inst = eng->inst;
     if (!inst) return;
-    const uint16_t held_units = (uint16_t)((uint16_t)(eng->frames >> 8) - eng->key_on[note]);
+    const uint16_t held_units = (uint16_t)((uint16_t)(eng->frames >> 8) - key->onset);
     const float held_s = (float)held_units * 256.0f / eng->host_sample_rate;
-    fire_regions(eng, inst, note, eng->key_vel[note], 1, 0, held_s);
+    fire_regions(eng, inst, note, velocity, 1, 0, held_s, key->roll, channel, key->pressure);
+}
+
+void sfz16_note_on(sfz16_engine *eng, uint8_t note, uint8_t velocity) {
+    sfz16_note_on_ch(eng, 0, note, velocity);
+}
+
+void sfz16_note_off(sfz16_engine *eng, uint8_t note) {
+    sfz16_note_off_ch(eng, 0, note);
+}
+
+void sfz16_midi(sfz16_engine *eng, uint8_t status, uint8_t a, uint8_t b) {
+    const uint8_t channel = status & 15, type = status & 0xF0;
+    a &= 127;
+    b &= 127;
+    if (type == 0x90) { sfz16_note_on_ch(eng, channel, a, b); return; }
+    if (type == 0x80) { sfz16_note_off_ch(eng, channel, a); return; }
+    if (type == 0xB0) {
+        sfz16_cc(eng, a, b);
+        if (a == 123 || a == 120) { sfz16_all_notes_off(eng); return; }
+        if (a != 74) return;
+        eng->slide[channel] = b;
+    } else if (type == 0xD0) {
+        eng->channel_pressure[channel] = a;
+    } else if (type == 0xA0) {
+        sfz16_key *key = find_key(eng, channel, a, 0);
+        if (key) key->pressure = b;
+    } else return;
+    for (int i = 0; i < SFZ16_MAX_VOICES; i++) {
+        sfz16_voice_state *v = &eng->voices[i];
+        if (!v->active || !v->held || v->channel != channel) continue;
+        if (type == 0xB0) v->slide = b;
+        else if (type == 0xD0) v->channel_pressure = a;
+        else if (v->note == a) v->poly_pressure = b;
+    }
 }
 
 void sfz16_all_notes_off(sfz16_engine *eng) {
-    memset(eng->key_down, 0, sizeof(eng->key_down));   /* no release matter for a panic */
+    memset(eng->keys, 0, sizeof(eng->keys));   /* no release matter for a panic */
     for (int i = 0; i < SFZ16_MAX_VOICES; i++) {
         sfz16_voice_state *v = &eng->voices[i];
         if (!v->active) continue;
@@ -1137,9 +1209,18 @@ void sfz16_render(sfz16_engine *eng, float *out_l, float *out_r, uint32_t frames
 
         /* CC crossfade: its new value ramps over the block (no zipper) */
         v->xfcc_inc = 0.0f;
-        if (reg->xf_cc_count) {
-            const float target = xf_cc_gain(eng, reg);
+        if (reg->gain_cc74 && v->gain_slide != v->slide) {
+            v->gain_slide = v->slide;
+            v->slide_gain = powf(10.0f, reg->gain_cc74 * v->slide / (20.0f * 127.0f));
+        }
+        if (reg->xf_cc_count || reg->gain_cc74) {
+            const float target = xf_cc_gain(eng, reg, v->channel_pressure, v->poly_pressure) * v->slide_gain;
             v->xfcc_inc = (target - v->xfcc) / (float)(frames ? frames : 1);
+        }
+        if (v->fil && reg->cutoff_cc74 && v->cutoff_slide != v->slide) {
+            const float delta = v->slide - v->cutoff_slide;
+            v->cutoff_slide += fabsf(delta) < 0.25f ? delta : delta * fminf(1.0f, frames / (0.012f * sr));
+            filter_coefficients(v, sr);
         }
 
         switch (v->fil * 2 + (s->channels == 2)) {
