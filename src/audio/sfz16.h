@@ -176,6 +176,7 @@ typedef struct {
     int16_t  fil_keytrack;         /* cents per key from fil_keycenter        */
     int16_t  fil_veltrack;         /* cents at velocity 127                   */
 
+    uint8_t  mono;                 /* width=0: a stereo sample is folded      */
     int16_t  sample_index;         /* filled by sfz16_link, -1 until then     */
 } sfz16_region;
 
@@ -279,6 +280,13 @@ void sfz16_init(sfz16_instrument *inst, float host_sample_rate);
  * NULL. */
 int sfz16_parse(sfz16_instrument *inst, const char *text, size_t len,
                 sfz16_report *rep, char *err, size_t err_len);
+
+/* MONO (the SFZ opcode width=0). The host folds the sample when it fills it: half the memory, half the
+ * reading. sfz16_wants_mono: every region that names this sample says so — a sample one of them wants in
+ * stereo stays stereo for all. sfz16_fold: (left + right) / 2, the level a centred sound had (the two
+ * layouts go through the same pan gains); `mono` may be `stereo` itself. */
+int  sfz16_wants_mono(const sfz16_instrument *inst, int sample);
+void sfz16_fold(int16_t *mono, const int16_t *stereo, uint32_t frames);
 
 /* Refuses (naming it in `err`) if a sample still has no data — a missing
  * file on the card, not silence. */

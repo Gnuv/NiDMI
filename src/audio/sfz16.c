@@ -209,6 +209,10 @@ static int apply_opcode(sfz16_instrument *inst, sfz16_region *t,
         t->ampeg_decay = (float)atof(val);
     } else if (!strcmp(key, "ampeg_sustain")) {
         t->ampeg_sustain = (float)atof(val) / 100.0f;
+    } else if (!strcmp(key, "width")) {
+        const float w = (float)atof(val);
+        t->mono = w == 0.0f;                      /* 100: as recorded; between the two: named, played at 100 */
+        if (w != 0.0f && w != 100.0f) goto unknown;
     } else if (!strcmp(key, "pan")) {
         t->pan = (float)atof(val);
     } else if (!strcmp(key, "transpose")) {
@@ -536,6 +540,21 @@ int sfz16_parse(sfz16_instrument *inst, const char *text, size_t len,
     if (inst->sw_lokey >= 0 && inst->sw_hikey < 0) inst->sw_hikey = inst->sw_lokey;
     if (inst->sw_hikey >= 0 && inst->sw_lokey < 0) inst->sw_lokey = inst->sw_hikey;
     return 0;
+}
+
+int sfz16_wants_mono(const sfz16_instrument *inst, int sample) {
+    int named = 0;
+    for (int r = 0; r < inst->region_count; r++) {
+        if (inst->regions[r].sample_index != sample) continue;
+        if (!inst->regions[r].mono) return 0;
+        named = 1;
+    }
+    return named;
+}
+
+void sfz16_fold(int16_t *mono, const int16_t *stereo, uint32_t frames) {
+    for (uint32_t i = 0; i < frames; i++)
+        mono[i] = (int16_t)(((int32_t)stereo[2 * i] + stereo[2 * i + 1]) / 2);
 }
 
 int sfz16_link(sfz16_instrument *inst, char *err, size_t err_len) {
