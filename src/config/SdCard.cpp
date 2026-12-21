@@ -523,8 +523,9 @@ void _read(String& reason) {
   const size_t n = f.size();
   const size_t max = String(_jobPath).endsWith(".sfz") ? READ_SFZ_MAX : READ_WAV_MAX;
   if (n > max) { f.close(); reason = "fichier trop gros pour etre servi (" + String((unsigned)(max / 1024)) + " Ko au plus)"; return; }
-  /* 1 MB of PSRAM stays free, as for the clips' heads (SdStream): the kits and the sounds come first. */
-  uint8_t* b = heap_caps_get_free_size(MALLOC_CAP_SPIRAM) > n + 1024 * 1024
+  /* 256 KB of PSRAM stay free: this buffer lives for one request. 1 MB of margin refused the text and
+   * the sounds of a kit to its editor as soon as the kit was in memory (§490). */
+  uint8_t* b = heap_caps_get_free_size(MALLOC_CAP_SPIRAM) > n + 256 * 1024
              ? (uint8_t*)heap_caps_malloc(n ? n : 1, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) : nullptr;
   if (!b) { f.close(); reason = "memoire : la PSRAM de la carte est pleine"; return; }
   size_t lus = 0;

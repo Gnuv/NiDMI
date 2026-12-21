@@ -334,6 +334,24 @@ void arreterEchantillon(bool listesComprises = true);
  * how long the WHOLE sound lasts. False, with the reason: absent, or refused at its arrival. */
 bool previewSound(const char* name, uint32_t startMs, uint32_t& durationMs, String& reason);
 void stopPreview();
+/* A SOUND THE CARD DOES NOT HOLD, heard on its outputs (MESURES §490): the sound editor of the app sends
+ * what it hears — a selection, an effect being tried — and the card plays it on the listening path's
+ * terms: after the STOP's gate, outside the cues. PSRAM only, nothing is kept: the memory goes back once
+ * it is over. `startListening` takes `buf` over (allocated by listenBuffer, its PCM filled in). */
+struct ListenBuffer {
+  uint32_t frames, rate;      // of the PCM, 16-bit, interleaved
+  uint8_t  channels;
+  bool     loop, keep;        // keep: goes on from where the one before it was (an equalizer being turned)
+  int16_t  pcm[1];
+};
+constexpr size_t LISTEN_MAX = 2 * 1024 * 1024;       // bytes of PCM
+ListenBuffer* listenBuffer(size_t pcmBytes);         // null: no room (256 KB of PSRAM always stay free)
+void startListening(ListenBuffer* buf);
+void stopListening();
+void serviceListening();                             // the loop: gives the memory back
+/* THE KIT EDITOR IS OPEN, the transport stopped: the kit it armed answers the keys all the same. The next
+ * STOP ends it (the app asks again); a cue does not need it. */
+void listenToKit(bool on);
 /* A measured cue's click (§329): one short blip in the next audio block, higher and louder for the
  * first beat of a bar. From any task: it only leaves a byte. */
 void click(bool accent);

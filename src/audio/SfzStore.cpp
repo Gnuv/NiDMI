@@ -492,7 +492,19 @@ static bool _placeAVenir() {
  * that cue), given to no engine — and the one it plays, when its list is said before its wish (the
  * cue says it first: CueStore). Loaded here, after the wishes and after what left freed its room.
  * No room while a leaving kit is still in memory: it waits, like a wish (said "attente", tried at
- * the next ask); any other refusal is said like the others (status `erreur`, NIDMI_SFZ:refus). */
+ * the next ask); any other refusal is said like the others (status `erreur`, NIDMI_SFZ:refus).
+ * One refused for room is not read again until there is more room than then (§490): every ask of any
+ * kit read it anew — 4 s of SD, and the PSRAM it took meanwhile refused the sounds of the kit edited. */
+static char   _sansPlace[CHEMIN_MAX] = "";
+static size_t _librePourLui = 0;
+static size_t _psramLibre() { return heap_caps_get_free_size(MALLOC_CAP_SPIRAM); }
+static void _noterSansPlace(const char* chemin, Manque manque, size_t libre) {
+  if (manque == RIEN) return;
+  strlcpy(_sansPlace, chemin, sizeof _sansPlace); _librePourLui = libre;
+}
+static bool _toujoursSansPlace(const char* chemin) {
+  return !strcmp(chemin, _sansPlace) && _psramLibre() < _librePourLui + 64 * 1024;
+}
 static void _prechargerEmployes() {
   if (!_csvMemo || !_csvMemo[0] || !SdCard::mounted()) return;
   const char* p = _csvMemo;
@@ -502,10 +514,11 @@ static void _prechargerEmployes() {
     char chemin[CHEMIN_MAX];
     if (n > 0 && n < sizeof chemin) {
       memcpy(chemin, p, n); chemin[n] = 0;
-      if (_instrDe(chemin) < 0 && !strstr(chemin, "..")) {
+      if (_instrDe(chemin) < 0 && !strstr(chemin, "..") && !_toujoursSansPlace(chemin)) {
         _annoncer("charge", chemin);
         String raison; Manque manque = RIEN;
         const uint32_t t0 = millis();
+        const size_t libre = _psramLibre();
         if (_obtenir(chemin, raison, manque) >= 0) {
           _dernierMs = millis() - t0;
           NIDMI_WEB_LOG("[sfz] %s pret en %lu ms (kit de la cue)", chemin, (unsigned long)_dernierMs);
@@ -515,6 +528,7 @@ static void _prechargerEmployes() {
           _annoncer("attente", chemin);
         } else {
           NIDMI_WEB_LOG("[sfz] %s refuse : %s", chemin, raison.c_str());
+          _noterSansPlace(chemin, manque, libre);
           _poserErreur(raison);
           _annoncer("refus", chemin);
         }
@@ -547,6 +561,7 @@ void servir() {
       if (froid) _annoncer("charge", voeu);
       String raison; Manque manque = RIEN;
       const uint32_t t0 = millis();
+      const size_t libre = _psramLibre();
       const int j = _obtenir(voeu, raison, manque);
       if (j >= 0 && froid) _dernierMs = millis() - t0;   // a kit found in memory says nothing of a load
       /* NO ROOM while a kit that is leaving is still in memory: the wish waits, said "attente" (not
@@ -565,6 +580,7 @@ void servir() {
       } else {
         NIDMI_WEB_LOG("[sfz] %s refuse : %s", voeu, raison.c_str());
         if (courant) _annoncer("refus", voeu);
+        _noterSansPlace(voeu, manque, libre);
       }
     }
     /* The housekeeping skips the PLAYING instrument, and the audio task adopts a

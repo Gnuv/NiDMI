@@ -1503,6 +1503,7 @@ static void wifiBoucle(){
      * construction (rien a dire en regime normal). */
     {
         uint32_t rendu = 0;
+        AudioEngine::serviceListening();
         const uint32_t pire = AudioEngine::pireBlocEtRaz(&rendu);
         {
             // Les compteurs du son, en memoire RTC : un redemarrage ne les efface plus (§162).

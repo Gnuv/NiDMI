@@ -539,6 +539,13 @@ void setupAudioAPI(AsyncWebServer& server) {
     server.on("/api/audio/sfz", HTTP_POST, [](AsyncWebServerRequest *request){
         const String chemin = request->hasParam("sfz", true)
                             ? request->getParam("sfz", true)->value() : String("");
+        /* `listen=1`: the kit editor plays it even when the transport is stopped (§490); `listen=0`: it
+         * closed. Preparation: not in the live lock, where only the kit itself is a gesture. */
+        const bool listen = request->hasParam("listen", true) && request->getParam("listen", true)->value() == "1";
+        if (request->hasParam("listen", true)) {
+            AudioEngine::listenToKit(listen && !Live::verrouille());
+            if (!listen) { request->send(200, "application/json", "{\"status\":\"ok\"}"); return; }
+        }
         if (!AudioEngine::samplerActif()) {
             String raison;
             if (!AudioEngine::setSampler("", raison)) {
@@ -624,6 +631,47 @@ void setupAudioAPI(AsyncWebServer& server) {
         request->send(200, "application/json",
             "{\"status\":\"ok\",\"name\":\"" + SfzStore::echapper(name) + "\",\"duration_ms\":" + String(ms) + "}");
     });
+
+    /* A SOUND THE APP SENDS (MESURES §490): its sound editor heard on the card's outputs. The body is the
+     * PCM itself, 16 bits little-endian interleaved (application/octet-stream), 2 MB at most, copied to
+     * PSRAM as it arrives; `rate=`, `channels=1|2`, `loop=1`, `keep=1` (goes on from where the one before
+     * was). `stop=1` silences it. Refused under the live lock (not a GESTE). 413: no room, with `max`. */
+    server.on("/api/audio/listen", HTTP_POST,
+        [](AsyncWebServerRequest *request){
+            auto num = [&](const char* k, long d) { return request->hasParam(k) ? request->getParam(k)->value().toInt() : d; };
+            if (num("stop", 0)) {
+                AudioEngine::stopListening();
+                request->send(200, "application/json", "{\"status\":\"ok\"}");
+                return;
+            }
+            const size_t bytes = request->contentLength();
+            const long rate = num("rate", 0), channels = num("channels", 1);
+            if (rate < 4000 || rate > 192000 || channels < 1 || channels > 2 || bytes / (2 * channels) < 2) {
+                request->send(400, "application/json", "{\"status\":\"error\",\"message\":\"rate, channels (1 ou 2) et du PCM 16 bits requis\"}");
+                return;
+            }
+            AudioEngine::ListenBuffer* buf = (AudioEngine::ListenBuffer*)request->_tempObject;
+            if (!buf) {
+                const size_t free = heap_caps_get_free_size(MALLOC_CAP_SPIRAM), kept = 256 * 1024;
+                const size_t room = free > kept ? free - kept : 0;
+                request->send(413, "application/json", "{\"status\":\"error\",\"message\":\"pas la place d'ecouter ce son\",\"max\":"
+                    + String((unsigned)(room < AudioEngine::LISTEN_MAX ? room : AudioEngine::LISTEN_MAX)) + "}");
+                return;
+            }
+            request->_tempObject = nullptr;          // the engine's from now on
+            buf->rate = (uint32_t)rate; buf->channels = (uint8_t)channels;
+            buf->frames = (uint32_t)(bytes / (2 * channels));
+            buf->loop = num("loop", 0) != 0; buf->keep = num("keep", 0) != 0;
+            const uint32_t ms = (uint32_t)((uint64_t)buf->frames * 1000u / (uint32_t)rate);
+            AudioEngine::startListening(buf);
+            request->send(200, "application/json", "{\"status\":\"ok\",\"duration_ms\":" + String((unsigned)ms) + "}");
+        },
+        nullptr,
+        [](AsyncWebServerRequest *request, uint8_t *data, size_t len, size_t index, size_t total){
+            if (index == 0) request->_tempObject = AudioEngine::listenBuffer(total);
+            AudioEngine::ListenBuffer* buf = (AudioEngine::ListenBuffer*)request->_tempObject;
+            if (buf && index + len <= total) memcpy((uint8_t*)buf->pcm + index, data, len);
+        });
 
     /* THE TEST LANE (MESURES §412, TestLane.h): `module=` one of the firmware's modules (the app offers
      * its generators: test, talk), its settings by their id (`what=1&level=-18`; the others: the

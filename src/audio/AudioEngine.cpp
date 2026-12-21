@@ -1073,13 +1073,15 @@ static void _mixVoice(uint8_t v, float* l, float* r, uint8_t& underruns, bool me
  * with the instruments of the other groups; the MIX zone's FX on that mix — then its envelope
  * (and a cut's fade) into the master. A slot whose envelope fell to silence, or whose cut ended,
  * is drained. */
+volatile bool kitListen = false;      // the kit editor plays its kit, the transport stopped (listenToKit)
+
 void rendreSlot(uint8_t s, uint8_t& underruns) {
   CueSlot& c = slots[s];
   if (c.state == SLOT_DRAINED) return;
   bool voix = false;
   for (uint8_t v = 0; v < VOIX_MAX; v++) voix = voix || (voixEch[v].actif && voixEch[v].slot == s);
   /* A free slot has nothing armed: only what the inspector plays in it. */
-  if (c.state == SLOT_FREE && !voix) return;
+  if (c.state == SLOT_FREE && !voix && !kitListen) return;
   Effects::beginBlock(s);
   Instruments::beginBlock(s);                 // the instrument modules posted (§378)
   _beginBlockEnvs(s);                         // its blocks' envelopes, this block's ramps (§272)
@@ -1402,6 +1404,54 @@ static void _mixPreview() {
   }
 }
 
+/* A SOUND SENT BY THE APP (§490). Three hands, one pointer each: the web server posts `listenNext`, the
+ * audio task alone plays `listenNow` and puts what it is done with in `listenDone`, the loop frees it. */
+ListenBuffer* volatile listenNext = nullptr;
+ListenBuffer* volatile listenDone = nullptr;
+ListenBuffer* listenNow = nullptr;                    // the audio task's
+volatile bool listenStop = false;
+
+static void _mixListening() {
+  static uint64_t pos = 0, step = 0;
+  static float gain = 0.0f;
+  if (!listenNow && !listenNext) { listenStop = false; return; }
+  const float fall = 1.0f / (0.005f * float(srReel));   // 5 ms, as the listening voice
+  bool leaving = listenStop || listenNext != nullptr;
+  if (!listenNow || (leaving && gain <= 0.0f)) {
+    if (listenDone) return;                          // the loop has not taken the last one back yet
+    ListenBuffer* was = listenNow;
+    ListenBuffer* now = __atomic_exchange_n(&listenNext, (ListenBuffer*)nullptr, __ATOMIC_ACQ_REL);
+    if (now) {
+      const uint64_t end = _fixedFrame(now->frames - 1);
+      pos = (was && now->keep && pos < end) ? pos : 0;
+      step = _fixedStep(double(now->rate) / double(srReel));
+      gain = 1.0f;
+    }
+    listenNow = now; listenStop = false; leaving = false;
+    __atomic_store_n(&listenDone, was, __ATOMIC_RELEASE);
+    if (!now) return;
+  }
+  ListenBuffer* b = listenNow;
+  const uint64_t last = _fixedFrame(b->frames - 1);
+  const float g = gVolume;
+  for (size_t i = 0; i < FRAMES; i++) {
+    if (pos >= last) {
+      if (b->loop) pos -= last;
+      else { gain = 0.0f; listenStop = true; return; }
+    }
+    if (leaving && (gain -= fall) <= 0.0f) { gain = 0.0f; return; }
+    const size_t k = (size_t)(pos >> 32);
+    const float  f = float((uint32_t)pos) * (1.0f / 4294967296.0f);
+    const int16_t* p = b->pcm + k * b->channels;
+    const float l0 = p[0], r0 = p[b->channels - 1], l1 = p[b->channels], r1 = p[2 * b->channels - 1];
+    const float l = entrelace[2 * i]     + (l0 + f * (l1 - l0)) * gain * g;
+    const float r = entrelace[2 * i + 1] + (r0 + f * (r1 - r0)) * gain * g;
+    entrelace[2 * i]     = (int16_t)(l > 32767.f ? 32767.f : (l < -32768.f ? -32768.f : l));
+    entrelace[2 * i + 1] = (int16_t)(r > 32767.f ? 32767.f : (r < -32768.f ? -32768.f : r));
+    pos += step;
+  }
+}
+
 /* THE CLICK OF A MEASURED CUE (MESURES §329). The sequencer asks (click(), one atomic byte: 1 a
  * beat, 2 the first of a bar); the audio task plays it here, after the gate like the listening
  * path: a damped resonator — two multiplications a frame for some 40 ms, no table, no memory,
@@ -1527,7 +1577,7 @@ void boucleAudio(void*) {
     // Porte de silence (STOP) : un instrument a LPG ignore le note-off.
     /* It closes in a 10 ms fade, then the voices of before the STOP stop behind it (§211). Opened
      * again before it closed (a PLAY right after), they stop all the same: STOP stops them. */
-    if (gSilence) {
+    if (gSilence && !kitListen) {
       if (gateGain > 0.0f) {
         const float pas = 1.0f / (GATE_FADE_S * float(srReel));
         for (size_t i = 0; i < FRAMES; i++) {
@@ -1542,6 +1592,7 @@ void boucleAudio(void*) {
       gateGain = 1.0f;
     }
     _mixPreview();                       // the listening path: after the gate, STOP does not silence it (§252)
+    _mixListening();                     // a sound sent by the app's editor, likewise (§490)
     TestLane::mix(entrelace, FRAMES, srReel);   // the test lane: after the gate too, its own stop (§412)
     _mixClick();                         // a measured cue's click (§329)
     /* The input's test listening (POST /api/audio/input monitor=1): after the gate, as the
@@ -2003,6 +2054,7 @@ void couperSon() {
     stopVoices = true;
   }
   slotLeaving = -1;                        // STOP ends the cue in its Release too
+  kitListen = false;                       // and the kit editor's listening: the slots are drained
   __sync_synchronize();
   gSilence = true;                        // la porte se ferme
 }
@@ -2750,6 +2802,31 @@ void arreterEchantillon(bool listesComprises) {
 }
 
 void click(bool accent) { __atomic_store_n(&clickAsked, (uint8_t)(accent ? 2 : 1), __ATOMIC_RELAXED); }
+
+ListenBuffer* listenBuffer(size_t pcmBytes) {
+  if (!demarre || pcmBytes < 4 || pcmBytes > LISTEN_MAX) return nullptr;
+  if (heap_caps_get_free_size(MALLOC_CAP_SPIRAM) < pcmBytes + 256 * 1024) return nullptr;
+  return (ListenBuffer*)heap_caps_malloc(offsetof(ListenBuffer, pcm) + pcmBytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+}
+void startListening(ListenBuffer* buf) {
+  ListenBuffer* unheard = __atomic_exchange_n(&listenNext, buf, __ATOMIC_ACQ_REL);
+  if (unheard) heap_caps_free(unheard);              // replaced before the audio task took it
+}
+void stopListening() {
+  ListenBuffer* unheard = __atomic_exchange_n(&listenNext, (ListenBuffer*)nullptr, __ATOMIC_ACQ_REL);
+  if (unheard) heap_caps_free(unheard);
+  listenStop = true;
+}
+void serviceListening() {
+  ListenBuffer* done = __atomic_exchange_n(&listenDone, (ListenBuffer*)nullptr, __ATOMIC_ACQ_REL);
+  if (done) heap_caps_free(done);
+}
+void listenToKit(bool on) {
+  /* Closed while the transport is stopped: as a STOP — what sounds fades and the slots are drained, else
+   * its voices stayed frozen in a slot nobody renders, and the kit in memory with them. */
+  if (!on && kitListen && gSilence) couperSon();
+  else kitListen = on;
+}
 
 void stopPreview() {
   portENTER_CRITICAL(&previewMux);
