@@ -241,6 +241,7 @@ void onWsEvent(AsyncWebSocket *server, AsyncWebSocketClient *client, AwsEventTyp
             case 0xA0: g_midiRouter.polytouchEntrant(c, a, b); break;
             case 0xB0: g_midiRouter.ccEntrant(c, a, b); break;
             case 0xD0: g_midiRouter.touchEntrant(c, a); break;
+            case 0xE0: g_midiRouter.bendEntrant(c, (int16_t)((b << 7 | a) - 8192)); break;
             }
             return;
         }
