@@ -80,7 +80,7 @@ uint32_t crcErrors();            // CRC16 mismatches
 uint32_t crcRejected();          // ... of which the block was read again (once the card has proven its CRCs)
 uint32_t retries();              // blocks read again after a failure
 /* The clock the bus runs at NOW: it falls back by itself (halved, 5 MHz at the lowest) when
- * reads must be done again in a burst — a loose wire at 20 MHz — and stays there. */
+ * reads must be done again in a burst — a loose wire at 40 or 20 MHz — and stays there. */
 uint32_t frequency();
 uint32_t fallbacks();            // how many times it fell back since the mount
 /* Reads that failed after ALL their attempts: in a row (`failStreak`, back to 0 at the next

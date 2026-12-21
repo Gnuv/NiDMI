@@ -4,6 +4,7 @@
 #include <freertos/task.h>
 #include <freertos/semphr.h>
 #include <vfs_api.h>
+#include <soc/spi_struct.h>
 
 extern "C" {
 #include "ff.h"
@@ -44,7 +45,7 @@ char _lastReinit[96] = "";                               // initialising it agai
 volatile uint32_t _reinits = 0;
 volatile bool _writeReset = false;                       // the card reset under a write: the next ones fail at once                       // CMD13 right after it: R1<<8 | R2, -1 = none
 volatile uint32_t _crcGood = 0, _crcRejected = 0, _failStreak = 0, _failTotal = 0;
-/* THE BUS SPEED FALLS BACK BY ITSELF: a flaky wire at 20 MHz shows as reads that must be done
+/* THE BUS SPEED FALLS BACK BY ITSELF: a flaky wire at 40 or 20 MHz shows as reads that must be done
  * again. TROUBLE_LIMIT of them within TROUBLE_WINDOW_MS and the clock is HALVED (down to
  * MIN_HZ) — slower, but the streams hold; a card that answers badly at 5 MHz is another
  * problem. It never climbs back by itself (a stable concert beats a fast one) — except that
@@ -145,14 +146,42 @@ uint8_t _cmd(uint8_t cmd, uint32_t arg, uint8_t crc, uint32_t* r32 = nullptr) {
   return r1;
 }
 
-/* CRC16-CCITT (poly 0x1021, init 0) of a block's data. */
-uint16_t _crc16(const uint8_t* d, size_t n) {
-  uint16_t c = 0;
-  while (n--) {
-    c ^= (uint16_t)(*d++) << 8;
-    for (int i = 0; i < 8; i++) c = (c & 0x8000) ? (uint16_t)((c << 1) ^ 0x1021) : (uint16_t)(c << 1);
+/* CRC16-CCITT (poly 0x1021, init 0) of a block's data, by a table of 256 words in internal RAM. Bit by bit,
+ * it took as long as the wire: 380 us per 512-byte block, a third of the reading time (measured). */
+DRAM_ATTR uint16_t _crcTable[256];
+void _buildCrcTable() {
+  for (int i = 0; i < 256; i++) {
+    uint16_t c = (uint16_t)(i << 8);
+    for (int k = 0; k < 8; k++) c = (c & 0x8000) ? (uint16_t)((c << 1) ^ 0x1021) : (uint16_t)(c << 1);
+    _crcTable[i] = c;
   }
+}
+__attribute__((optimize("O3"))) inline uint16_t _crc16(const uint8_t* d, size_t n, uint16_t c = 0) {
+  while (n--) c = (uint16_t)((c << 8) ^ _crcTable[(uint8_t)((c >> 8) ^ *d++)]);
   return c;
+}
+
+/* 512 BYTES, READ WHILE THE LAST ONES ARE COPIED. The SPI takes 64 bytes at a time in its registers: the
+ * processor copies and checks one load WHILE the next one is on the wire, where transferBytes() sends,
+ * waits, copies, then sends again. Returns the CRC of what was read. Between beginTransaction and
+ * endTransaction only: the bus is ours, its clock and mode are set. Measured on the AMYboard, scattered
+ * reads of 16 KB, with the table: 920 KB/s -> 1 574 at 20 MHz, 2 602 at 40 (PROPOSITION_GROS_KITS §3). */
+constexpr int SPI_LOAD = 64, SPI_WORDS = SPI_LOAD / 4;
+__attribute__((optimize("O3"))) uint16_t _readBlock512(uint8_t* out) {
+  spi_dev_t* const spi = &GPSPI2;                         // Arduino's SPI on the S3 (FSPI)
+  uint32_t load[SPI_WORDS];
+  uint16_t crc = 0;
+  spi->ms_dlen.ms_data_bitlen = SPI_LOAD * 8 - 1;
+  for (int i = 0; i < SPI_WORDS; i++) spi->data_buf[i] = 0xFFFFFFFFu;   // what MOSI sends meanwhile
+  for (int k = 0; k <= 512 / SPI_LOAD; k++) {
+    const bool more = k < 512 / SPI_LOAD;
+    if (more) { spi->cmd.update = 1; while (spi->cmd.update) {} spi->cmd.usr = 1; }
+    if (k) { memcpy(out, load, SPI_LOAD); crc = _crc16((const uint8_t*)load, SPI_LOAD, crc); out += SPI_LOAD; }
+    if (!more) break;
+    while (spi->cmd.usr) {}
+    for (int i = 0; i < SPI_WORDS; i++) { load[i] = spi->data_buf[i]; spi->data_buf[i] = 0xFFFFFFFFu; }
+  }
+  return crc;
 }
 
 /* A data block after a read command: the 0xFE token, `n` bytes, the CRC16.
@@ -168,10 +197,12 @@ bool _block(uint8_t* buf, size_t n) {
   for (int i = 0; i < GRACE_POLLS && tok == 0xFF; i++) tok = _spi->transfer(0xFF);
   _lastToken = tok;
   if (tok != DATA_TOKEN) return false;
-  _spi->transferBytes(nullptr, buf, n);
+  uint16_t computed;
+  if (n == 512 && _spi == &SPI) computed = _readBlock512(buf);
+  else { _spi->transferBytes(nullptr, buf, n); computed = _crc16(buf, n); }
   const uint16_t received = _spi->transfer16(0xFFFF);
   if (_corruptNext && n == 512) { _corruptNext = false; }                        // simulated corruption: falls through
-  else if (received == _crc16(buf, n)) { _crcGood = _crcGood + 1; return true; }
+  else if (received == computed) { _crcGood = _crcGood + 1; return true; }
   _crcErrors = _crcErrors + 1;
   if (_crcGood >= CRC_PROVEN) { _crcRejected = _crcRejected + 1; return false; }
   return true;
@@ -294,6 +325,9 @@ bool _readSectors(uint8_t* buf, uint32_t sector, uint32_t n) {
   return ok;
 }
 
+/* Writing stays at 20 MHz: the CRC we send is a dummy, a bit lost on the wire would be written as it is. */
+uint32_t _writeHz() { return _hz < 20000000u ? _hz : 20000000u; }
+
 /* WRITE `n` sectors, one at a time (CMD24): the token, 512 bytes, a dummy CRC (SPI mode does not
  * check it), the card's data response (xxx0 0101: accepted), then its busy time — up to 250 ms by
  * the specification for an SDHC, more for a cheap one. Three attempts per sector. Only the sd-card
@@ -302,7 +336,7 @@ bool _writeSectors(const uint8_t* buf, uint32_t sector, uint32_t n) {
   BusLock lock;
   if (_outage && (int32_t)(millis() - _outageEndMs) < 0) return false;   // simulated loss: writes fail too
   if (_writeReset) return false;                          // it reset under this file's write: it would again
-  _spi->beginTransaction(SPISettings(_hz, MSBFIRST, SPI_MODE0));
+  _spi->beginTransaction(SPISettings(_writeHz(), MSBFIRST, SPI_MODE0));
   bool ok = true;
   for (uint32_t i = 0; i < n && ok; i++) {
     ok = false;
@@ -348,7 +382,7 @@ bool _writeSectors(const uint8_t* buf, uint32_t sector, uint32_t n) {
           strlcpy(_lastReinit, back ? "ok" : why.c_str(), sizeof _lastReinit);
           _reinits = _reinits + 1;
           _writeReset = true;
-          _spi->beginTransaction(SPISettings(_hz, MSBFIRST, SPI_MODE0));
+          _spi->beginTransaction(SPISettings(_writeHz(), MSBFIRST, SPI_MODE0));
           break;
         }
       }
@@ -384,6 +418,7 @@ DRESULT _ffIoctl(BYTE, BYTE cmd, void* buff) {
 
 bool mount(SPIClass& spi, uint8_t cs, uint32_t hz, const char* mountPoint, String& reason) {
   if (_ready) return true;
+  if (!_crcTable[1]) _buildCrcTable();
   _spi = &spi; _cs = cs; _hz = hz;
   _blocksRead = _crcErrors = _retries = 0;
   _crcGood = _crcRejected = _failStreak = _failTotal = 0;

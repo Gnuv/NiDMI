@@ -35,12 +35,15 @@ namespace SdCard {
 
 constexpr const char* VOLUME_ID = "sd";          // the id /api/fichiers gives it
 constexpr const char* FOLDER    = "/samples";    // same layout as storage
-/* 20 MHz: measured 990 KB/s against 680 at 10 MHz (§204) — and FOUR long stereo sounds at
- * once (4 lists) need 705 KB/s: 10 MHz cannot hold them (measured, §205: thousands of silent
- * blocks), 20 MHz holds them clean. A loose wire does not always hold 20 MHz: the driver then
- * HALVES the clock by itself (SdSpiDisk.h, `frequency`) and says so (/api/diag/sd `hz`,
- * `hz_fallbacks`). `measure(..., hz)` remounts the card at another frequency to try it. */
-constexpr uint32_t    DEFAULT_FREQUENCY_HZ = 20000000;
+/* 40 MHz: scattered reads of 16 KB at 2 602 KB/s with the overlapped driver (SdSpiDisk.cpp), against 1 574
+ * at 20 MHz — four long stereo sounds at once need 705, a big kit streamed from the SD all the rest. A loose
+ * wire does not always hold it: the driver then HALVES the clock by itself (40, 20, 10, 5 — SdSpiDisk.h,
+ * `frequency`) and says so (/api/diag/sd `hz`, `hz_fallbacks`). `measure(..., hz)` remounts the card at
+ * another frequency to try it. */
+constexpr uint32_t    DEFAULT_FREQUENCY_HZ = 40000000;
+/* Below this the bus is SAID slow (`sd_ralentie`): four streams at once no longer hold (§205). At 20 MHz, after
+ * one fallback, they do. */
+constexpr uint32_t    SLOW_HZ = 20000000;
 
 // The component is declared: its pins are known, the card is to be mounted.
 // Idempotent (boot-time restoration, then an identical re-declaration).

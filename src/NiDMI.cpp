@@ -394,7 +394,7 @@ static void verifierSante() {
         s_sdPerduAvant = SdCard::lostCount();
         if (!strcmp(sd, "lost") || (long)(s_sdPerdueJusqua - maintenant) > 0) f |= SANTE_SD_PERDUE;
         else if (!strcmp(sd, "absent") && SdCard::attempts() >= 2)            f |= SANTE_SD_ABSENTE;
-        if (SdCard::mounted() && SdCard::frequency() < SdCard::DEFAULT_FREQUENCY_HZ) f |= SANTE_SD_RALENTIE;
+        if (SdCard::mounted() && SdCard::frequency() < SdCard::SLOW_HZ) f |= SANTE_SD_RALENTIE;
         const uint32_t trouble = SdStream::trouble();
         if (trouble > s_sdTroubleAvant) s_sdFluxJusqua = maintenant + 60000;
         s_sdTroubleAvant = trouble;
