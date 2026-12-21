@@ -206,6 +206,7 @@ void setupAudioAPI(AsyncWebServer& server) {
         json += "\"moteur\":" + String(AudioEngine::moteurActif()) + ",";
         json += "\"inst\":" + String(SfzStore::moteurInstValide(kitIci) ? "true" : "false") + ",";
         json += "\"region0\":" + SfzStore::regionPremiere(kitIci) + ",";
+        json += "\"refusal\":" + SfzStore::refusalJson() + ",";
         json += "\"erreur\":\"" + SfzStore::echapper(SfzStore::erreur()) + "\"},";
         /* ITS SECOND KIT (§234), or null: what is the engine's own — its "voix" are its own. */
         const int8_t kit2Ici = AudioEngine::kitDuSlot(ici, 1);
@@ -587,7 +588,9 @@ void setupAudioAPI(AsyncWebServer& server) {
                                 request->hasParam("gain", true)
                                     ? request->getParam("gain", true)->value().toFloat() : 1.0f);
         String raison;
-        if (!SfzStore::proposer((uint8_t)k, chemin.c_str(), raison)) {
+        /* `fit`: "mono" — accepted if it does not fit —, "" not; absent: as the cues say. */
+        const int8_t fit = request->hasParam("fit", true) ? (request->getParam("fit", true)->value() == "mono" ? 1 : 0) : -1;
+        if (!SfzStore::proposer((uint8_t)k, chemin.c_str(), raison, fit)) {
             request->send(422, "application/json",
                 "{\"status\":\"error\",\"message\":\"" + SfzStore::echapper(raison) + "\"}");
             return;

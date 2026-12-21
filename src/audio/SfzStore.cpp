@@ -57,12 +57,15 @@ struct Voeu {
   uint32_t ticket;                           // bumps on every deposit
   uint32_t servi;                            // the last ticket the task concluded
   bool     ok;                               // ... and it succeeded
+  int8_t   fit;                              // asked by hand: 1 mono accepted, 0 not; -1: as the composition says
 };
 static_assert(MOTEURS == 4, "the engines' initializers below are written out for four");
 static Voeu             _voeux[MOTEURS] = {};
 static char             _erreur[160] = "";   // the last refusal
 static char* volatile   _employes = nullptr; // the playing cue's kits (sfz=, sfzpre=), malloc'd, taken by the task
 static volatile int32_t _proposition[MOTEURS] = {-1, -1, -1, -1};   // -1 none, -2 silence, else an _instrs index
+static char* volatile   _plan = nullptr;     // the kits of every cue and those accepted in mono (planKits), malloc'd
+static char*            _planMemo = nullptr; // ... the sd-card task's own copy
 static char*            _csvMemo = nullptr;  // the last employed list (sd-card task's own copy)
 
 // ── the engines, the audio task's alone ─────────────────────────────────────
@@ -149,7 +152,7 @@ static void _nettoyerSonsOrphelins() {
 
 static size_t _psramLibre() { return heap_caps_get_free_size(MALLOC_CAP_SPIRAM); }
 static size_t _room() {
-  const size_t left = _octets < BUDGET_PSRAM ? BUDGET_PSRAM - _octets : 0, free = _psramLibre();
+  const size_t left = _octets < budget() ? budget() - _octets : 0, free = _psramLibre();
   return left < free ? left : free;
 }
 static String _megabytes(size_t n) {
@@ -158,14 +161,14 @@ static String _megabytes(size_t n) {
 }
 
 /* WHAT A KIT WEIGHS, from the headers of its samples, before any of them is read: the PCM missing from the
- * pool as the kit is asked, and folded. False: a header refused it (`raison`). */
-static bool _weigh(const sfz16_instrument* inst, const String& dossier, bool mono, size_t& asked, size_t& folded,
-                   String& raison) {
+ * pool as the kit is asked, and folded — `whole`: all of it, held or not. False: a header refused it (`raison`). */
+static bool _weigh(const sfz16_instrument* inst, const String& dossier, bool mono, bool whole, size_t& asked,
+                   size_t& folded, String& raison) {
   asked = folded = 0;
   for (int i = 0; i < inst->sample_count; i++) {
     const String chemin = dossier + "/" + inst->samples[i].path;
     const bool m = mono || sfz16_wants_mono(inst, i);
-    const bool heldAsked = _sonDe(chemin.c_str(), m) >= 0, heldMono = _sonDe(chemin.c_str(), true) >= 0;
+    const bool heldAsked = !whole && _sonDe(chemin.c_str(), m) >= 0, heldMono = !whole && _sonDe(chemin.c_str(), true) >= 0;
     if (heldAsked && heldMono) continue;
     File f = SdCard::open(chemin.c_str());
     if (!f) { raison = "sample introuvable sur la SD : " + chemin; return false; }
@@ -235,11 +238,60 @@ static bool _chargerSon(const char* chemin, bool mono, String& raison, Manque& m
   return true;
 }
 
-/* Loads `chemin` (relative to /sfz) as an instrument slot. The parse fills
- * regions and the sample table (paths relative to the .sfz's folder, already
- * resolved by the kernel with default_path); each sample is read into the
- * pool; link refuses a missing one BY NAME. `mono`: every stereo sample folded, whatever the .sfz says
- * (NO_ROOM); `canFold` says whether that would be enough when the kit does not fit. */
+/* The text of `chemin` (relative to /sfz), parsed: regions and the sample table (paths relative to the
+ * .sfz's folder `dossier`, already resolved by the kernel with default_path), no sample read. The caller
+ * frees it; null with `raison`. */
+static sfz16_instrument* _parser(const char* chemin, String& dossier, String& raison, Manque& manque) {
+  const String fichier = String(DOSSIER) + "/" + chemin;
+  dossier = fichier.substring(0, fichier.lastIndexOf('/'));
+  File f = SdCard::open(fichier.c_str());
+  if (!f) { raison = "introuvable sur la SD : " + fichier; return nullptr; }
+  const size_t taille = f.size();
+  if (taille == 0 || taille > TEXTE_MAX) {
+    raison = "fichier .sfz de " + String(taille) + " o : vide ou trop gros ("
+             + String(TEXTE_MAX / 1024) + " Ko au plus)";
+    f.close(); return nullptr;
+  }
+  char* texte = (char*)heap_caps_malloc(taille + 1, MALLOC_CAP_SPIRAM);
+  if (!texte) { raison = "PSRAM insuffisante"; manque = BUDGET; f.close(); return nullptr; }
+  size_t lus = 0;
+  while (lus < taille) {
+    const size_t n = f.read((uint8_t*)texte + lus, taille - lus);
+    if (!n) break;
+    lus += n;
+  }
+  f.close();
+  texte[lus < taille ? lus : taille] = 0;
+
+  sfz16_instrument* inst = (sfz16_instrument*)heap_caps_calloc(1, sizeof(sfz16_instrument),
+                                                               MALLOC_CAP_SPIRAM);
+  if (!inst) { heap_caps_free(texte); raison = "PSRAM insuffisante"; manque = BUDGET; return nullptr; }
+
+  sfz16_report rep; char err[160] = "";
+  if (sfz16_parse(inst, texte, strlen(texte), &rep, err, sizeof(err)) != 0) {
+    heap_caps_free(inst); heap_caps_free(texte);
+    raison = err[0] ? String(err) : String("parse impossible");
+    return nullptr;
+  }
+  heap_caps_free(texte);
+  if (rep.unknown_opcodes)
+    NIDMI_WEB_LOG("[sfz] %s : %d opcode(s) inconnu(s) — le premier : %s",
+                  chemin, rep.unknown_opcodes, rep.first_unknown);
+  return inst;
+}
+
+/* The last kit refused for room, in figures: the app asks whether to play it in mono. */
+static struct { char path[CHEMIN_MAX]; uint32_t stereo, mono, room; } _refusal = {};
+static void _noteRefusal(const char* chemin, size_t stereo, size_t mono, size_t room) {
+  portENTER_CRITICAL(&_mux);
+  strlcpy(_refusal.path, chemin, sizeof _refusal.path);
+  _refusal.stereo = stereo; _refusal.mono = mono; _refusal.room = room;
+  portEXIT_CRITICAL(&_mux);
+}
+
+/* Loads `chemin` (relative to /sfz) as an instrument slot: each sample is read into the pool; link refuses
+ * a missing one BY NAME. `mono`: every stereo sample folded, whatever the .sfz says (NO_ROOM); `canFold`
+ * says whether that would be enough when the kit does not fit. */
 static int _charger(const char* chemin, bool mono, bool& canFold, String& raison, Manque& manque) {
   canFold = false;
   if (!_sons) {
@@ -254,62 +306,33 @@ static int _charger(const char* chemin, bool mono, bool& canFold, String& raison
     manque = PLACE;
     return -1;
   }
-
-  const String fichier = String(DOSSIER) + "/" + chemin;
-  const String dossier = fichier.substring(0, fichier.lastIndexOf('/'));
-  File f = SdCard::open(fichier.c_str());
-  if (!f) { raison = "introuvable sur la SD : " + fichier; return -1; }
-  const size_t taille = f.size();
-  if (taille == 0 || taille > TEXTE_MAX) {
-    raison = "fichier .sfz de " + String(taille) + " o : vide ou trop gros ("
-             + String(TEXTE_MAX / 1024) + " Ko au plus)";
-    f.close(); return -1;
-  }
-  char* texte = (char*)heap_caps_malloc(taille + 1, MALLOC_CAP_SPIRAM);
-  if (!texte) { raison = "PSRAM insuffisante"; manque = BUDGET; f.close(); return -1; }
-  size_t lus = 0;
-  while (lus < taille) {
-    const size_t n = f.read((uint8_t*)texte + lus, taille - lus);
-    if (!n) break;
-    lus += n;
-  }
-  f.close();
-  texte[lus < taille ? lus : taille] = 0;
-
-  sfz16_instrument* inst = (sfz16_instrument*)heap_caps_calloc(1, sizeof(sfz16_instrument),
-                                                               MALLOC_CAP_SPIRAM);
-  if (!inst) { heap_caps_free(texte); raison = "PSRAM insuffisante"; manque = BUDGET; return -1; }
-
-  sfz16_report rep; char err[160] = "";
-  if (sfz16_parse(inst, texte, strlen(texte), &rep, err, sizeof(err)) != 0) {
-    heap_caps_free(inst); heap_caps_free(texte);
-    raison = err[0] ? String(err) : String("parse impossible");
-    return -1;
-  }
-  heap_caps_free(texte);
-  if (rep.unknown_opcodes)
-    NIDMI_WEB_LOG("[sfz] %s : %d opcode(s) inconnu(s) — le premier : %s",
-                  chemin, rep.unknown_opcodes, rep.first_unknown);
+  String dossier;
+  sfz16_instrument* inst = _parser(chemin, dossier, raison, manque);
+  if (!inst) return -1;
 
   /* Weighed before it is read: a kit that does not fit is refused at once, with its weight, and not after
    * seconds of SD and the PSRAM of the others. */
   size_t asked, folded;
-  if (!_weigh(inst, dossier, mono, asked, folded, raison)) { heap_caps_free(inst); return -1; }
+  if (!_weigh(inst, dossier, mono, false, asked, folded, raison)) { heap_caps_free(inst); return -1; }
   if (asked > _room()) {
     canFold = folded < asked && folded <= _room();
     raison = "pas assez de mémoire : ce kit demande " + _megabytes(asked)
-           + (folded < asked ? " (" + _megabytes(folded) + " en mono)" : String()) + ", il en reste " + _megabytes(_room());
+           + (mono ? String(" même en mono") : folded < asked ? " (" + _megabytes(folded) + " en mono)" : String())
+           + ", il en reste " + _megabytes(_room());
     manque = BUDGET;
+    _noteRefusal(chemin, asked, folded, _room());
     heap_caps_free(inst);
     return -1;
   }
 
+  char err[160] = "";
   bool stereoFolded = false;
   for (int i = 0; i < inst->sample_count; i++) {
     SonSfz* son = nullptr;
     const String cheminSon = dossier + "/" + inst->samples[i].path;
     if (!_chargerSon(cheminSon.c_str(), mono || sfz16_wants_mono(inst, i), raison, manque, &son)) {
       canFold = folded < asked;                   // the PSRAM in pieces: folded, it may still fit
+      if (manque != RIEN) _noteRefusal(chemin, asked, folded, _room());
       heap_caps_free(inst);
       _nettoyerSonsOrphelins();                   // a failed load owns nothing
       return -1;                                  // the refusal names the file
@@ -338,7 +361,7 @@ static int _charger(const char* chemin, bool mono, bool& canFold, String& raison
   _instrs[j].pris = true;
   _compterPris();
   NIDMI_WEB_LOG("[sfz] %s charge%s : %d regions, %d samples, %u Ko de PCM en PSRAM (pile libre mini %u o)",
-                chemin, _instrs[j].mono == NO_ROOM ? " en MONO, faute de place en stéréo" : _instrs[j].mono == ASKED ? " en mono" : "",
+                chemin, _instrs[j].mono == NO_ROOM ? " en MONO, en stéréo il ne tient pas" : _instrs[j].mono == ASKED ? " en mono" : "",
                 inst->region_count, inst->sample_count, (unsigned)(_octets / 1024),
                 (unsigned)uxTaskGetStackHighWaterMark(nullptr));
   return j;
@@ -422,20 +445,82 @@ static bool _attendreLesRetraits() {
 
 static bool _placeAVenir();
 
+/* ── MONO, WHEN THE COMPOSITION ACCEPTS IT (§493) ─────────────────────────────
+ * Never by itself: `sfzfit=mono:<path>,…` on the cue line, or the app's hand (Voeu::fit). The card then
+ * decides by what it IS — its budget() — and by the cues: a kit is folded if, in stereo, the kits of one
+ * of the cues that name it exceed the budget together. Never by the memory free at that moment: the same
+ * composition on the same model of card always sounds the same. */
+static bool _nomme(const char* csv, const char* chemin);
+/* The plan: line 1 the kits accepted in mono, then a line per cue, its kits. Each a comma list. */
+static bool _accepts(const char* chemin, int8_t fit) {
+  if (fit >= 0) return fit == 1;
+  if (!_planMemo) return false;
+  const char* eol = strchr(_planMemo, '\n');
+  const size_t n = strlen(chemin);
+  for (const char* p = _planMemo; *p && (!eol || p < eol);) {
+    const size_t len = strcspn(p, ",\n");
+    if (len == n && !strncmp(p, chemin, n)) return true;
+    p += len; if (*p == ',') p++; else break;
+  }
+  return false;
+}
+
+/* What a whole kit weighs as its .sfz asks. Read once (its text and its WAV headers), kept until a file of
+ * the SD changes or the card goes. 0: it could not be read — its own load will say why. */
+struct KitWeight { char path[CHEMIN_MAX]; uint32_t bytes; };
+constexpr int WEIGHTS = 16;
+static KitWeight* _weights = nullptr;
+static uint8_t    _nextWeight = 0;
+static void _forgetWeights() { if (_weights) memset(_weights, 0, WEIGHTS * sizeof(KitWeight)); }
+static uint32_t _weightOf(const char* chemin) {
+  if (!_weights) _weights = (KitWeight*)heap_caps_calloc(WEIGHTS, sizeof(KitWeight), MALLOC_CAP_SPIRAM);
+  if (!_weights) return 0;
+  for (int i = 0; i < WEIGHTS; i++) if (!strcmp(_weights[i].path, chemin)) return _weights[i].bytes;
+  String dossier, raison; Manque manque = RIEN;
+  sfz16_instrument* inst = _parser(chemin, dossier, raison, manque);
+  if (!inst) return 0;
+  size_t asked = 0, folded = 0;
+  const bool ok = _weigh(inst, dossier, false, true, asked, folded, raison);
+  heap_caps_free(inst);
+  if (!ok) return 0;
+  KitWeight& w = _weights[_nextWeight++ % WEIGHTS];
+  strlcpy(w.path, chemin, sizeof w.path); w.bytes = asked;
+  return asked;
+}
+static bool _mustFold(const char* chemin) {
+  if (_weightOf(chemin) > budget()) return true;
+  for (const char* line = _planMemo ? strchr(_planMemo, '\n') : nullptr; line; line = strchr(line, '\n')) {
+    line++;
+    const size_t len = strcspn(line, "\n");
+    char* cue = (char*)heap_caps_malloc(len + 1, MALLOC_CAP_SPIRAM);
+    if (!cue) return false;
+    memcpy(cue, line, len); cue[len] = 0;
+    size_t sum = 0;
+    if (_nomme(cue, chemin))
+      { char* save = nullptr;
+        for (char* p = strtok_r(cue, ",", &save); p; p = strtok_r(nullptr, ",", &save)) sum += _weightOf(p); }
+    heap_caps_free(cue);
+    if (sum > budget()) return true;
+  }
+  return false;
+}
+
 /* The instrument for `voeu`: already held (even retiring — it is kept again),
  * or loaded now. When the load failed for lack of room and some instrument is
- * on its way out, wait for it and try once more. No more room to come: a stereo
- * kit that fits in mono is played in mono, and it is said (NO_ROOM). */
-static int _obtenir(const char* voeu, String& raison, Manque& manque) {
+ * on its way out, wait for it and try once more. Accepted in mono (`fit`: the
+ * wish's own word): folded when the cues need it, or when the memory left says so
+ * after all — sounding in mono rather than silent, and it is said. */
+static int _obtenir(const char* voeu, int8_t fit, String& raison, Manque& manque) {
   const int deja = _instrDe(voeu);
   if (deja >= 0) { _instrs[deja].libererApres = 0; return deja; }
   bool canFold;
-  int j = _charger(voeu, false, canFold, raison, manque);
+  const bool accepted = _accepts(voeu, fit), fold = accepted && _mustFold(voeu);
+  int j = _charger(voeu, fold, canFold, raison, manque);
   if (j < 0 && manque != RIEN && _attendreLesRetraits()) {
     raison = ""; manque = RIEN;
-    j = _charger(voeu, false, canFold, raison, manque);
+    j = _charger(voeu, fold, canFold, raison, manque);
   }
-  if (j < 0 && canFold && !_placeAVenir()) {
+  if (j < 0 && accepted && !fold && canFold && !_placeAVenir()) {
     const String stereo = raison;
     raison = ""; manque = RIEN;
     j = _charger(voeu, true, canFold, raison, manque);
@@ -471,7 +556,7 @@ static bool _assurerMoteur(uint8_t m, String& raison) {
   return true;
 }
 
-bool proposer(uint8_t m, const char* chemin, String& raison) {
+bool proposer(uint8_t m, const char* chemin, String& raison, int8_t fit) {
   if (!chemin) chemin = "";
   if (m >= MOTEURS) { raison = "moteur SFZ inconnu"; return false; }
   if (!chemin[0]) {                              // silence: nothing to read, no task needed
@@ -499,11 +584,20 @@ bool proposer(uint8_t m, const char* chemin, String& raison) {
    * one kit): nothing to deposit, and the engine is left alone. A refused one
    * IS asked again — the card may have come back. */
   Voeu& v = _voeux[m];
-  dejaSert = (v.servi == v.ticket && v.ok && !strcmp(v.veut, chemin));
-  if (!dejaSert) { strlcpy(v.veut, chemin, sizeof v.veut); v.ticket++; }
+  dejaSert = (v.servi == v.ticket && v.ok && !strcmp(v.veut, chemin) && (fit < 0 || fit == v.fit));
+  if (!dejaSert) { v.fit = fit; strlcpy(v.veut, chemin, sizeof v.veut); v.ticket++; }
   portEXIT_CRITICAL(&_mux);
   if (!dejaSert) SdCard::requestSfz();
   return true;
+}
+
+void planKits(const String& plan) {
+  char* copie = (char*)heap_caps_malloc(plan.length() + 1, MALLOC_CAP_SPIRAM);
+  if (!copie) return;
+  memcpy(copie, plan.c_str(), plan.length() + 1);
+  char* ancienne = __atomic_exchange_n(&_plan, copie, __ATOMIC_ACQ_REL);
+  if (ancienne) heap_caps_free(ancienne);
+  SdCard::requestSfz();
 }
 
 void entretenir(const String& employesCsv) {
@@ -519,14 +613,14 @@ void entretenir(const String& employesCsv) {
 
 /* Takes a wish if one is waiting — the first engine that has one, but those of `sauf` (a bit per
  * engine: already tried in this round, and left waiting). */
-static bool _prendreVoeu(uint8_t& m, char* sortie, uint32_t& ticket, uint8_t sauf) {
+static bool _prendreVoeu(uint8_t& m, char* sortie, uint32_t& ticket, int8_t& fit, uint8_t sauf) {
   bool attend = false;
   portENTER_CRITICAL(&_mux);
   for (uint8_t k = 0; k < MOTEURS && !attend; k++) {
     const Voeu& v = _voeux[k];
     if (v.servi == v.ticket || (sauf & (1u << k))) continue;
     attend = true; m = k;
-    strlcpy(sortie, v.veut, CHEMIN_MAX); ticket = v.ticket;
+    strlcpy(sortie, v.veut, CHEMIN_MAX); ticket = v.ticket; fit = v.fit;
   }
   portEXIT_CRITICAL(&_mux);
   return attend;
@@ -589,7 +683,7 @@ static void _prechargerEmployes() {
         String raison; Manque manque = RIEN;
         const uint32_t t0 = millis();
         const size_t libre = _psramLibre();
-        if (_obtenir(chemin, raison, manque) >= 0) {
+        if (_obtenir(chemin, -1, raison, manque) >= 0) {
           _dernierMs = millis() - t0;
           NIDMI_WEB_LOG("[sfz] %s pret en %lu ms (kit de la cue)", chemin, (unsigned long)_dernierMs);
           _annoncer("pret", chemin);
@@ -609,7 +703,30 @@ static void _prechargerEmployes() {
   }
 }
 
+/* A kit folded because it did not fit, and the mono is no longer accepted: read again as it was recorded. */
+static bool _unaccepted(const char* chemin, int8_t fit) {
+  const int j = _instrDe(chemin);
+  if (j < 0 || _instrs[j].mono != NO_ROOM || _accepts(chemin, fit)) return false;
+  char kit[CHEMIN_MAX + 8];
+  snprintf(kit, sizeof kit, "%s/%s", DOSSIER, chemin);
+  refresh(kit);
+  return true;
+}
+
 void servir() {
+  if (!SdCard::mounted()) _forgetWeights();      // another card may come back
+  char* plan = __atomic_exchange_n(&_plan, (char*)nullptr, __ATOMIC_ACQ_REL);
+  if (plan) {
+    heap_caps_free(_planMemo);
+    _planMemo = plan;
+    _sansPlace[0] = 0;                           // what was refused may be accepted now
+    if (SdCard::mounted())
+      for (int j = 0; j < SIMULTANES; j++) if (_instrs[j].pris && _instrs[j].chemin[0]) {
+        char chemin[CHEMIN_MAX];
+        strlcpy(chemin, _instrs[j].chemin, sizeof chemin);
+        _unaccepted(chemin, -1);
+      }
+  }
   char* emp = __atomic_exchange_n(&_employes, (char*)nullptr, __ATOMIC_ACQ_REL);
   if (emp) {
     if (_csvMemo) heap_caps_free(_csvMemo);
@@ -621,18 +738,19 @@ void servir() {
    * or its engine has not let it go yet. When the housekeeping below frees room, the waiting wishes
    * are tried once more; otherwise the next ask (a slot drained, a cue) tries them. */
   for (int tour = 0; tour < 2; tour++) {
-    char voeu[CHEMIN_MAX]; uint32_t ticket; uint8_t m = 0, enAttente = 0;
-    while (_prendreVoeu(m, voeu, ticket, enAttente)) {
+    char voeu[CHEMIN_MAX]; uint32_t ticket; int8_t fit = -1; uint8_t m = 0, enAttente = 0;
+    while (_prendreVoeu(m, voeu, ticket, fit, enAttente)) {
       if (!SdCard::mounted()) {                  // wait for the card: SdCard calls us again when it is back
         _conclure(m, ticket, -1, "carte SD absente ou perdue : le chargement reprendra a son retour", false);
         break;
       }
+      if (fit >= 0 && _unaccepted(voeu, fit)) continue;   // its wish is deposited again: the next turn takes it
       const bool froid = _instrDe(voeu) < 0;     // read now; else already in memory (held, preloaded)
       if (froid) _annoncer("charge", voeu);
       String raison; Manque manque = RIEN;
       const uint32_t t0 = millis();
       const size_t libre = _psramLibre();
-      const int j = _obtenir(voeu, raison, manque);
+      const int j = _obtenir(voeu, fit, raison, manque);
       if (j >= 0 && froid) _dernierMs = millis() - t0;   // a kit found in memory says nothing of a load
       /* NO ROOM while a kit that is leaving is still in memory: the wish waits, said "attente" (not
        * a refusal: no alert in the app). Too big beside the playing cue's own kits, or any other
@@ -684,6 +802,7 @@ static void _normaliser(const char* in, char* out, size_t cap) {
 }
 
 int refresh(const char* fichier) {
+  _forgetWeights();
   if (!fichier || !_sons) return 0;
   char cible[sizeof(SonSfz::chemin)], vu[sizeof(SonSfz::chemin)];
   _normaliser(fichier, cible, sizeof cible);
@@ -965,7 +1084,7 @@ String memoryJson() {
 /* What the pool holds, for the bench and for the day the app asks "what does
  * this cue cost": single words only (the sd-card task may be mid-load). */
 String diagnostic() {
-  String j = String("{\"dossier\":\"") + DOSSIER + "\",\"budget\":" + String((unsigned)BUDGET_PSRAM)
+  String j = String("{\"dossier\":\"") + DOSSIER + "\",\"budget\":" + String((unsigned)budget())
            + ",\"octets\":" + String((unsigned)_octets) + ",\"en_memoire\":" + String(_nbPris)
            + ",\"dernier_ms\":" + String((unsigned)_dernierMs) + ",\"cc_recus\":" + String((unsigned)_ccRecus)
            + ",\"instruments\":[";
@@ -1069,7 +1188,7 @@ bool visitRoot(const char* name, bool dir, uint32_t size, void* ctx) {
 
 String listerKits() {
   String j = String("{\"sd\":\"") + SdCard::state() + "\",\"folder\":\"" + DOSSIER
-           + "\",\"budget\":" + String((unsigned)BUDGET_PSRAM) + ",\"kits\":[";
+           + "\",\"budget\":" + String((unsigned)budget()) + ",\"kits\":[";
   RootWalk r;
   r.json = &j;
   r.t0 = millis();
@@ -1109,6 +1228,24 @@ bool    chargement() {
   return b;
 }
 int     enMemoire()        { return _nbPris; }
+String  refusalJson() {
+  char path[CHEMIN_MAX]; uint32_t stereo, mono, room;
+  portENTER_CRITICAL(&_mux);
+  strlcpy(path, _refusal.path, sizeof path); stereo = _refusal.stereo; mono = _refusal.mono; room = _refusal.room;
+  portEXIT_CRITICAL(&_mux);
+  return "{\"path\":\"" + echapper(path) + "\",\"stereo\":" + String((unsigned)stereo) + ",\"mono\":" + String((unsigned)mono)
+       + ",\"room\":" + String((unsigned)room) + "}";
+}
+/* WHAT THIS CARD GIVES ITS KITS, from the PSRAM it has: all but 4 MB (the sounds, the heads, the externals, the
+ * composition), and never less than half — 4 MB of 8, 12 of 16, 28 of 32. */
+size_t  budget() {
+  static size_t b = 0;
+  if (!b) {
+    const size_t total = heap_caps_get_total_size(MALLOC_CAP_SPIRAM), rest = 4u * 1024 * 1024;
+    b = total > 2 * rest ? total - rest : total / 2;
+  }
+  return b;
+}
 String  demande(uint8_t m) {
   if (m >= MOTEURS) return String();
   char s[CHEMIN_MAX]; portENTER_CRITICAL(&_mux); strlcpy(s, _voeux[m].veut, sizeof s); portEXIT_CRITICAL(&_mux);

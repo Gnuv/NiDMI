@@ -8,7 +8,7 @@
 // ahead, `sfzpre=` — a kit block muted on the cue before — loads it without
 // playing it). Several .sfz live in one composition, at different times. Samples are deduplicated by
 // path across instruments (two kits sharing a WAV load it once), bounded by
-// BUDGET_PSRAM; refusals carry a message (missing file, bad WAV, budget…).
+// budget(); refusals carry a message (missing file, bad WAV, budget…).
 //
 // THREE TASKS, EACH ONE ALONE ON ITS PART (the rule of the SD, SdCard.h: neither
 // the loop — cues, RTP-MIDI, OSC — nor async_tcp may wait for the card):
@@ -38,7 +38,7 @@ constexpr const char* DOSSIER = "/sfz";
 // milestone-1 ceiling (PROMPT_SESSION_SFZ), refusals beyond it. The
 // instrument being REPLACED stays loaded until the new one is adopted: both
 // must fit.
-constexpr size_t BUDGET_PSRAM = 4 * 1024 * 1024;
+size_t budget();                 // the PSRAM this card gives its kits: from what it has, never a figure written here
 // Instruments KEPT loaded (loaded on the cue that names them, unloaded when
 // no cue does): four kits at hand covers alternating cues without thrashing.
 constexpr int SIMULTANES = 4;
@@ -58,8 +58,15 @@ constexpr uint8_t MOTEURS = 4;
  * chargement(), the announcement NIDMI_SFZ:charge|pret|refus:<chemin>, and
  * erreur() for a refusal), the audio task adopts it. Empty chemin: the SFZ
  * goes silent now (its notes stop). False with `raison` only for a request
- * that cannot even be tried (path too long or climbing out of /sfz). */
-bool proposer(uint8_t moteur, const char* chemin, String& raison);
+ * that cannot even be tried (path too long or climbing out of /sfz). `fit`: mono accepted if
+ * the kit does not fit — 1 yes, 0 no, -1 as the composition says (planKits). */
+bool proposer(uint8_t moteur, const char* chemin, String& raison, int8_t fit = -1);
+/* THE KITS OF THE WHOLE LIST (MESURES 493), when it changes: line 1 those accepted in mono (sfzfit=mono:<path>),
+ * then one line per cue, the kits it holds together — comma lists. What to fold is decided from it and
+ * from budget(), not from the memory free at the time. */
+void planKits(const String& plan);
+/* {path, stereo, mono, room}: the last kit refused for room, in bytes. */
+String refusalJson();
 /* Housekeeping, called after each cue apply and when a slot is drained: `employesCsv` is the
  * comma list of the kits the cue that plays names (sfz= and sfzpre=, §218). The sd-card task
  * loads the sfzpre= ones it lacks, and retires the others no engine holds (freed

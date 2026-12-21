@@ -400,6 +400,7 @@ static String _kitsJoues(const Cue& c) {
   }
   return out;
 }
+static void _tellKitPlan();   // below: it walks the whole list
 static String _kitsAvecArmee() {
   String all = _kitsPropres;
   const int a = _armedIndex();
@@ -417,6 +418,7 @@ static void _prepareArmed() {
   _prepared[0] = _index; _prepared[1] = a; _prepared[2] = _pending;
   Modules::External::prepare();
   const String kits = _kitsAvecArmee();
+  _tellKitPlan();
   if (kits != _kitsCue) {
     _kitsCue = kits;
     if (_kitsCue.length() || SfzStore::enMemoire()) SfzStore::entretenir(_kitsCue);
@@ -548,6 +550,7 @@ void _appliquer(const Cue& c) {
     const String tenus = _valeurDe(c.params, "sfzpre");
     _kitsPropres = _kitsJoues(c);
     if (tenus.length()) _kitsPropres += (_kitsPropres.length() ? "," : "") + tenus;
+    _tellKitPlan();
     _kitsCue = _kitsAvecArmee();   // and the armed cue's, read while this one plays (§431)
     if (_kitsCue.length() || SfzStore::enMemoire()) SfzStore::entretenir(_kitsCue);
   }
@@ -863,6 +866,33 @@ void _pourChaqueLigne(const char* d, size_t n, F f) {
     if (!f(l)) return;
     i = j + 1;
   }
+}
+
+/* The kits of the whole list, told when it changed (SfzStore::planKits): those accepted in mono, then
+ * the kits each cue holds together. */
+static void _tellKitPlan() {
+  static uint32_t told = 0;
+  static bool     once = false;
+  size_t n = 0; uint32_t g = 0;
+  auto t = _texteCourant(n, &g);
+  if (!t || (once && g == told)) return;
+  once = true; told = g;
+  String mono, lines;
+  _pourChaqueLigne(t.get(), n, [&](const String& l) {
+    if (!_ligneUtile(l)) return true;
+    const String params = _champ(l, 4);
+    Cue c; c.params = params;
+    String kits = _kitsJoues(c);
+    const String held = _valeurDe(params, "sfzpre"), fit = _valeurDe(params, "sfzfit");
+    if (held.length()) kits += (kits.length() ? "," : "") + held;
+    if (kits.length()) lines += "\n" + kits;
+    for (uint8_t i = 0; i < 8; i++) {
+      const String f = _field(fit, i);
+      if (f.startsWith("mono:")) mono += (mono.length() ? "," : "") + f.substring(5);
+    }
+    return true;
+  });
+  SfzStore::planKits(mono + lines);
 }
 
 }  // namespace

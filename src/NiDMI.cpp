@@ -341,7 +341,7 @@ static void announceMemory() {
              "\"streams\":%lu,\"fx\":%lu,\"inst\":%lu,\"internal\":[%lu,%lu]}",
              kb(heap_caps_get_total_size(MALLOC_CAP_SPIRAM)), kb(heap_caps_get_free_size(MALLOC_CAP_SPIRAM)),
              kb(heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM)),
-             kb(SfzStore::octets()), kb(SfzStore::BUDGET_PSRAM), SfzStore::enMemoire(),
+             kb(SfzStore::octets()), kb(SfzStore::budget()), SfzStore::enMemoire(),
              kb(SampleStore::octetsPsram()), kb(SdStream::headsBytes()), kb(SdStream::HEADS_BUDGET_BYTES),
              kb(SdStream::streamsBytes()), kb(Effects::psramBytes()),
              kb(Instruments::psramBytes()),
