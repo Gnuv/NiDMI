@@ -18,6 +18,8 @@
 #include <new>
 #include "SampleStore.h"
 #include "SdStream.h"
+#include "../config/StorageIndex.h"
+#include "../config/SdCard.h"
 #include "SfzStore.h"
 #include "Effects.h"
 #include "Instruments.h"
@@ -1343,6 +1345,7 @@ void rendre() {
 
 /* THE LISTENING PATH (§252). The web server only POSTS a request; the audio task sets the voice up
  * at the start of its next block (_applyPreview) — it alone touches the voice and acquires streams. */
+char listeningTo[SampleStore::NOM_MAX] = "";   // the sound listened to, kept in PSRAM; under previewMux
 struct PreviewRequest { char name[SampleStore::NOM_MAX]; uint32_t startFrame; bool stop; };
 PreviewRequest previewReq;
 volatile uint32_t previewSeq = 0, previewSeen = 0;
@@ -1699,14 +1702,11 @@ String decrire(int moteur, const char* son) {
 // l'OTA.
 void restaurer(int moteur, const char* son) {
   if (moteur == -2) {
-    /* ON CHARGE TOUT, pas seulement celui-la. Une composition met des sons
-     * differents sur des pistes differentes ; ne charger que le premier,
-     * c'est arriver a la premiere cue avec un magasin incomplet. */
-    const uint8_t n = SampleStore::chargerTout();
+    const uint8_t n = SampleStore::chargerTout();    // the sounds all its cues name (SampleStore.h)
     moteurCourant = -2;
     Clavier& k = slots[_slotIci()].clavier;
     strncpy(k.nom, son ? son : "", sizeof(k.nom) - 1);
-    Serial.printf("[audio] lecteur d'echantillons arme — %u en PSRAM, clavier sur %s\n",
+    Serial.printf("[audio] lecteur d'echantillons arme — %u sons connus, clavier sur %s\n",
                   (unsigned)n, k.nom);
   }
 }
@@ -2784,9 +2784,12 @@ void fixerClavier(uint32_t bloc, float gain) {
   k.gain = (gain < 0.f) ? 1.0f : _borneGain(gain);
 }
 
+static void _forgetWaiting(const char* nom);     // the starts that wait for this sound; null: all
+
 /* Arrete UNE voix par son echantillon — quitter une cue coupe ce qu'elle avait
  * lance, sans toucher a ce qu'une autre piste tient. */
 void arreterEchantillonNomme(const char* nom) {
+  _forgetWaiting(nom);
   const int i = SampleStore::indexDe(nom);
   if (i < 0) return;
   for (uint8_t v = 0; v < VOIX_MAX; v++)
@@ -2796,7 +2799,7 @@ void arreterEchantillonNomme(const char* nom) {
 /* Quitter la cue arrete le son — comme le `dispose()` du BufferSource cote
  * navigateur. Sans ca, une boucle survivrait a la cue qui l'a lancee. */
 void arreterEchantillon(bool listesComprises) {
-  if (listesComprises) clearPendingNotes = true;   // STOP: a note that was waiting does not start afterwards
+  if (listesComprises) { clearPendingNotes = true; _forgetWaiting(nullptr); }   // STOP: what was waiting does not start afterwards
   for (uint8_t v = 0; v < VOIX_MAX; v++)
     if (listesComprises || voixEch[v].liste < 0) voixEch[v].actif = false;
 }
@@ -2832,10 +2835,16 @@ void stopPreview() {
   portENTER_CRITICAL(&previewMux);
   previewReq.stop = true; previewReq.name[0] = 0;
   previewSeq = previewSeq + 1;
+  listeningTo[0] = 0;
   portEXIT_CRITICAL(&previewMux);
+  settleSounds();
 }
 
 bool previewSound(const char* name, uint32_t startMs, uint32_t& durationMs, String& reason) {
+  if (!bringForListening(name) && SampleStore::find(name) >= 0) {
+    reason = String("« ") + name + " » : pas assez de memoire libre pour l'ecouter";
+    return false;
+  }
   const int i = SampleStore::indexDe(name);
   if (i < 0) {
     const char* why = SampleStore::refusalOf(name);
@@ -3057,7 +3066,7 @@ bool _remplirListe(Liste& L, const Champs& ch, int i, String* absents, bool anti
     c.boucle = _partie(bcls, '/', k).toFloat() >= 0.5f;
     _resoudre(c, anticipated);
     if (c.son[0]) unSon = true;
-    if (absents && c.son[0] && c.iEch < 0
+    if (absents && c.son[0] && c.iEch < 0 && SampleStore::find(c.son) < 0
         && ("," + *absents + ",").indexOf("," + String(c.son) + ",") < 0)
       *absents += (absents->length() ? "," : "") + String(c.son);
     L.n = (uint8_t)(k + 1);
@@ -3104,7 +3113,7 @@ void _headCounts(const Liste& L, uint8_t& streamed, uint8_t& ready, uint8_t& wit
   streamed = ready = without = 0;
   for (uint8_t k = 0; k < L.n; k++) {
     const Clip& c = L.clips[k];
-    if (c.iEch < 0 || !SampleStore::isStreamed((uint8_t)c.iEch)) continue;
+    if (c.iEch < 0 || !SampleStore::streamOnly((uint8_t)c.iEch)) continue;      // a parked one is being loaded
     streamed++;
     if (c.head < 0)                              without++;       // the budget was full: never a head
     else if (SdStream::headReady(c.head))        ready++;
@@ -3276,18 +3285,21 @@ void setKeyboardPoly(uint8_t n) {
 uint8_t keyboardPoly() { return slots[_slotIci()].clavier.poly; }
 uint32_t keyboardBlock() { return slots[_slotIci()].clavier.bloc; }
 
-/* ARMER LE LECTEUR — il ne « charge » plus rien : tout est deja en PSRAM.
+/* ARMER LE LECTEUR — les sons des cues sont deja en PSRAM ; un autre, choisi a la main, s'y charge
+ * (startWhenReady le lance des qu'il y est).
  * `nom` designe seulement l'echantillon que le CLAVIER jouera ; les cues, elles,
  * nomment le leur a chaque declenchement. */
 bool setSampler(const char* nom, String& raison) {
   if (!ensureStarted()) { raison = "audio indisponible"; return false; }
   SampleStore::chargerTout();            // la premiere fois ; ensuite, rien a relire
-  if (nom && *nom && SampleStore::indexDe(nom) < 0) {
+  const int i = (nom && *nom) ? SampleStore::find(nom) : -1;
+  if (nom && *nom && i < 0) {
     raison = "echantillon « " + String(nom) + " » absent de storage";
     return false;
   }
   if (nom) { Clavier& k = slots[_slotIci()].clavier; strncpy(k.nom, nom, sizeof(k.nom) - 1); k.nom[sizeof(k.nom) - 1] = 0; }
   moteurCourant = -2;
+  if (i >= 0 && SampleStore::parked((uint8_t)i)) settleSounds();
   return true;
 }
 
@@ -3295,11 +3307,7 @@ void arreterSampler() {
   if (moteurCourant == -2) moteurCourant = -1;
   arreterEchantillon();
   poserListes(String());              // plus de lecteur, plus de play list (§196)
-  /* ON NE LIBERE PAS LA PSRAM. Les echantillons restent charges tant que
-   * leur fichier est dans storage (voir SampleStore.h — le pire cas absolu tient
-   * dans 12,7 % de la PSRAM) : pas de rechargement de 32 a 72 ms a chaque cue.
-   * Seuls un remplacement ou une suppression rendent la memoire d'UN son, et
-   * a l'abri de la tache audio (echantillonArrive / echantillonParti). */
+  /* The sounds of the composition's cues stay in PSRAM: nothing is read again at a cue. */
 }
 
 bool samplerActif() { return lecteurPret(); }
@@ -3320,6 +3328,162 @@ static void rendreApresLecture(int i) {
   SampleStore::liberer(i);
 }
 
+/* ── ONLY THE EMPLOYED SOUNDS (SampleStore.h) ─────────────────────────────── */
+namespace {
+/* STARTS THAT WAIT FOR THEIR SOUND: chosen in the inspector, or named by a cue that did not wait any longer. */
+struct WaitingStart { char nom[SampleStore::NOM_MAX]; bool boucle; float gain; uint32_t bloc; uint8_t slot; uint32_t gen, t0; };
+constexpr uint32_t START_WAIT_MS = 3000;
+WaitingStart waitingStarts[4] = {};
+portMUX_TYPE waitingMux = portMUX_INITIALIZER_UNLOCKED;
+volatile bool settleQueued = false, settleAgain = false;
+volatile bool heldUnemployed = false;    // a sound no cue names stays loaded: a keyboard, a clip, the listening
+
+/* A sound is there: the clips that name it find it (§196), and what waited for it starts. */
+void _soundArrived(const char* nom) {
+  _reresoudre();
+  for (auto& w : waitingStarts) {
+    WaitingStart s;
+    portENTER_CRITICAL(&waitingMux);
+    const bool mine = w.nom[0] && !strcmp(w.nom, nom);
+    if (mine) { s = w; w.nom[0] = 0; }
+    portEXIT_CRITICAL(&waitingMux);
+    if (mine && millis() - s.t0 < START_WAIT_MS && slots[s.slot].gen == s.gen)
+      declencherEchantillon(s.nom, s.boucle, s.gain, 0.0f, s.bloc, 1.0f, (int8_t)s.slot);
+  }
+}
+
+/* Does a voice read entry i? `streams`: only a clip that plays — the listening voice may be cut. */
+bool _inUse(uint8_t i, bool streams) {
+  for (uint8_t v = 0; v <= PREVIEW_VOICE; v++)
+    if (voixEch[v].actif && voixEch[v].iEch == i && (!streams || v != PREVIEW_VOICE)) return true;
+  return false;
+}
+
+/* Parks what nobody uses. Returns true if PSRAM came back. */
+bool _parkUnused(bool sd) {
+  bool freed = false;
+  for (uint8_t i = 0; i < SampleStore::SLOTS; i++) {
+    if (SampleStore::due(i, sd) != SampleStore::Due::Park) continue;
+    if (_inUse(i, false)) { settleAgain = true; continue; }
+    const int old = SampleStore::park(i);
+    if (old < 0) continue;
+    rendreApresLecture(old);
+    freed = true;
+  }
+  if (freed) _reresoudre();
+  return freed;
+}
+
+// The storage task.
+void _settleStorage() {
+  heldUnemployed = false;
+  settleQueued = false;                 // a change from now on queues another turn
+  SampleStore::refreshEmployed();
+  const bool freed = _parkUnused(false);
+  for (uint8_t i = 0; i < SampleStore::SLOTS; i++) {
+    if (SampleStore::due(i, false) != SampleStore::Due::Load) continue;
+    String raison;
+    if (SampleStore::wake(i, raison)) _soundArrived(SampleStore::nameOf(i));
+    else NIDMI_WEB_LOG("[samples] %s non charge : %s", SampleStore::nameOf(i), raison.c_str());
+  }
+  if (SampleStore::anyDue(true)) SdCard::settleSounds();
+  if (freed) SdCard::requestSfz();      // a kit refused for room may fit now
+}
+}  // namespace
+
+void settleSounds() {
+  if (!SampleStore::charge()) return;   // no sound engine yet: chargerTout() will read what is employed
+  if (!__atomic_exchange_n(&settleQueued, true, __ATOMIC_SEQ_CST)) StorageIndex::run(_settleStorage, false);
+}
+
+// The sd-card task.
+void settleSdSounds() {
+  const bool freed = _parkUnused(true);
+  for (uint8_t i = 0; i < SampleStore::SLOTS; i++) {
+    if (SampleStore::due(i, true) != SampleStore::Due::Load) continue;
+    if (_inUse(i, true)) { settleAgain = true; continue; }     // a clip plays it as a stream: once it is over
+    char nom[SampleStore::NOM_MAX];
+    strlcpy(nom, SampleStore::nameOf(i), sizeof(nom));
+    String raison;
+    if (!echantillonArrive(nom, raison, true)) {
+      SampleStore::noteFailed(nom);
+      NIDMI_WEB_LOG("[samples] %s non charge : %s", nom, raison.c_str());
+    }
+  }
+  if (freed) SdCard::requestSfz();
+}
+
+void soundsCueArrived() { if (heldUnemployed) settleAgain = true; }
+
+void soundsTick(uint32_t nowMs) {
+  static uint32_t last = 0;
+  if (!settleAgain || nowMs - last < 1000) return;
+  last = nowMs;
+  settleAgain = false;
+  settleSounds();
+}
+
+static bool _held(const char* nom) {
+  for (uint8_t s = 0; s < CUE_SLOTS; s++) {
+    const bool lives = (slots[s].state != SLOT_FREE && slots[s].state != SLOT_DRAINED) || s == _slotIci();
+    if (lives && !strcmp(slots[s].clavier.nom, nom)) return true;
+  }
+  bool held;
+  portENTER_CRITICAL(&previewMux);
+  held = !strcmp(listeningTo, nom);
+  portEXIT_CRITICAL(&previewMux);
+  portENTER_CRITICAL(&waitingMux);
+  for (const auto& w : waitingStarts) held = held || (w.nom[0] && !strcmp(w.nom, nom) && millis() - w.t0 < START_WAIT_MS);
+  portEXIT_CRITICAL(&waitingMux);
+  if (held) return true;
+  VerrouListes v;
+  if (!banques) return false;
+  const Banque& b = banques[banqueActive];
+  for (uint8_t li = 0; li < b.n; li++)
+    for (uint8_t k = 0; k < b.listes[li].n; k++) if (!strcmp(b.listes[li].clips[k].son, nom)) return true;
+  return false;
+}
+
+bool soundHeld(const char* nom) {                // asked for a sound no cue names
+  if (!nom || !*nom || !_held(nom)) return false;
+  heldUnemployed = true;
+  return true;
+}
+
+bool bringForListening(const char* nom) {
+  if (SampleStore::find(nom) < 0) return false;
+  portENTER_CRITICAL(&previewMux);
+  strlcpy(listeningTo, nom, sizeof(listeningTo));
+  portEXIT_CRITICAL(&previewMux);
+  if (SampleStore::indexDe(nom) < 0) StorageIndex::run(_settleStorage, true);
+  return SampleStore::indexDe(nom) >= 0;
+}
+
+bool startWhenReady(const char* nom, bool boucle, float gain, uint32_t bloc, int8_t slot) {
+  const int i = SampleStore::find(nom);
+  if (i < 0) return false;
+  if (!SampleStore::parked((uint8_t)i) || SampleStore::streamOnly((uint8_t)i))
+    return declencherEchantillon(nom, boucle, gain, 0.0f, bloc, 1.0f, slot);
+  const uint8_t s = (slot >= 0 && slot < (int8_t)CUE_SLOTS) ? (uint8_t)slot : _slotIci();
+  portENTER_CRITICAL(&waitingMux);
+  WaitingStart* w = &waitingStarts[0];
+  for (auto& x : waitingStarts) {
+    if (!x.nom[0] || (x.bloc == bloc && x.slot == s && !strcmp(x.nom, nom))) { w = &x; break; }
+    if (x.t0 < w->t0) w = &x;
+  }
+  strlcpy(w->nom, nom, sizeof(w->nom));
+  w->boucle = boucle; w->gain = gain; w->bloc = bloc; w->slot = s; w->gen = slots[s].gen; w->t0 = millis();
+  portEXIT_CRITICAL(&waitingMux);
+  settleSounds();
+  return true;
+}
+
+static void _forgetWaiting(const char* nom) {
+  portENTER_CRITICAL(&waitingMux);
+  for (auto& w : waitingStarts) if (!nom || !strcmp(w.nom, nom)) w.nom[0] = 0;
+  portEXIT_CRITICAL(&waitingMux);
+}
+
 /* UN SON ARRIVE DANS MAPFS : jouable des la reponse au televersement. Il ne
  * l'etait qu'apres un redemarrage (MESURES §177) — liste, marque ● dans
  * l'inspecteur, il repondait « absent de la carte » ; un son REMPLACE gardait
@@ -3331,7 +3495,7 @@ bool echantillonArrive(const char* nom, String& raison, bool fromSdCard) {
   int ancien = -1;
   if (!SampleStore::installer(nom, raison, ancien, fromSdCard)) return false;
   rendreApresLecture(ancien);
-  _reresoudre();                      // un clip qui le nomme le trouve (§196)
+  _soundArrived(nom);
   return true;
 }
 
@@ -3364,6 +3528,7 @@ void preparer(int moteur, const char* son) {
     if (!setSampler(son, raison))
       Serial.printf("[audio] composition ouverte : lecteur non arme — %s\n", raison.c_str());
   }
+  settleSounds();                     // its sounds, and no longer the other one's
   Serial.printf("[audio] composition ouverte : elle emploie %s\n", decrire(moteur, son).c_str());
 }
 

@@ -1124,8 +1124,8 @@ static void serveBootPlay(){
 /* CHANGER DE COMPOSITION, C'EST COMME REDEMARRER DESSUS (CONVERGENCE §9.7,
  * MESURES §186) : ce qui joue s'arrete, la source, la chaine et la liste de la
  * nouvelle se relisent, la tete va sur la cue 1, et la lecture part si
- * « lecture au demarrage » est coche. Les sons sont deja en memoire : seuls les
- * petits fichiers de la composition se relisent. Appele par Repertoire::ouvrir. */
+ * « lecture au demarrage » est coche. Les sons qu'elle emploie se chargent, ceux que plus
+ * personne n'emploie rendent leur memoire. Appele par Repertoire::ouvrir. */
 static void rechargerComposition(){
     Cues::arreter();
     AudioEngine::arreterEchantillon();
@@ -2071,6 +2071,7 @@ void nidmi_loop() {
     if (upkeep) upkeepAt = millis();
     if (upkeep) {
         Modules::External::retryTick(millis());   // an external waiting for a place the playing cue held (§429)
+        AudioEngine::soundsTick(millis());         // a sound a voice still held when it was to be parked or loaded
         LiveChain::tick(millis());                 // a live chain whose externals were loading (§467)
     }
     /* Chargement du process audio mémorisé, sur un tas encore vierge : c'est

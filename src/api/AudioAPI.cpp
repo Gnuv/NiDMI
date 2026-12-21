@@ -730,6 +730,7 @@ void setupAudioAPI(AsyncWebServer& server) {
         }
         if (!request->hasParam("name")) { refuse(400, "parametre name requis"); return; }
         const String name = request->getParam("name")->value();
+        AudioEngine::bringForListening(name.c_str());     // its data in memory, if storage holds it
         const int i = SampleStore::indexDe(name.c_str());
         if (i < 0) {
             const char* why = SampleStore::refusalOf(name.c_str());
@@ -784,7 +785,7 @@ void setupAudioAPI(AsyncWebServer& server) {
          * /api/audio/sampler) : le clavier prend aussi son bloc et son volume. */
         AudioEngine::fixerClavier(bloc, gain);
         bool lance = false;
-        if (surCue) lance = AudioEngine::declencherEchantillon(nom.c_str(), boucle, gain, 0.0f, bloc);
+        if (surCue) lance = AudioEngine::startWhenReady(nom.c_str(), boucle, gain, bloc);
         else        AudioEngine::arreterEchantillonNomme(nom.c_str());  // au clavier de jouer
         if (surCue && !lance) {
             request->send(404, "application/json",

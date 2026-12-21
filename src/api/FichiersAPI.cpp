@@ -285,6 +285,16 @@ template <typename F> void parcourir(F voir) {
   }, &ctx);
 }
 
+/* Can the card play this sound, and how: `streamed`, from the SD, never in PSRAM; `parked`, its data is loaded
+ * when a cue names it (SampleStore.h). */
+template <typename E> void sayPlayable(E& e, const String& nom) {
+  const int i = SampleStore::find(nom.c_str());
+  e.formater(",\"lisible\":%s", i >= 0 ? "true" : "false");
+  if (i < 0) return;
+  if (SampleStore::streamOnly((uint8_t)i))   e.ajouter(",\"streamed\":true");
+  else if (SampleStore::parked((uint8_t)i))  e.ajouter(",\"parked\":true");
+}
+
 /* THE SD CARD'S SOUNDS: /samples/*.wav, the same layout as storage. Nothing else is
  * listed — for this firmware it only holds sounds (SdCard.h). */
 template <typename F> void walkSdCard(F voir) {
@@ -400,7 +410,7 @@ void envoyerSonSd(AsyncWebServerRequest* request, const String& base, uint8_t* d
     else if (!SampleStore::nomValide(base.c_str(), raison)) e->code = 400;
     else if (!SdCard::mounted()) { e->code = 409; raison = "carte SD absente ou perdue"; }
     else {
-      const int i = SampleStore::indexDe(base.c_str());
+      const int i = SampleStore::find(base.c_str());
       if (i >= 0 && !SampleStore::fromSdCard((uint8_t)i)) {
         e->code = 409;
         raison = "un son de ce nom est dans la memoire interne : il l'emporterait sur celui de la SD";
@@ -573,10 +583,10 @@ void setupFichiersAPI(AsyncWebServer& server) {
       e.formater(",\"volume\":\"%s\",\"octets\":%u,\"genre\":\"%s\",\"supprimable\":%s,\"en_attente\":%s",
                  VOLUME_INTERNE, (unsigned)octets, nomDuGenre(g), supprimable(g) ? "true" : "false",
                  enAttente ? "true" : "false");
-      // Lisible : en PSRAM, donc jouable. Tant que le magasin n'a jamais ete
+      // Lisible : la carte sait le jouer. Tant que le magasin n'a jamais ete
       // charge, on ne sait pas — on se tait plutot que d'annoncer « injouable ».
       if (g == Genre::Son && charges)
-        e.formater(",\"lisible\":%s", SampleStore::indexDe(nom.c_str()) >= 0 ? "true" : "false");
+        sayPlayable(e, nom);
       /* Qui s'en sert : un son, ou un script de la composition OUVERTE — les
        * cues et la chaine qu'on releve sont les siennes. */
       const bool ouverte = ouvert.length() && chemin.startsWith(ouvert + "/");
@@ -595,9 +605,7 @@ void setupFichiersAPI(AsyncWebServer& server) {
       e.formater(",\"volume\":\"%s\",\"octets\":%u,\"genre\":\"son\",\"supprimable\":false,\"en_attente\":false",
                  SdCard::VOLUME_ID, (unsigned)octets);
       if (charges)
-        e.formater(",\"lisible\":%s", SampleStore::indexDe(nom.c_str()) >= 0 ? "true" : "false");
-      { const int fi = SampleStore::indexDe(nom.c_str());
-        if (fi >= 0 && SampleStore::isStreamed((uint8_t)fi)) e.ajouter(",\"streamed\":true"); }   // read as a stream, never in PSRAM
+        sayPlayable(e, nom);
       const char* par = usageDe(u, nu, nom);
       if (par) { e.ajouter(",\"utilise_par\":"); e.chaine(par); }
       e.ajouter("}");

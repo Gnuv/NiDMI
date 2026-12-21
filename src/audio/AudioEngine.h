@@ -283,6 +283,21 @@ bool samplerActif();
  * magasin en PSRAM suit, sans rien couper d'autre que ce son-la (§177). */
 bool echantillonArrive(const char* nom, String& raison, bool fromSdCard = false);
 void echantillonParti(const char* nom);
+/* ONLY THE EMPLOYED SOUNDS ARE IN PSRAM (SampleStore.h). `settleSounds`: the cues changed, a composition
+ * opened, something took or left a sound — loads what is missing, parks what nobody uses. Any task: the work is
+ * the storage task's and the sd-card task's (`settleSdSounds`). `soundsTick`: from the loop, tries again what
+ * a voice held. `soundHeld`: a keyboard, a clip, a waiting start or the listening voice names it now. */
+void settleSounds();
+void settleSdSounds();
+void soundsTick(uint32_t nowMs);
+void soundsCueArrived();             // what the cue before held, and no cue names, is parked within a second
+bool soundHeld(const char* nom);
+/* A sound of the card about to be listened to, or drawn: in memory when this returns true (storage: read now,
+ * the caller waits 30 to 70 ms; SD: a stream if it is not loaded). Kept until the next one, or stopPreview. */
+bool bringForListening(const char* nom);
+/* declencherEchantillon, or — the sound is still being loaded — as soon as it is there: for a gesture or a
+ * cue, never from the audio task. Given up after 3 s, a STOP, or once its cue has left. */
+bool startWhenReady(const char* nom, bool boucle, float gain, uint32_t bloc, int8_t slot = -1);
 /* `play-sf` : demarre a l'ARRIVEE SUR UNE CUE, a la hauteur du fichier, et
  * boucle si la cue le demande. Ni clavier ni transposition — c'est son
  * comportement d'origine cote navigateur (un BufferSource avec `loop`). */

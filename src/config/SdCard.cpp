@@ -31,6 +31,7 @@ uint32_t          _hz       = DEFAULT_FREQUENCY_HZ;
 volatile bool     _wantUnmount = false;
 volatile bool     _wantMount   = false;
 volatile bool     _wantLoad    = false;
+volatile bool     _wantSettle  = false;
 volatile bool     _soundsPending = false;   // a load of the card's sounds is asked or running (§236)
 volatile bool     _wantMeasure = false;
 volatile bool     _wantWiring  = false;
@@ -407,6 +408,7 @@ void _loadSounds() {
     else { SampleStore::noteRefused(names[i], reason.c_str()); NIDMI_WEB_LOG("[SD] %s ignore : %s", names[i], reason.c_str()); }
   }
   NIDMI_WEB_LOG("[SD] %u son(s) precharge(s) sur %u dans %s", (unsigned)good, (unsigned)n, FOLDER);
+  AudioEngine::settleSdSounds();        // a sound kept from before a loss, wanted since
   _soundsPending = false;
 }
 
@@ -617,7 +619,7 @@ bool _streamWrite(String& reason) {
     return false;
   }
   const int i = SampleStore::indexDe(_soundName);
-  _jobStreamed = i >= 0 && SampleStore::isStreamed((uint8_t)i);   // played as a stream, never in PSRAM
+  _jobStreamed = i >= 0 && SampleStore::streamOnly((uint8_t)i);   // played as a stream, never in PSRAM
   return true;
 }
 
@@ -672,13 +674,14 @@ void _task(void*) {
     if (_wantHeads)   { _wantHeads   = false; SdStream::loadHeads(); continue; }
     if (_wantExternals) { _wantExternals = false; Modules::External::scanSd(); continue; }
     if (_wantLoad)    { _wantLoad    = false; _loadSounds(); continue; }
+    if (_wantSettle)  { _wantSettle  = false; AudioEngine::settleSdSounds(); _soundsPending = _wantLoad; continue; }
     if (_wantSfz)     { _wantSfz     = false; SfzStore::servir(); continue; }
     if (_wantInstData) { _wantInstData = false; InstData::serve(); continue; }
     if (_wantJob)     { _wantJob     = false; _job();      continue; }
     __sync_lock_release(&_taskAlive);
     // A flag raised between the last turn and the release: back to work, unless its
     // raiser already took the flag — then its notification wakes us at once.
-    if ((_wantRebuild || _wantVerify || _wantCheck || _wantUnmount || _wantMount || _wantLoad || _wantMeasure
+    if ((_wantRebuild || _wantVerify || _wantCheck || _wantUnmount || _wantMount || _wantLoad || _wantSettle || _wantMeasure
          || _wantWiring || _wantHeads || _wantSfz || _wantJob || _wantExternals || _wantInstData) && !__sync_lock_test_and_set(&_taskAlive, 1)) continue;
     ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
   }
@@ -827,10 +830,17 @@ void loadSounds() {
   _startTask();
 }
 
+void settleSounds() {
+  if (!_mounted) return;
+  _soundsPending = true;
+  _wantSettle = true;
+  _startTask();
+}
+
 bool soundsSettled() {
   if (!_declared) return true;
   if (!_mounted) return _attempts > 0 && !_taskAlive;    // absent or lost (a mount tried, none running): never waited for
-  return !_soundsPending && !_wantLoad;
+  return !_soundsPending && !_wantLoad && !_wantSettle;
 }
 
 void simulateStale() {

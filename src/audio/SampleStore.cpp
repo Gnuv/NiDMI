@@ -4,6 +4,8 @@
 #include "../config/EcrituresDifferees.h"
 #include "../config/SdCard.h"
 #include "SdStream.h"
+#include "AudioEngine.h"
+#include "../mapping/CueStore.h"
 #include "SdClusters.h"
 #include "../server/WebDebugConsole.h"
 #include <LittleFS.h>
@@ -39,13 +41,14 @@ bool        _echecEcriture = false;
 const void* _refuse = nullptr;          // la derniere requete refusee a l'ouverture...
 String      _raisonRefus;               // ... et pourquoi : sa reponse le dira
 
-/* N ECHANTILLONS, tous en PSRAM, tous permanents. Les descripteurs vivent en
- * RAM interne — 24 x ~72 o, soit ~1,7 ko de .bss, et pas un octet du bloc
+/* N ECHANTILLONS, leur PCM en PSRAM pour ceux qu'on emploie. Les descripteurs vivent en
+ * RAM interne — 26 x ~92 o, soit ~2,3 ko de .bss, et pas un octet du bloc
  * contigu qui decide du service web. Le PCM, lui, est entierement en PSRAM.
  *
- * TROIS ETATS (§177) : vide (pcm nul) ; LISIBLE (`pret`) ; RETIRE (plus
+ * QUATRE ETATS (§177) : vide (pcm nul) ; LISIBLE (`pret`) ; RETIRE (plus
  * `pret`, mais le PCM encore la : la tache audio a pu le lire au bloc en
- * cours). Seul un emplacement vide se remplit. */
+ * cours) ; EN VEILLE (`parked`, SampleStore.h). Seul un emplacement vide se
+ * remplit. */
 struct Echantillon {
   int16_t* pcm    = nullptr;
   size_t   trames = 0;
@@ -55,10 +58,13 @@ struct Echantillon {
   char     nom[NOM_MAX] = {0};
   bool     sd     = false;      // read from the SD card (SdCard), not from storage
   bool     streamed = false;    // read as a STREAM (SdStream): no data in PSRAM, pcm is null
-  uint32_t dataOffset = 0;      // streamed: the byte where the data begins in the file
+  uint32_t dataOffset = 0;      // the byte where the data begins in the file (SD)
+  volatile bool parked = false; // its data would fit in PSRAM, and is not there: storage, not `pret`; SD, a stream
+  volatile bool crowded = false;// parked for want of room beside the other SD sounds, though something wants it
+  volatile bool failed = false; // the last loading failed: nothing waits for it
   volatile bool pret = false;
 };
-Echantillon      _ech[SAMPLES_MAX];
+Echantillon      _ech[SLOTS];
 volatile uint8_t _prets  = 0;
 size_t           _octets = 0;
 bool             _charge = false;      // chargerTout() est passe
@@ -92,29 +98,47 @@ bool _isWav(const char* nom) {
 uint32_t _le32(const uint8_t* p) { return p[0] | (p[1]<<8) | (p[2]<<16) | ((uint32_t)p[3]<<24); }
 uint16_t _le16(const uint8_t* p) { return p[0] | (p[1]<<8); }
 
+bool _known(const Echantillon& e) { return e.pret || e.parked; }
 int _index(const char* base) {
-  for (int i = 0; i < SAMPLES_MAX; i++)
+  for (int i = 0; i < SLOTS; i++)
     if (_ech[i].pret && !strcmp(_ech[i].nom, base)) return i;
   return -1;
 }
-int _vide() {
-  for (int i = 0; i < SAMPLES_MAX; i++) if (!_ech[i].pret && !_ech[i].pcm) return i;
+int _find(const char* base) {
+  const int i = _index(base);
+  if (i >= 0) return i;
+  for (int j = 0; j < SLOTS; j++)
+    if (_ech[j].parked && !strcmp(_ech[j].nom, base)) return j;
   return -1;
+}
+int _vide() {
+  for (int i = 0; i < SLOTS; i++) if (!_known(_ech[i]) && !_ech[i].pcm) return i;
+  return -1;
+}
+uint32_t _dataBytes(const Echantillon& e) { return (uint32_t)(e.trames * (e.stereo ? 4u : 2u)); }
+/* Is there room for `bytes` of an SD sound beside those already in PSRAM? */
+bool _sdRoom(size_t bytes) {
+  size_t held = 0;
+  for (int j = 0; j < SLOTS; j++) if (_ech[j].pret && _ech[j].sd && !_ech[j].streamed) held += _ech[j].octets;
+  return held + bytes <= PRELOAD_SD_MAX;
 }
 // Sous le verrou. Tous les champs d'abord, `pret` en dernier : qui le voit voit le reste.
 void _publier(int i, const Echantillon& e) {
   Echantillon& d = _ech[i];
   d.pcm = e.pcm; d.trames = e.trames; d.octets = e.octets;
   d.stereo = e.stereo; d.freq = e.freq; d.sd = e.sd; d.streamed = e.streamed; d.dataOffset = e.dataOffset;
+  d.crowded = e.crowded; d.failed = false;
   memcpy(d.nom, e.nom, sizeof(d.nom));
   __sync_synchronize();
-  d.pret = true;
+  d.parked = e.parked;
+  d.pret = !e.parked || e.streamed;    // a parked sound of storage is known, not playable
   _prets = _prets + 1;
   _octets += e.octets;
 }
 // Sous le verrou. Plus trouve par son nom, plus lu ; le PCM reste jusqu'a liberer().
 void _retirer(int i) {
   _ech[i].pret = false;
+  _ech[i].parked = false;
   __sync_synchronize();
   _prets = _prets - 1;
 }
@@ -161,8 +185,9 @@ bool _lireEntete(File& f, uint16_t& canaux, uint32_t& freq, uint32_t& tailleData
 /* Reads ONE file into `dest`, which nobody can see yet. `fromSdCard`: the sound is
  * on the SD card (SdCard) and not in storage — it is then read in chunks, yielding
  * the CPU between two: a multi-MB sound takes seconds over SPI, and the task that
- * reads it must not starve the IDLE task (watchdog) nor anything else. */
-bool _lire(const char* nom, Echantillon& dest, String& raison, bool fromSdCard = false) {
+ * reads it must not starve the IDLE task (watchdog) nor anything else. `load` false: its header
+ * only, it is parked (SampleStore.h). */
+bool _lire(const char* nom, Echantillon& dest, String& raison, bool fromSdCard, bool load) {
   if (strlen(nom) >= NOM_MAX) {
     raison = "nom trop long (" + String(NOM_MAX - 1) + " caracteres au plus)"; return false;
   }
@@ -172,31 +197,37 @@ bool _lire(const char* nom, Echantillon& dest, String& raison, bool fromSdCard =
   uint16_t canaux; uint32_t freq, tailleData;
   if (!_lireEntete(f, canaux, freq, tailleData, raison)) { f.close(); return false; }
 
+  dest.sd     = fromSdCard;
+  dest.stereo = (canaux == 2);
+  dest.freq   = freq ? freq : 48000;
+  dest.trames = tailleData / (2 * canaux);
+  dest.dataOffset = (uint32_t)f.position();
+  strlcpy(dest.nom, nom, sizeof(dest.nom));
+
   /* AN SD SOUND THAT DOES NOT FIT IN PSRAM is played as a STREAM: we only keep its
    * header (its length, its frequency, where the data begins), no data. PSRAM is
-   * shared — web server buffers, playlist banks, console —: the SD must not empty
-   * it. Bigger than PRELOAD_SOUND_MAX, or beyond PRELOAD_SD_MAX in total. Only a
-   * playlist can play it (SdStream.h). */
+   * shared — kits, externals, web server buffers, playlist banks, console —: the SD
+   * must not empty it. Bigger than PRELOAD_SOUND_MAX, or beyond PRELOAD_SD_MAX in total.
+   * Only a playlist can play it (SdStream.h). One nobody uses is a stream too, PARKED. */
   if (fromSdCard) {
-    size_t preloaded = 0;
-    for (int j = 0; j < SAMPLES_MAX; j++) if (_ech[j].pret && _ech[j].sd && !_ech[j].streamed) preloaded += _ech[j].octets;
-    if (tailleData > PRELOAD_SOUND_MAX || preloaded + tailleData > PRELOAD_SD_MAX) {
-      dest.pcm = nullptr; dest.octets = 0; dest.streamed = true; dest.sd = true;
-      dest.dataOffset = (uint32_t)f.position();
-      dest.stereo = (canaux == 2);
-      dest.freq   = freq ? freq : 48000;
-      dest.trames = tailleData / (2 * canaux);
-      strlcpy(dest.nom, nom, sizeof(dest.nom));
+    const bool fits = tailleData <= PRELOAD_SOUND_MAX, room = _sdRoom(tailleData);
+    if (!fits || !room || !load) {
       f.close();
+      dest.pcm = nullptr; dest.octets = 0; dest.streamed = true;
+      dest.parked = fits; dest.crowded = fits && load;
       SdClusters::build(dest.nom);          // its cluster chain, walked once: the streams then skip FatFs's seek
-      NIDMI_WEB_LOG("[samples] %s : %u Ko, %u trames a %u Hz, %s — lu EN FLUX depuis la carte SD",
-                    dest.nom, (unsigned)(tailleData / 1024), (unsigned)dest.trames, (unsigned)dest.freq,
-                    dest.stereo ? "stereo" : "mono");
+      if (!dest.parked || dest.crowded)
+        NIDMI_WEB_LOG("[samples] %s : %u Ko, %u trames a %u Hz, %s — lu EN FLUX depuis la carte SD%s",
+                      dest.nom, (unsigned)(tailleData / 1024), (unsigned)dest.trames, (unsigned)dest.freq,
+                      dest.stereo ? "stereo" : "mono", dest.crowded ? " (plus de place en memoire a cote des autres)" : "");
       return true;
     }
+  } else if (!load) {
+    f.close();
+    dest.pcm = nullptr; dest.octets = 0; dest.parked = true;
+    return true;
   }
 
-  // PSRAM : 8,25 Mo libres pendant que le tas interne se bat pour 14 ko.
   int16_t* pcm = (int16_t*)heap_caps_malloc(tailleData, MALLOC_CAP_SPIRAM);
   if (!pcm) {
     raison = "PSRAM insuffisante pour " + String(tailleData) + " o";
@@ -220,11 +251,6 @@ bool _lire(const char* nom, Echantillon& dest, String& raison, bool fromSdCard =
 
   dest.pcm    = pcm;
   dest.octets = tailleData;
-  dest.sd     = fromSdCard;
-  dest.stereo = (canaux == 2);
-  dest.freq   = freq ? freq : 48000;
-  dest.trames = tailleData / (2 * canaux);
-  strlcpy(dest.nom, nom, sizeof(dest.nom));
   NIDMI_WEB_LOG("[samples] %s charge%s : %u trames, %u Hz, %s, %u o en PSRAM",
                 dest.nom, fromSdCard ? " (carte SD)" : "", (unsigned)dest.trames, (unsigned)dest.freq,
                 dest.stereo ? "stereo" : "mono", (unsigned)tailleData);
@@ -277,7 +303,7 @@ String listerJson() {
     *x.out += "{\"name\":\"" + String(base) + "\",\"bytes\":" + String((unsigned)size);
     /* SA DUREE, quand il est charge (MESURES §196) : l'editeur de clips en
      * fait l'invite de la fin d'une selection. */
-    const int i = _index(base);
+    const int i = _find(base);
     if (i >= 0 && _ech[i].freq)
       *x.out += ",\"ms\":" + String((uint32_t)((uint64_t)_ech[i].trames * 1000ULL / _ech[i].freq));
     *x.out += "}";
@@ -296,8 +322,8 @@ String listerJson() {
       isFirst = false;
       out += "{\"name\":\"" + String(base) + "\",\"bytes\":" + String(f.size())
            + ",\"volume\":\"" + SdCard::VOLUME_ID + "\"";
-      { const int fi = _index(base);
-        if (fi >= 0 && _ech[fi].streamed) {
+      { const int fi = _find(base);
+        if (fi >= 0 && streamOnly((uint8_t)fi)) {
           /* What this sound's head weighs in the heads budget: the app adds them up per cue. */
           const uint32_t frames = (_ech[fi].trames < SdStream::HEAD_FRAMES) ? (uint32_t)_ech[fi].trames : SdStream::HEAD_FRAMES;
           out += ",\"streamed\":true,\"head_bytes\":" + String((unsigned)(frames * (_ech[fi].stereo ? 2u : 1u) * 2u));
@@ -310,7 +336,7 @@ String listerJson() {
           }
         }
       }
-      const int i = _index(base);
+      const int i = _find(base);
       if (i >= 0 && _ech[i].freq)
         out += ",\"ms\":" + String((uint32_t)((uint64_t)_ech[i].trames * 1000ULL / _ech[i].freq));
       out += "}";
@@ -451,43 +477,73 @@ bool supprimer(const char* nom) {
   return true;
 }
 
-/* TOUT CHARGER, UNE FOIS : au demarrage (restaurerAuBoot), ou au premier son
- * demande. Un fichier refuse (mauvais format, PSRAM pleine) est DIT et saute :
- * un magasin qui echoue en silence est pire qu'un magasin vide.
+/* WHAT STORAGE HOLDS, READ ONCE: at boot (restaurerAuBoot), or at the first sound asked for — the
+ * employed sounds first, into PSRAM, then the header of the others. A refused file (bad format, no
+ * room in PSRAM) is SAID and skipped: a store that fails in silence is worse than an empty one.
  *
  * Storage first, by the storage task; the SD card next, in ITS task (SdCard): MBs read over SPI
  * are read neither in the loop, nor in the web server, nor under the store's lock. */
 namespace {
+char* _employed = nullptr;             // "|a.wav|b.wav|", in PSRAM; under the lock
+bool _isEmployed(const char* base) {
+  Verrou verrou;
+  if (!_employed) return false;
+  const size_t n = strlen(base);
+  for (const char* p = strstr(_employed, base); p; p = strstr(p + 1, base))
+    if (p > _employed && p[-1] == '|' && p[n] == '|') return true;
+  return false;
+}
 // Under the lock.
-void _loadStorage() {
-  if (!monter()) return;
+void _loadStorage(bool employed) {
   File d = LittleFS.open(DOSSIER);
   if (!d || !d.isDirectory()) return;
   File f = d.openNextFile();
   int i;
-  while (f && (i = _vide()) >= 0) {
-    if (!f.isDirectory()) {
-      const String nom = _base(f.path());
-      f.close();
+  while (f && _prets < SAMPLES_MAX && (i = _vide()) >= 0) {
+    const String nom = _base(f.path());
+    const bool skip = f.isDirectory() || _isEmployed(nom.c_str()) != employed;
+    f.close();
+    if (!skip) {
       Echantillon e;
       String raison;
-      if (_lire(nom.c_str(), e, raison)) _publier(i, e);
-      else Serial.printf("[samples] %s ignore : %s\n", nom.c_str(), raison.c_str());
-    } else f.close();
+      if (_lire(nom.c_str(), e, raison, false, employed)) _publier(i, e);
+      else {
+        NIDMI_WEB_LOG("[samples] %s ignore : %s", nom.c_str(), raison.c_str());
+        /* Employed, no room: known all the same, so that it is loaded when room comes. */
+        String again;
+        Echantillon header;
+        if (employed && _lire(nom.c_str(), header, again, false, false)) { _publier(i, header); _ech[i].failed = true; }
+      }
+    }
     f = d.openNextFile();
   }
   if (f) { Serial.printf("[samples] au-dela de %u echantillons, le reste est ignore\n",
                          (unsigned)SAMPLES_MAX); f.close(); }
-  Serial.printf("[samples] %u echantillons prets, %u o en PSRAM\n",
-                (unsigned)_prets, (unsigned)_octets);
 }
 void _loadStorageOnce() {
+  refreshEmployed();
   Verrou verrou;
   if (_charge) return;
   _charge = true;
-  _loadStorage();
+  if (!monter()) return;
+  _loadStorage(true);
+  _loadStorage(false);
+  Serial.printf("[samples] %u echantillons connus, %u o en PSRAM\n", (unsigned)_prets, (unsigned)_octets);
 }
 }  // namespace
+
+void refreshEmployed() {
+  String names;
+  Cues::employedSounds(names);
+  char* text = (char*)heap_caps_malloc(names.length() + 1, MALLOC_CAP_SPIRAM);
+  if (!text) return;
+  memcpy(text, names.c_str(), names.length() + 1);
+  char* before;
+  { Verrou verrou; before = _employed; _employed = text; }
+  if (before) heap_caps_free(before);
+}
+
+bool wanted(const char* nom) { return _isEmployed(_base(nom)) || AudioEngine::soundHeld(_base(nom)); }
 
 uint8_t chargerTout() {
   {
@@ -502,10 +558,92 @@ uint8_t chargerTout() {
   return _prets;
 }
 
+Due due(uint8_t i, bool sd) {
+  char nom[NOM_MAX];
+  bool parkedNow; size_t bytes;
+  {
+    Verrou verrou;
+    if (i >= SLOTS || !_known(_ech[i]) || _ech[i].sd != sd) return Due::Nothing;
+    const Echantillon& e = _ech[i];
+    if (e.streamed && !e.parked) return Due::Nothing;          // too long: a stream, always
+    strlcpy(nom, e.nom, sizeof(nom)); parkedNow = e.parked; bytes = _dataBytes(e);
+  }
+  const bool w = wanted(nom);                                  // asks the engine: outside the lock
+  if (parkedNow && w) {
+    Verrou verrou;
+    if (!sd || _sdRoom(bytes)) return Due::Load;
+    if (_ech[i].parked && !strcmp(_ech[i].nom, nom)) _ech[i].crowded = true;
+    return Due::Nothing;
+  }
+  return (!parkedNow && !w) ? Due::Park : Due::Nothing;
+}
+
+bool anyDue(bool sd) {
+  for (uint8_t i = 0; i < SLOTS; i++) if (due(i, sd) != Due::Nothing) return true;
+  return false;
+}
+
+bool wake(uint8_t i, String& raison) {
+  char nom[NOM_MAX];
+  {
+    Verrou verrou;
+    if (i >= SLOTS || !_ech[i].parked || _ech[i].sd || _ech[i].pcm) { raison = "retire entre-temps"; return false; }
+    strlcpy(nom, _ech[i].nom, sizeof(nom));
+  }
+  Echantillon neuf;
+  const bool lu = _lire(nom, neuf, raison, false, true);       // 30 to 70 ms of flash, outside the lock
+  Verrou verrou;
+  Echantillon& e = _ech[i];
+  if (!e.parked || e.pret || strcmp(e.nom, nom)) {             // deleted or replaced meanwhile
+    if (neuf.pcm) heap_caps_free(neuf.pcm);
+    raison = "retire entre-temps";
+    return false;
+  }
+  if (!lu) { e.failed = true; return false; }
+  e.pcm = neuf.pcm; e.trames = neuf.trames; e.octets = neuf.octets; e.stereo = neuf.stereo; e.freq = neuf.freq;
+  e.failed = false;
+  _octets += neuf.octets;
+  __sync_synchronize();
+  e.pret = true;                                               // playable first, then not parked: always known
+  e.parked = false;
+  return true;
+}
+
+int park(uint8_t i) {
+  Verrou verrou;
+  if (i >= SLOTS || !_ech[i].pret || _ech[i].streamed) return -1;
+  Echantillon& e = _ech[i];
+  if (!e.sd) {
+    e.parked = true;
+    __sync_synchronize();
+    e.pret = false;                                            // its PCM goes with liberer()
+    return i;
+  }
+  const int j = _vide();
+  if (j < 0) return -1;
+  Echantillon h = e;
+  h.pcm = nullptr; h.octets = 0; h.streamed = true; h.parked = true; h.crowded = false;
+  _publier(j, h);
+  _retirer(i);
+  return i;
+}
+
+int  find(const char* nom)  { return (nom && *nom) ? _find(_base(nom)) : -1; }
+const char* nameOf(uint8_t i) { return i < SLOTS ? _ech[i].nom : ""; }
+bool parked(uint8_t i)      { return i < SLOTS && _ech[i].parked; }
+bool streamOnly(uint8_t i)  { return i < SLOTS && _ech[i].streamed && (!_ech[i].parked || _ech[i].crowded); }
+bool ready(const char* nom) {
+  const int i = find(nom);
+  if (i < 0) return true;
+  const Echantillon& e = _ech[i];
+  return !e.parked || e.crowded || e.failed || (e.sd && !SdCard::mounted());
+}
+void noteFailed(const char* nom) { const int i = find(nom); if (i >= 0) _ech[i].failed = true; }
+
 /* The SD card sounds still to INSTALL: its `.wav` files in /samples whose name is
  * not already in the store (storage wins). Each is installed through
- * _lire(..., fromSdCard), which decides: preloaded in PSRAM if small, otherwise AS A
- * STREAM (no data kept — see _lire). Names that `nomValide` rejects are reported and
+ * _lire(..., fromSdCard), which decides: preloaded in PSRAM if it is used and small, otherwise
+ * AS A STREAM (no data kept — see _lire). The used ones first: they take their places first. Names that `nomValide` rejects are reported and
  * skipped: a cue could not name them. */
 uint8_t sdSoundNames(char noms[][NOM_MAX], uint8_t max) {
   uint8_t n = 0;
@@ -517,11 +655,17 @@ uint8_t sdSoundNames(char noms[][NOM_MAX], uint8_t max) {
   for (File f = d.openNextFile(); f; f = d.openNextFile()) {
     if (f.isDirectory()) continue;
     const char* base = _base(f.path());
-    if (!_isWav(base) || indexDe(base) >= 0) continue;
+    if (!_isWav(base) || find(base) >= 0) continue;
     String raison;
     if (!nomValide(base, raison)) { NIDMI_WEB_LOG("[SD] %s ignore : %s", base, raison.c_str()); continue; }
     if (n >= max) { NIDMI_WEB_LOG("[SD] au-dela de %u sons, le reste est ignore", (unsigned)max); break; }
     strlcpy(noms[n++], base, NOM_MAX);
+  }
+  uint8_t used = 0;
+  for (uint8_t i = 0; i < n; i++) if (wanted(noms[i])) {
+    char tmp[NOM_MAX];
+    memcpy(tmp, noms[i], NOM_MAX); memmove(noms[used + 1], noms[used], (size_t)(i - used) * NOM_MAX);
+    memcpy(noms[used++], tmp, NOM_MAX);
   }
   return n;
 }
@@ -536,19 +680,19 @@ bool installer(const char* nom, String& raison, int& retire, bool fromSdCard) {
   /* Lu HORS du verrou : 30 a 70 ms de flash, pendant lesquelles une cue qui
    * arme le lecteur (setSampler → chargerTout) ne doit pas attendre. */
   Echantillon neuf;
-  if (!monter() || !_lire(base, neuf, raison, fromSdCard)) {
+  const bool load = !fromSdCard || wanted(base);      // one uploaded to storage is about to be heard
+  if (!monter() || !_lire(base, neuf, raison, fromSdCard, load)) {
     if (!raison.length()) raison = "storage non monte";
     return false;
   }
   Verrou verrou;
+  const int ancien = _find(base);
   const int i = _vide();
-  if (i < 0) {
+  if (i < 0 || (ancien < 0 && _prets >= SAMPLES_MAX)) {
     heap_caps_free(neuf.pcm);
-    raison = "plus de place en PSRAM avant le redemarrage ("
-             + String(SAMPLES_MAX) + " echantillons au plus)";
+    raison = "la carte tient deja " + String(SAMPLES_MAX) + " sons, le plus qu'elle peut";
     return false;
   }
-  const int ancien = _index(base);
   _publier(i, neuf);                   // le nouveau d'abord : jamais un instant sans son
   if (ancien >= 0) _retirer(ancien);
   retire = ancien;
@@ -557,34 +701,37 @@ bool installer(const char* nom, String& raison, int& retire, bool fromSdCard) {
 
 int retirer(const char* nom) {
   Verrou verrou;
-  const int i = _index(_base(nom));
+  const int i = _find(_base(nom));
   if (i >= 0) _retirer(i);
   return i;
 }
 
 void liberer(int i) {
-  if (i < 0 || i >= SAMPLES_MAX) return;
+  if (i < 0 || i >= SLOTS) return;
   Verrou verrou;
   Echantillon& e = _ech[i];
   if (e.pret || !e.pcm) return;
   int16_t* pcm = e.pcm;
   _octets -= e.octets;
-  e.pcm = nullptr; e.trames = 0; e.octets = 0; e.stereo = false; e.freq = 48000;
-  e.nom[0] = 0; e.sd = false; e.streamed = false; e.dataOffset = 0;
+  e.pcm = nullptr; e.octets = 0;
+  if (!e.parked) {                     // parked, its header stays
+    e.trames = 0; e.stereo = false; e.freq = 48000;
+    e.nom[0] = 0; e.sd = false; e.streamed = false; e.dataOffset = 0;
+  }
   __sync_synchronize();
   heap_caps_free(pcm);
 }
 
 bool           charge()             { Verrou verrou; return _charge; }
 uint8_t        nombreCharges()      { return _prets; }
-bool           lisible(uint8_t i)   { return i < SAMPLES_MAX && _ech[i].pret; }
+bool           lisible(uint8_t i)   { return i < SLOTS && _ech[i].pret; }
 const int16_t* donnees(uint8_t i)   { return lisible(i) ? _ech[i].pcm    : nullptr; }
 size_t         trames(uint8_t i)    { return lisible(i) ? _ech[i].trames : 0; }
-bool           stereo(uint8_t i)    { return (i < SAMPLES_MAX) ? _ech[i].stereo : false; }
-uint32_t       frequence(uint8_t i) { return (i < SAMPLES_MAX) ? _ech[i].freq   : 48000; }
-bool           isStreamed(uint8_t i)     { return i < SAMPLES_MAX && _ech[i].pret && _ech[i].streamed; }
-bool           fromSdCard(uint8_t i)     { return i < SAMPLES_MAX && _ech[i].pret && _ech[i].sd; }
-uint32_t       dataOffset(uint8_t i)     { return (i < SAMPLES_MAX) ? _ech[i].dataOffset : 0; }
+bool           stereo(uint8_t i)    { return (i < SLOTS) ? _ech[i].stereo : false; }
+uint32_t       frequence(uint8_t i) { return (i < SLOTS) ? _ech[i].freq   : 48000; }
+bool           isStreamed(uint8_t i)     { return i < SLOTS && _ech[i].pret && _ech[i].streamed; }
+bool           fromSdCard(uint8_t i)     { return i < SLOTS && _known(_ech[i]) && _ech[i].sd; }
+uint32_t       dataOffset(uint8_t i)     { return (i < SLOTS) ? _ech[i].dataOffset : 0; }
 
 /* Retrouver un echantillon par son NOM — c'est ce que porte une ligne de cue.
  * Seuls les lisibles : un son retire ne se declenche plus. */
@@ -597,12 +744,12 @@ size_t         octetsPsram() { return _octets; }
 String memoryJson() {
   Verrou verrou;
   String j = "[";
-  for (int i = 0; i < SAMPLES_MAX; i++) {
+  for (int i = 0; i < SLOTS; i++) {
     const Echantillon& e = _ech[i];
     if (!e.pret) continue;
     if (j.length() > 1) j += ",";
     j += String("{\"name\":\"") + e.nom + "\",\"bytes\":" + String((unsigned)e.octets)
-       + ",\"sd\":" + (e.sd ? "true" : "false") + ",\"stream\":" + (e.streamed ? "true" : "false") + "}";
+       + ",\"sd\":" + (e.sd ? "true" : "false") + ",\"stream\":" + (streamOnly((uint8_t)i) ? "true" : "false") + "}";
   }
   return j + "]";
 }

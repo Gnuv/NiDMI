@@ -78,6 +78,8 @@ void loadSounds();
  * (once a mount was tried), or no load asked nor running. The cue the board plays by itself at
  * boot waits for it — its sounds of the SD were not loaded yet (MESURES §236). Any task. */
 bool soundsSettled();
+/* Loads and parks its sounds as the cues want them (AudioEngine::settleSdSounds), in its task. */
+void settleSounds();
 /* HEADS of streamed clips were requested (SdStream.h): the task reads them, one by one. */
 void loadHeads();
 /* The externals' reserve on the card (External.h, SD_FOLDER, MESURES §427) to be indexed again: at each

@@ -6,6 +6,7 @@
 #include "../Globals.h"
 #include "../audio/AudioEngine.h"
 #include "../audio/SfzStore.h"
+#include "../audio/SampleStore.h"
 #include "../audio/Effects.h"      // the low-pass and the reverb (§210)
 #include "../audio/Instruments.h"  // the instrument modules (§378)
 #include "../audio/AudioIn.h"      // the AMYboard's audio input (MESURES §348)
@@ -168,6 +169,27 @@ String _valeurDe(const String& params, const char* cle) {
     return v;
   }
   return String("");
+}
+
+/* Each sound the params of a cue name: `sample=a,b` and the clips of `liste=a/b,c`. */
+template <typename F>
+void _eachSound(const String& params, F f) {
+  for (const char* key : {"sample", "liste"}) {
+    const String names = _valeurDe(params, key);
+    int from = 0;
+    for (int i = 0; i <= (int)names.length(); i++) {
+      if (i < (int)names.length() && names[i] != ',' && names[i] != '/') continue;
+      String name = names.substring(from, i); name.trim();
+      if (name.length()) f(name);
+      from = i + 1;
+    }
+  }
+}
+/* Can this cue play its sounds now? Yes, but for those just put in it, for the time of a reading. */
+bool _soundsReady(const String& params) {
+  bool ok = true;
+  _eachSound(params, [&](const String& name) { ok = ok && SampleStore::ready(name.c_str()); });
+  return ok;
 }
 
 /* ── AUTOMATION : LES COURBES DE LA CUE COURANTE ───────────────────────────
@@ -668,7 +690,7 @@ void _appliquer(const Cue& c) {
         && !instruments) {
       Serial.println("[cues] aucun echantillon nomme");
     } else {
-      /* Armer le lecteur une fois — il ne charge rien, tout est deja en PSRAM.
+      /* Armer le lecteur une fois — il ne charge rien, les sons des cues sont deja en PSRAM.
        * Le premier nom sert d'echantillon par defaut au clavier ; une cue qui
        * n'a que des play list arme le lecteur sans clavier. */
       const String premier = _premierSon(noms);
@@ -717,9 +739,8 @@ void _appliquer(const Cue& c) {
         /* EN MODE CLAVIER on ne declenche pas : arriver sur la cue ARME et
          * attend la premiere touche — sinon le bloc partirait tout seul. */
         if (nom.length() && surCue) {
-          if (!AudioEngine::declencherEchantillon(nom.c_str(), derniereBoucle, dernierGain,
-                                                  0.0f, bloc, 1.0f, (int8_t)ns))
-            Serial.printf("[cues] echantillon « %s » absent de storage\n", nom.c_str());
+          if (!AudioEngine::startWhenReady(nom.c_str(), derniereBoucle, dernierGain, bloc, (int8_t)ns))
+            Serial.printf("[cues] echantillon « %s » absent de la carte\n", nom.c_str());
         }
         dn = fn + 1; rang++;
       }
@@ -937,6 +958,21 @@ bool lire(int index, Cue& sortie) {
   return trouve;
 }
 
+void employedSounds(String& out) {
+  out = "|";
+  if (!monter()) return;
+  size_t n = 0;
+  auto t = _texteCourant(n);
+  if (!t) return;
+  _pourChaqueLigne(t.get(), n, [&](const String& l) {
+    if (!_ligneUtile(l)) return true;
+    _eachSound(_champ(l, 4), [&](const String& name) {
+      if (out.indexOf("|" + name + "|") < 0) out += name + "|";
+    });
+    return true;
+  });
+}
+
 int moteurEmploye(String& son) {
   son = "";
   if (!monter()) return -1;
@@ -1015,6 +1051,7 @@ bool ecrireTout(const String& contenuTexte) {
     }
   }
   Serial.printf("[cues] liste recue : %u o, %d cues (flash au premier silence)\n", (unsigned)n, total);
+  AudioEngine::settleSounds();    // the sounds the new list names, and no longer those it dropped
   annoncerEtat();                 // le compte et la cue suivante ont pu changer (§181)
   return true;
 }
@@ -1126,7 +1163,7 @@ static void _annoncer() {
 }
 
 /* ── THE ARMED CUE (§431) ─────────────────────────────────────────────────── */
-/* The cue, applied now: its externals are there, or it waited long enough. */
+/* The cue, applied now: its externals and its sounds are there, or it waited long enough. */
 /* THE FORM, FOR cue() OF THE SCRIPTS (CUECAST_SPEC §8): each start of a cue (its number from 1) and
  * each stop (0), with a sequence number and when — packed for the scripts, read lock-free. */
 portMUX_TYPE _formMux = portMUX_INITIALIZER_UNLOCKED;
@@ -1154,29 +1191,37 @@ static bool _allerMaintenant(int index, const Cue& c) {
   const uint32_t t0 = micros();
   _appliquer(c);
   Chronos::applicationCue.noter(micros() - t0);
+  AudioEngine::soundsCueArrived();
   _noteForm(index + 1);      // after its scripts are loaded: cue() of the cue's own scripts hears it
   _annoncer();
   return true;
 }
 
-bool aller(int index) {
-  VerrouSeq verrou;
+/* `playing`: the transport plays, or is about to. Stopped, no cue covers the reading of a sound: the cue
+ * is applied at once, and PLAY, which applies it again, waits for its sounds. */
+static bool _goTo(int index, bool playing) {
   Cue c;
   if (!lire(index, c)) return false;
-  /* A JUMP THAT WAITS (§431): its externals are not loaded — a cue nobody armed. The cue that plays goes
-   * on until they are (boucle()), then the cross-fade as always; never a hole. */
-  if (!Modules::External::readyFor(c.params, 0)) {
+  /* A JUMP THAT WAITS (§431): its externals are not loaded — a cue nobody armed —, or a sound just put in it
+   * is still being read. The cue that plays goes on until they are (boucle()), then the cross-fade as
+   * always; never a hole. */
+  if (!Modules::External::readyFor(c.params, 0) || (playing && !_soundsReady(c.params))) {
     if (_pending != index) {
       _pending = index;
       _pendingSinceMs = millis();
       _prepared[2] = index;
       _pendingSeq = Modules::External::prepare();
-      NIDMI_WEB_LOG("[cues] la cue %d attend ses externals : la cue %d continue de jouer", index + 1, _index + 1);
+      NIDMI_WEB_LOG("[cues] la cue %d attend ses externals ou ses sons : la cue %d continue de jouer", index + 1, _index + 1);
       _annoncer();
     }
     return true;
   }
   return _allerMaintenant(index, c);
+}
+
+bool aller(int index) {
+  VerrouSeq verrou;
+  return _goTo(index, _lecture);
 }
 
 bool armer(int index) {
@@ -1235,7 +1280,7 @@ void demarrer() {
     Serial.printf("[cues] index %d hors de la liste (%d cues) — ramene a 0\n", _index, total);
     _index = 0;
   }
-  if (!aller(_index)) { Serial.println("[cues] cue illisible"); return; }
+  if (!_goTo(_index, true)) { Serial.println("[cues] cue illisible"); return; }
   _lecture = true;
   AudioEngine::ouvrirSon();     // PLAY ouvre la porte : c'est le transport qui decide
   /* ET L'HORLOGE DES SCRIPTS. Le sequenceur embarque et le transport de l'app
@@ -1438,15 +1483,15 @@ void boucle() {
   _publishGrid();
   _serveDated();
   _servirReleases();
-  /* A JUMP THAT WAITS (§431): gone once its externals are there, or after PENDING_MAX_MS. */
+  /* A JUMP THAT WAITS (§431): gone once its externals and its sounds are there, or after PENDING_MAX_MS. */
   if (_pending >= 0) {
     Cue c;
     const int t = _pending;
     const uint32_t w = millis() - _pendingSinceMs;
     if (!lire(t, c)) { _pending = -1; _prepared[2] = -1; }
-    else if (w >= PENDING_MAX_MS || Modules::External::readyFor(c.params, _pendingSeq)) {
-      if (w >= PENDING_MAX_MS) NIDMI_WEB_LOG("[cues] la cue %d part sans tous ses externals, apres %u ms", t + 1, (unsigned)w);
-      else NIDMI_WEB_LOG("[cues] la cue %d part apres %u ms d'attente de ses externals", t + 1, (unsigned)w);
+    else if (w >= PENDING_MAX_MS || (Modules::External::readyFor(c.params, _pendingSeq) && _soundsReady(c.params))) {
+      if (w >= PENDING_MAX_MS) NIDMI_WEB_LOG("[cues] la cue %d part sans tous ses externals ou ses sons, apres %u ms", t + 1, (unsigned)w);
+      else NIDMI_WEB_LOG("[cues] la cue %d part apres %u ms d'attente de ses externals ou de ses sons", t + 1, (unsigned)w);
       Chronos::retardCue.noter(w * 1000u);
       if (_allerMaintenant(t, c) && _lecture) AudioEngine::ouvrirSon();
     }

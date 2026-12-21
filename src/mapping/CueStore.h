@@ -71,6 +71,8 @@ bool   lire(int index, Cue& sortie);   // decode la cue N (texte en PSRAM)
  * aucun. DEDUIT de la liste, jamais memorise a cote : c'est ce que la carte
  * prepare au demarrage et a chaque ouverture d'une composition. */
 int    moteurEmploye(String& son);
+/* Every sound the cues name (sample=, liste=), as "|a.wav|b.wav|": what is kept in PSRAM (SampleStore.h). */
+void   employedSounds(String& out);
 bool   ecrireTout(const String& contenu);
 String contenu();                      // le fichier brut, pour l'app
 

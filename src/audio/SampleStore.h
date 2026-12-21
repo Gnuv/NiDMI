@@ -7,14 +7,14 @@
  *    1 Mo, jusqu'au §185 des mesures). C'est la persistance :
  *    ce qu'on téléverse survit au redémarrage et à l'OTA.
  *
- *  - PSRAM pour la lecture. La carte en a 8,37 Mo entièrement inutilisés,
- *    pendant que le tas interne se bat pour 13 ko. La PSRAM est trop lente pour
+ *  - PSRAM pour la lecture, partagée avec les kits SFZ et les externals : seuls
+ *    les sons qu'emploie la composition ouverte y sont (plus bas). La PSRAM est trop lente pour
  *    du DSP au coup par coup (MESURES.md §4), mais parfaitement adaptée à un
  *    échantillon lu séquentiellement : la tâche audio y puise bloc par bloc.
  *
  * On ne lit JAMAIS la flash depuis la tâche audio : un accès LittleFS peut
  * bloquer le temps qu'un cache s'aligne, et ça s'entendrait. Le fichier est
- * copié en PSRAM au chargement, une fois pour toutes.
+ * copié en PSRAM au chargement.
  *
  * THE SD CARD (SdCard, component `sd_spi`) is a third place: its sounds
  * `/samples/*.wav` are read into PSRAM like those of storage, in the same store
@@ -70,32 +70,54 @@ void ecrireAbandon(const void* qui);
 
 bool supprimer(const char* nom);
 
-// ── Chargement en PSRAM : TOUS, UNE FOIS ───────────────────────────────────
+// ── Loading into PSRAM: THE SOUNDS THE OPEN COMPOSITION USES ───────────────
 //
-// Le magasin ne tenait qu'UN échantillon : deux pistes avec deux sons étaient
-// donc structurellement impossibles, le second chargement écrasant le premier.
+// Every sound was loaded, once, whether a cue named it or not: storage alone could not fill the PSRAM, and
+// nothing else wanted it. The kits do now: 4.7 MB of sounds left a 3.7 MB kit refused at boot, 2 MB of them
+// named by no cue. So only the EMPLOYED ones are in PSRAM: those the cues of the open composition name (all
+// of its cues — a jump never waits for a sound), and those something holds now (a keyboard, a clip of a list,
+// the listening voice: AudioEngine::soundHeld).
 //
-// ET ON NE DÉCHARGE PLUS. La règle « un process absent de la cue est déchargé
-// après le release » existe pour libérer une ressource RARE. Ici elle n'a rien
-// à libérer, et la mesure le dit sans appel :
-//
-//     storage plafonne à 1 638 400 o — c'est TOUT ce que la carte peut stocker
-//     PSRAM libre                     8 249 372 o
-//     donc le pire cas absolu tient dans 19,9 % de la PSRAM
-//
-// Décharger ne rend donc rien qui manque, et recharger coûte 32 à 72 ms par
-// échantillon (mesuré) — une latence à chaque changement de cue, pour rien.
-// On charge tout UNE fois ; ensuite, un téléversement ou une suppression ne
-// touche qu'à SON échantillon (§177) — il ne se passait rien : un son
-// téléversé après ce chargement restait « absent » jusqu'au redémarrage, un
-// son remplacé gardait l'ancien.
+// The others are PARKED: their header is known — listed, their length said —, their data is not in memory.
+//  - from storage: not playable; loaded when something wants them (30 to 70 ms);
+//  - from the SD: read AS A STREAM meanwhile, like a sound too long for PSRAM — a play list and the
+//    listening voice play them at once; a play-sf waits until they are loaded.
+// When the cues change, or another composition opens, AudioEngine::settleSounds() loads what is missing and
+// parks what nobody uses any more — never under a voice.
 #ifndef SAMPLES_MAX
 #define SAMPLES_MAX 24        // storage n'en tiendra jamais beaucoup plus
 #endif
 
-// Charge tout ce que storage contient, la première fois ; les appels suivants
-// ne relisent rien. Retourne le nombre d'échantillons prêts.
+constexpr int SLOTS = SAMPLES_MAX + 2;     // a sound replaced by its new version needs a place beside it
+
+// The first time, reads what storage contains: the employed sounds into PSRAM, the header of the others.
+// The following calls read nothing. Returns the number of sounds known.
 uint8_t chargerTout();
+// The names the cues use, asked again (Cues::employedSounds). Any task.
+void refreshEmployed();
+// Does something want this sound in PSRAM: a cue, or something that holds it now?
+bool wanted(const char* nom);
+
+/* WHAT IS DUE for entry i, of storage or of the SD: to be loaded, to be parked, or nothing. `settleSounds`
+ * asks it, one entry after the other, in the task that may read it. */
+enum class Due : uint8_t { Nothing, Load, Park };
+Due  due(uint8_t i, bool sd);
+bool anyDue(bool sd);
+// A parked sound of storage, read into its own entry: playable once this returns true. The storage task.
+bool wake(uint8_t i, String& raison);
+// The loading of this one failed (its task says it): nothing waits for it any more.
+void noteFailed(const char* nom);
+// Parks entry i: not playable any more (storage), or a stream again (SD). Returns the entry whose PSRAM
+// is to be given back (liberer) once the audio task has let it go, -1: none.
+int  park(uint8_t i);
+// The entry that holds this name, playable or parked; -1: the card does not have it.
+int  find(const char* nom);
+const char* nameOf(uint8_t i);
+bool parked(uint8_t i);                        // its data is not in PSRAM though it could be
+// May a play-sf start it now — or will waiting not help (absent, refused, no card)? A cue waits on it.
+bool ready(const char* nom);
+// Too long for PSRAM, or no room beside the others: only a play list plays it. What the app is told.
+bool streamOnly(uint8_t i);
 // The names of the SD CARD sounds (SdCard) that the store does not have yet, so that
 // the card's task installs them one by one (installer(..., true)).
 uint8_t sdSoundNames(char noms[][NOM_MAX], uint8_t max);
@@ -130,11 +152,11 @@ bool installer(const char* nom, String& raison, int& retire, bool fromSdCard = f
 int  retirer(const char* nom);                 // l'emplacement retiré, -1 si absent
 void liberer(int i);
 
-uint8_t         nombreCharges();               // les emplacements lisibles
+uint8_t         nombreCharges();               // the sounds known, parked ones included
 int             indexDe(const char* nom);      // -1 si absent
 bool            lisible(uint8_t i);            // faux : retiré, ou vide
 // An SD sound read AS A STREAM (SdStream): readable, with frames and a frequency — but no
-// data in PSRAM (`donnees` returns null). `dataOffset`: the byte where the data begins.
+// data in PSRAM (`donnees` returns null) — too long for it, or parked. `dataOffset`: the byte where the data begins.
 bool            isStreamed(uint8_t i);
 bool            fromSdCard(uint8_t i);   // read from the SD card, not from storage (a name storage holds wins)
 uint32_t        dataOffset(uint8_t i);
