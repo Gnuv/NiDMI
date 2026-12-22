@@ -38,10 +38,10 @@ constexpr const char* DOSSIER = "/sfz";
 // milestone-1 ceiling (PROMPT_SESSION_SFZ), refusals beyond it. The
 // instrument being REPLACED stays loaded until the new one is adopted: both
 // must fit.
-/* What may be made of a kit that does not fit, from the least loss to the most: stereo files folded, then
- * packed to 8 bits (mu-law: the CPU of PCM, some hiss), then to 4 (IMA: each voice decodes, MESURES 495). */
-enum Form : uint8_t { AS_ASKED = 0, MONO, ULAW, IMA, FORMS };
-int8_t formNamed(const char* name, size_t n);   // "" | "mono" | "ulaw" | "ima"; -1: none of them
+/* What may be made of a kit that does not fit (MESURES 498): every sound in mono, or each as the .sfz says —
+ * its rate, its resolution, mono or stereo (sfz16_level, in the same order). */
+enum Form : uint8_t { AS_ASKED = 0, MONO, KIT, FORMS };
+int8_t formNamed(const char* name, size_t n);   // "" | "mono" | "kit"; -1: none of them
 size_t budget();                 // the PSRAM this card gives its kits: from what it has, never a figure written here
 // Instruments KEPT loaded (loaded on the cue that names them, unloaded when
 // no cue does): four kits at hand covers alternating cues without thrashing.
@@ -62,14 +62,14 @@ constexpr uint8_t MOTEURS = 4;
  * chargement(), the announcement NIDMI_SFZ:charge|pret|refus:<chemin>, and
  * erreur() for a refusal), the audio task adopts it. Empty chemin: the SFZ
  * goes silent now (its notes stop). False with `raison` only for a request
- * that cannot even be tried (path too long or climbing out of /sfz). `fit`: the furthest
+ * that cannot even be tried (path too long or climbing out of /sfz). `fit`: the
  * Form accepted if the kit does not fit, -1 as the composition says (planKits). */
 bool proposer(uint8_t moteur, const char* chemin, String& raison, int8_t fit = -1);
 /* THE KITS OF THE WHOLE LIST (MESURES 493), when it changes: line 1 what they accept (sfzfit=<form>:<path>),
  * then one line per cue, the kits it holds together — comma lists. What is made of each is decided from it
  * and from budget(), not from the memory free at the time. */
 void planKits(const String& plan);
-/* {path, weights: {stereo, mono, ulaw, ima}, room}: the last kit refused for room, in bytes. */
+/* {path, weights: {stereo, mono, kit}, room}: the last kit refused for room, in bytes. */
 String refusalJson();
 /* What a kit of the SD weighs in each form, and this card's budget — "" while the sd-card task reads its
  * headers (ask again); weights null: it could not be read. */

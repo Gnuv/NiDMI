@@ -588,7 +588,7 @@ void setupAudioAPI(AsyncWebServer& server) {
                                 request->hasParam("gain", true)
                                     ? request->getParam("gain", true)->value().toFloat() : 1.0f);
         String raison;
-        /* `fit`: how far it may be reduced if it does not fit — "mono", "ulaw", "ima", "" not at all; absent
+        /* `fit`: what may be made of it if it does not fit — "mono", "kit" (as its .sfz says), "" nothing; absent
          * (or unknown): as the cues say. */
         const String fitName = request->hasParam("fit", true) ? request->getParam("fit", true)->value() : String("?");
         const int8_t fit = SfzStore::formNamed(fitName.c_str(), fitName.length());

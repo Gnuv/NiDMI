@@ -97,12 +97,12 @@ typedef enum {
 } sfz16_fil_type;
 
 /* ── A sample buffer, host-owned (PSRAM on the card) ─────────────────────── */
-/* How it is kept. The packed forms are MONO only, made by the host from its PCM (sfz16_pack_*), read as the
+/* How it is kept. The packed forms are made by the host from its PCM (sfz16_pack_*), read as the
  * voice plays: they never exist in a file. */
 typedef enum {
     SFZ16_PCM = 0,                 /* int16                                   */
     SFZ16_ULAW,                    /* 8 bits, G.711 mu-law: half the memory, the CPU of PCM, some hiss  */
-    SFZ16_IMA                      /* 4 bits, IMA steps in blocks: a quarter; each voice decodes its own */
+    SFZ16_IMA                      /* 4 bits, IMA steps in blocks: a quarter; mono; each voice decodes its own */
 } sfz16_codec;
 #define SFZ16_IMA_FRAMES 256u      /* frames of an IMA block                  */
 #define SFZ16_IMA_BYTES  132u      /* its state before the first (4 bytes), then two frames a byte */
@@ -117,20 +117,18 @@ typedef struct {
     float          sample_rate;    /* of the file (44100…)                    */
     float          scale;          /* kept frames per frame of the file: 0 or 1 as it is, else resampled
                                       by the host as it filled it (sfz16_resample)              */
+    uint8_t        smooth;         /* the host lowered its rate: read through 8 points instead of 2, or
+                                      the highs it kept would come back mirrored above (MESURES 498) */
     char           path[SFZ16_PATH_LEN];
 } sfz16_sample;
 
-/* WHAT IS MADE OF A SOUND in a kit that does not fit (MESURES 495, 496). The first four are also the levels a
- * whole kit goes down by; HALF is one sound's answer to the 8-bit level, where it bears fewer highs better than
- * hiss: mono, half the sampling rate, the size of 8 bits, no CPU. */
-typedef enum {
-    SFZ16_AS_ASKED = 0, SFZ16_MONO, SFZ16_IN_ULAW, SFZ16_IN_IMA, SFZ16_HALF
-} sfz16_form;
-/* The opcode nidmi_form=full|mono|ulaw|half|ima on a region: the FURTHEST its sound may go, by growing loss.
- * Unsaid: as far as the kit. Other players ignore it. */
-typedef enum {
-    SFZ16_LOSS_UNSAID = 0, SFZ16_LOSS_NONE, SFZ16_LOSS_MONO, SFZ16_LOSS_ULAW, SFZ16_LOSS_HALF, SFZ16_LOSS_IMA
-} sfz16_loss;
+/* WHAT IS MADE OF A KIT that does not fit (MESURES 495-498), as far as its composition accepts: every sound in mono,
+ * or each sound as its .sfz says. The opcodes, ours (other players ignore them), on a region, a group or the kit:
+ *   nidmi_rate=<Hz>  the rate the sound is kept at (the file's or more: untouched)
+ *   nidmi_bits=16|8|4
+ *   nidmi_mono=0|1
+ * They cost nothing while the kit fits. */
+typedef enum { SFZ16_AS_ASKED = 0, SFZ16_MONO, SFZ16_KIT, SFZ16_LEVELS } sfz16_level;
 
 /* ── A region: one playable zone (~180 o) ─────────────────────────────────── */
 typedef struct {
@@ -205,7 +203,9 @@ typedef struct {
     int16_t  fil_veltrack;         /* cents at velocity 127                   */
 
     uint8_t  mono;                 /* width=0: a stereo sample is folded      */
-    uint8_t  loss;                 /* how far this sound may be reduced (nidmi_form, MESURES 496): sfz16_loss */
+    uint8_t  keep_bits : 5;        /* nidmi_bits, 0 = unsaid                  */
+    uint8_t  keep_mono : 2;        /* nidmi_mono + 1, 0 = unsaid              */
+    uint16_t keep_rate;            /* nidmi_rate, 0 = unsaid                  */
     int16_t  sample_index;         /* filled by sfz16_link, -1 until then     */
 } sfz16_region;
 
@@ -285,6 +285,8 @@ typedef struct {
     uint32_t ima_next;            /* an IMA sample: the frame to decode next, */
     int16_t  ima_a, ima_b;        /* the two frames before it,               */
     uint8_t  ima_step;            /* and the step the decoder is at          */
+    uint32_t ahead;               /* a smooth sample: the frame to read next, */
+    int16_t  past[2][8];          /* and the eight before it                 */
 } sfz16_voice_state;
 
 /* Held MIDI notes are sparse even when the instrument listens to all 16 channels. */
@@ -350,29 +352,39 @@ int sfz16_parse(sfz16_instrument *inst, const char *text, size_t len,
 int  sfz16_wants_mono(const sfz16_instrument *inst, int sample);
 void sfz16_fold(int16_t *mono, const int16_t *stereo, uint32_t frames);
 
-/* PACKED (MESURES 495) — a last resort of the host, when the kit does not fit even in mono. Mono frames in,
+/* PACKED (MESURES 495) — a last resort of the host, when the kit does not fit even in mono. Frames in,
  * given in as many calls as the host likes (IMA: every call but the last a multiple of SFZ16_IMA_FRAMES).
- * mu-law may pack in place. */
+ * mu-law may pack in place, and takes stereo as twice the frames. */
 typedef struct { int32_t pred; int32_t step; uint8_t begun; } sfz16_ima_state;   /* zero before the first call */
 void     sfz16_pack_ulaw(uint8_t *out, const int16_t *mono, uint32_t frames);
 uint32_t sfz16_pack_ima(uint8_t *out, const int16_t *mono, uint32_t frames, sfz16_ima_state *st);   /* bytes written */
 uint32_t sfz16_bytes(sfz16_codec codec, uint32_t frames, uint8_t channels);      /* what `frames` take */
 
-/* The form of one sound when its kit goes down to `level` (0 to 3): no further than its nidmi_form — the most
- * careful of the regions that name it. A LOOPED sound never changes its rate, its loop would change pitch:
- * HALF is then 8 bits. */
-sfz16_form  sfz16_form_of(const sfz16_instrument *inst, int sample, int level);
-sfz16_codec sfz16_form_codec(sfz16_form form);
-int         sfz16_looped(const sfz16_instrument *inst, int sample);
+/* WHAT ONE SOUND BECOMES. `want`: what is asked of it when its kit is at `level` — between the regions that name it,
+ * the most careful wins; those that say nothing are not heard. `keep`: what the host then makes of the file, on a
+ * board of rate `board` (0: never bring it to the board's). A LOOPED sound never changes its rate, its loop would
+ * change pitch. 4 bits are mono. */
+typedef struct { uint32_t rate; uint8_t bits, mono; } sfz16_want;    /* 0, 16, 0: as it is */
+typedef struct {
+    uint8_t  codec, channels;
+    uint8_t  smooth;               /* its rate was lowered: for sfz16_sample.smooth, and the lower cut */
+    uint32_t up, down;             /* resample by up / down; equal: not at all */
+} sfz16_keep;
+sfz16_want sfz16_want_of(const sfz16_instrument *inst, int sample, int level);
+int        sfz16_looped(const sfz16_instrument *inst, int sample);
+sfz16_keep sfz16_keep_as(sfz16_want want, int looped, uint8_t channels, uint32_t rate, uint32_t board);
+uint32_t   sfz16_kept_bytes(sfz16_keep keep, uint32_t frames);
 
 /* RESAMPLED ONCE, AS IT IS LOADED (MESURES 496): down only, through a long low-pass, so that nothing is left
  * to fold and a sound at the board's own rate is read frame by frame, without interpolation. The host owns the
  * two blocks; the table is kept from a sound to the next of the same rates.
  *   sfz16_resample_ratio: up / down, reduced (48000 -> 44100: 147 / 160). 0 when it is not worth it: going up,
  *     equal, or rates with too little in common — the voice then reads the file's rate, as always.
+ *   sfz16_resample_begin: `smooth` cuts a little lower, for what 8 points then leave of the mirrored highs.
  *   sfz16_resample: `frames` of one channel, `stride` apart, in as many calls as the host likes, `last` on the
- *     last one; `out` (same stride) may be `in`. Returns the frames written: ceil(all * up / down) in the end. */
-#define SFZ16_RS_TAPS 256
+ *     last one; `out` (same stride) may be `in`. Returns the frames written: ceil(all * up / down) in the end. The last call also
+ *     writes the 28 frames the low-pass held back: in pieces and in place, leave them room. */
+#define SFZ16_RS_TAPS 704
 typedef struct {
     uint32_t up, down, taps;
     uint32_t in, out;              /* frames taken, written; zero both before a sound */
@@ -380,7 +392,7 @@ typedef struct {
 } sfz16_resampler;
 int      sfz16_resample_ratio(uint32_t from, uint32_t to, uint32_t *up, uint32_t *down);
 size_t   sfz16_resample_table(uint32_t up, uint32_t down);         /* its bytes                       */
-void     sfz16_resample_begin(sfz16_resampler *r, float *table, uint32_t up, uint32_t down);
+void     sfz16_resample_begin(sfz16_resampler *r, float *table, uint32_t up, uint32_t down, int smooth);
 uint32_t sfz16_resample(sfz16_resampler *r, const float *table, int16_t *out, const int16_t *in,
                         uint32_t frames, uint32_t stride, int last);
 uint32_t sfz16_resampled(uint32_t frames, uint32_t up, uint32_t down);
