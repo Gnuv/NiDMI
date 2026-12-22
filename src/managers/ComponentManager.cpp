@@ -957,7 +957,9 @@ void ComponentManager::midiTaskLoop() {
             serverCore.usbMidi().traiterEntree(prochainTour - maintenant);
             continue;   // un message, ou l'heure du tour : on re-evalue
         }
-        xLastWakeTime = prochainTour;
+        /* More than a whole turn late: the missed turns are dropped, not caught up. Caught up without a
+         * sleep, they starved everything below on core 0 (the SD readers, then IDLE0: the watchdog). */
+        xLastWakeTime = ((int32_t)(maintenant - prochainTour) > (int32_t)(prochainTour - xLastWakeTime)) ? maintenant : prochainTour;
         serverCore.usbMidi().traiterEntree(0);   // ce qui vient d'arriver passe avant le tour
 
         /* L'ecart a la periode visee. `precedent == 0` = premier tour, ou reprise

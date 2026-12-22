@@ -265,6 +265,10 @@ bool _serve(Stream& x) {
   if (limit > x.readEnd) limit = x.readEnd;
   if (hi >= limit) return false;                          // the buffer is full
   uint32_t n = limit - hi;
+  /* A FULL BUFFER IS NOT TOPPED UP IN CRUMBS: wait until a whole chunk fits. Refilled as soon as a few
+   * dozen frames were free, each stream cost a read command every millisecond or two — two stereo sounds
+   * took half of core 0. The buffer stays at least RING - GUARD - CHUNK frames ahead (0.6 s). */
+  if (n < CHUNK_FRAMES && limit < x.readEnd && !x.awaitFirst) return false;
   if (n > CHUNK_FRAMES) n = CHUNK_FRAMES;
   if (x.awaitFirst && n > FIRST_CHUNK_FRAMES) n = FIRST_CHUNK_FRAMES;     // a small first chunk: see FIRST_CHUNK_FRAMES
   const uint32_t toRingEnd = RING_FRAMES - (hi & (RING_FRAMES - 1));
