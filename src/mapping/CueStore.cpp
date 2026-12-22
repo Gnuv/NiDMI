@@ -550,7 +550,8 @@ struct CueSteps {
     snprintf(line + n, sizeof line - n, " %s %lu/%lu", step, (unsigned long)((t - last) / 1000), (unsigned long)((c - cpu) / 1000));
     last = t; cpu = c;
   }
-  ~CueSteps() {
+  void done() {
+    Chronos::applicationCue.noter(micros() - t0);
     const uint32_t d = (micros() - t0) / 1000;
     snprintf(lastSteps, sizeof lastSteps, "%lu/%lu:%s", (unsigned long)d, (unsigned long)((ownRunTime() - cpu0) / 1000), line);
     if (d > 150) NIDMI_WEB_LOG("[cues] applied in %s", lastSteps);
@@ -569,8 +570,9 @@ struct AheadOfTheSound {
     was = st.uxBasePriority;               // its own, not one lent by a lock
     up = true;
     vTaskPrioritySet(nullptr, TaskPriority::CUE_SWITCH);
+    AudioEngine::cueSwitching(true);
   }
-  void end()   { if (up)  { up = false; vTaskPrioritySet(nullptr, was); } }
+  void end()   { if (up)  { up = false; AudioEngine::cueSwitching(false); vTaskPrioritySet(nullptr, was); } }
   ~AheadOfTheSound() { end(); }
 };
 
@@ -820,7 +822,6 @@ void _appliquer(const Cue& c) {
 
   /* THE ARMED CUE, PREPARED (§431) — on EVERY cue, a silent one too: its externals, its kits (above),
    * and the heads of its play lists marked « Précharger ». */
-  level.end();
   steps.mark("kit asked");
   _armedDue = true;       // at the loop's next turn: nothing of this cue waits for it
 
@@ -829,6 +830,8 @@ void _appliquer(const Cue& c) {
   if (_dureeCourbes > 0.0f) _appliquerAutomation(_courbes, _nCourbes, AudioEngine::slotCourant(), 0.0f, true);
   /* The leaving slot is the one that played, now in its Release; cut, it has no curves to follow. */
   if (_nSortantes && AudioEngine::etatSlot((uint8_t)_slotSortantes) != AudioEngine::SLOT_SORTANT) _nSortantes = 0;
+  level.end();
+  steps.done();             // the cue is there; the line below may wait for the end of the fade
   Serial.printf("[cues] %d « %s » duree=%.1fs script=%s engine=%d\n",
                 _index, c.nom.c_str(), c.duree,
                 c.script.length() ? c.script.c_str() : "(aucun)", c.engine);
@@ -1240,9 +1243,7 @@ static bool _allerMaintenant(int index, const Cue& c) {
   _meterT0Us = esp_timer_get_time();
   _beatSeen = -1; _clockSent = 0; _goHeld = -1;
   _enPause = false;          // changer de cue annule une pause en cours
-  const uint32_t t0 = micros();
   _appliquer(c);
-  Chronos::applicationCue.noter(micros() - t0);
   AudioEngine::soundsCueArrived();
   _noteForm(index + 1);      // after its scripts are loaded: cue() of the cue's own scripts hears it
   _annoncer();
