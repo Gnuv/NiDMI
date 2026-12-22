@@ -1733,7 +1733,7 @@ server.on("/api/midi/scripts", HTTP_GET, [lieuDe](AsyncWebServerRequest *request
         json += chrono("traitement_usb", Chronos::traitementUsb, false);
         json += chrono("retard_cue", Chronos::retardCue, false);
         json += chrono("application_cue", Chronos::applicationCue, true);
-        json += "}}";
+        json += "},\"last_cue\":\"" + String(Cues::lastApplied()) + "\"}";
         request->send(200, "application/json", json);
     });
 

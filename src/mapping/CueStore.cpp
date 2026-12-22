@@ -627,8 +627,10 @@ void _appliquer(const Cue& c) {
     /* Module instruments (`inst=`, §378): they play only once the audio runs (§404). */
     bool instruments = false;
     float volume = -1.0f;    // the output's: given at the switch
-    struct Start { String nom; bool boucle; float gain; uint32_t bloc; };
-    std::vector<Start> starts;                                  // the sounds that start with the cue
+    struct Start { int at, end; bool boucle; float gain; uint32_t bloc; };
+    constexpr uint8_t STARTS_MAX = 16;                          // twice the voices of the card's player
+    Start starts[STARTS_MAX];                                   // the sounds that start with the cue, in `noms`
+    uint8_t nStarts = 0;
     bool surCue = true;      // defaut : le comportement d'origine de play-sf
     uint8_t polyClavier = AudioEngine::KEYBOARD_POLY_DEFAULT;   // the keyboard's polyphony (§219)
     String polysSfz;                                            // each kit's, 0 = every voice (§220)
@@ -732,7 +734,8 @@ void _appliquer(const Cue& c) {
 
         /* EN MODE CLAVIER on ne declenche pas : arriver sur la cue ARME et
          * attend la premiere touche — sinon le bloc partirait tout seul. */
-        if (nom.length() && surCue) starts.push_back(Start{nom, derniereBoucle, dernierGain, bloc});
+        if (nom.length() && surCue && nStarts < STARTS_MAX)
+          starts[nStarts++] = Start{dn, fn, derniereBoucle, dernierGain, bloc};
         dn = fn + 1; rang++;
       }
       if (rang) Serial.printf("[cues] %d echantillon(s) %s\n", rang,
@@ -743,9 +746,12 @@ void _appliquer(const Cue& c) {
     /* Its lists in its slot; those of the cue in its Release stay in theirs (§212). */
     arrive();
     if (volume >= 0.0f) AudioEngine::setVolume(volume);
-    for (const Start& s : starts)
-      if (!AudioEngine::startWhenReady(s.nom.c_str(), s.boucle, s.gain, s.bloc, (int8_t)ns))
-        Serial.printf("[cues] echantillon « %s » absent de la carte\n", s.nom.c_str());
+    for (uint8_t i = 0; i < nStarts; i++) {
+      const Start& s = starts[i];
+      String nom = noms.substring(s.at, s.end); nom.trim();
+      if (!AudioEngine::startWhenReady(nom.c_str(), s.boucle, s.gain, s.bloc, (int8_t)ns))
+        Serial.printf("[cues] echantillon « %s » absent de la carte\n", nom.c_str());
+    }
     steps.mark("sampler");
     AudioEngine::poserListes(c.params, (int8_t)ns, leavingSlot());
     /* L'INSTRUMENT SFZ DE LA CUE (§207-208) : la cue DEPOSE son voeu et passe
@@ -1479,6 +1485,8 @@ static void _serveMeter() {
     if (_lecture && avance && nowUs - due < 250000) _rebase(due);
   }
 }
+
+const char* lastApplied() { return lastSteps; }
 
 bool gotoAt(int index, bool play, int64_t dueLocalUs) {
   VerrouSeq verrou;
