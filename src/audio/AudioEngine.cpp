@@ -1496,12 +1496,12 @@ static void _mixClick() {
  * that gives way — a voice or a reverb taken from the cue that arrives would be missed long after the fade. Its
  * output falls to silence in FADE_HURRIED_S from where it is, then its slot is drained. True while such a fall is
  * under way: nothing else is cut meanwhile. */
-constexpr float FADE_HURRIED_S = 0.12f;
+constexpr float FADE_HURRIED_S = 0.08f;
 /* The loop's last turn (loopTurned): the sequencer, the web server and the network live below the audio. Busy
  * blocks and a loop that has not turned for this long: the core is not over, but nobody else gets any of it. */
 constexpr uint32_t LOOP_STARVED_MS = 100;
-/* THE RESERVE of a cross-fade: over 88 % of a block for 8 blocks in a row (~45 ms), the fade is shortened — what is
- * left is for the MIDI, the sequencer and the network, and the sound does not take it. */
+/* THE RESERVE of a cross-fade: over 88 % of a block for 8 blocks in a row (~45 ms), or over the whole budget for 4,
+ * the fade is shortened — what is left is for the MIDI, the sequencer and the network, and the sound does not take it. */
 constexpr uint32_t FADE_BUDGET_PCT = 88, FADE_OVER_BLOCKS = 8;
 volatile uint32_t loopTurnMs = 0, fadesHurried = 0;
 static bool _hurryLeaving() {
@@ -1583,15 +1583,12 @@ void boucleAudio(void*) {
       static uint64_t debt = 0;
       if (renderCycles > budgetBloc) debt += renderCycles - budgetBloc;
       else debt = debt > budgetBloc - renderCycles ? debt - (budgetBloc - renderCycles) : 0;
-      /* In a cross-fade, the cue that leaves gives way first: an instrument's voice of ITS, then its fade. */
+      /* In a cross-fade, the cue that leaves gives way first: its fade is shortened. */
       const int8_t leaving = slotLeaving;
       const bool fading = leaving >= 0 && slots[leaving].state == SLOT_LEAVING;
       if (renderCycles > budgetBloc) {
         ++surCharge;
-        if (fading) {
-          if (surCharge == 4 && !slots[leaving].hurried) Instruments::shed(leaving);
-          else if (surCharge >= 20) { _hurryLeaving(); surCharge = 0; }
-        }
+        if (fading) { if (surCharge >= 4) { _hurryLeaving(); surCharge = 0; } }
         else if (surCharge >= 4 && Instruments::shed()) surCharge = 0;
         else if (surCharge >= 20) { Effects::shed(); surCharge = 0; }
       } else surCharge = 0;
@@ -3179,6 +3176,7 @@ void _headCounts(const Liste& L, uint8_t& streamed, uint8_t& ready, uint8_t& wit
 
 void poserListes(const String& params, int8_t slot, int8_t garder) {
   VerrouListes v;
+  if ((!banques || !banques[banqueActive].n) && params.indexOf("liste=") < 0) return;   // most cues: nothing to read
   const Champs ch = _champs(params);
   const int nl = _nbParties(ch.liste, ',');
   /* Rien avant, rien apres : pas de banque a proposer (chaque cue sans liste

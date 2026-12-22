@@ -631,14 +631,13 @@ const uint8_t* renderedData(uint32_t* bytes) {
   return renderingData;
 }
 
-bool shed(int8_t only) {
+bool shed() {
   /* Of the units that sound, the one whose voices cost the most now (measured, else the most
    * voices): its usable voices one fewer, the highest sounding one of them faded out. */
   Unit* best = nullptr;
   const Entry* bx = nullptr;
   float worst = 0.0f;
-  for (Slot& s : slots) {
-    if (only >= 0 && &s != &slots[only]) continue;
+  for (Slot& s : slots)
     for (uint8_t u = 0; u < PER_SLOT; u++) {
       Unit& un = s.unit[u];
       const Entry& x = s.running.e[u];
@@ -650,7 +649,6 @@ bool shed(int8_t only) {
       const float cost = n * (mean > 0.0f ? mean : 1.0f);
       if (cost > worst) { worst = cost; best = &un; bx = &x; }
     }
-  }
   if (!best) return false;
   uint8_t top = usable(*best, *bx);
   int8_t cut = -1;

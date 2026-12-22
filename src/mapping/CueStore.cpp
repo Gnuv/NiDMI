@@ -20,6 +20,7 @@
 #include <freertos/semphr.h>
 #include "../audio/modules/External.h"   // the armed cue's externals (§431)
 #include "../server/WebDebugConsole.h"
+#include "../config/TaskPriorities.h"
 #include "../diag/Chronos.h"     // le retard des cues minutees, et ce que coute une cue (§172)
 #include <Preferences.h>          // les options du transport (§181)
 #include <esp_timer.h>            // the measured cue counts in microseconds (§329)
@@ -556,6 +557,23 @@ struct CueSteps {
   }
 };
 
+/* THE SWITCH AT THE SOUND'S OWN LEVEL (§505): from the switch on, two cues are rendered and the loop may wait for the
+ * whole fade before it is given the 2 or 3 ms left to do. The sound has ~32 ms of DMA in hand, and the cue that
+ * played was alone: it is not late for that. Nothing in there reads the flash or writes on a port. */
+struct AtTheSoundsLevel {
+  UBaseType_t was = 0;
+  bool up = false;
+  void begin() {
+    TaskStatus_t st;
+    vTaskGetInfo(nullptr, &st, pdFALSE, eRunning);
+    was = st.uxBasePriority;               // its own, not one lent by a lock
+    up = true;
+    vTaskPrioritySet(nullptr, TaskPriority::AUDIO);
+  }
+  void end()   { if (up)  { up = false; vTaskPrioritySet(nullptr, was); } }
+  ~AtTheSoundsLevel() { end(); }
+};
+
 void _appliquer(const Cue& c) {
   CueSteps steps;
   /* Les courbes d'abord : analysees ICI, a l'activation, jamais dans la boucle.
@@ -587,11 +605,13 @@ void _appliquer(const Cue& c) {
   steps.mark("prepared");
   const uint8_t autre = ns ^ 1;
   AudioEngine::HandOver suite;
+  AtTheSoundsLevel level;
   /* THE SWITCH, once everything that names the arriving slot is posted in it. After it: what must see both cues
    * (the lists), what is handed over, and the sounds that start. */
   auto arrive = [&]() __attribute__((noinline)) {
     if (c.paramsScript.length()) g_midiRouter.setParamsScript(c.paramsScript);
     steps.mark("posted");
+    level.begin();
     _changerDeSlot(c, ns, releaseSortant, suite);
     steps.mark("switched");
   };
@@ -800,6 +820,7 @@ void _appliquer(const Cue& c) {
 
   /* THE ARMED CUE, PREPARED (§431) — on EVERY cue, a silent one too: its externals, its kits (above),
    * and the heads of its play lists marked « Précharger ». */
+  level.end();
   steps.mark("kit asked");
   _armedDue = true;       // at the loop's next turn: nothing of this cue waits for it
 
