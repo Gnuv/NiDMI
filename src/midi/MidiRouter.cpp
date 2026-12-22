@@ -416,8 +416,8 @@ void MidiRouter::emissionDifferee(uint8_t tag) {
     _groupeEmission = (g == 31u) ? AudioEngine::GROUP_ALL : g;
 }
 
-void MidiRouter::setLinkGroups(const uint8_t* groups, uint8_t n) {
-    MappingEngine::Verrou verrou;   // a link's group does not change under a note (§170)
+/* Under the scripts' lock: a link's group does not change under a note (§170). */
+void MidiRouter::_applyLinkGroups(const uint8_t* groups, uint8_t n) {
     for (size_t e = 0; e < emplacements.size(); e++) {
         const uint8_t g = (e < n) ? groups[e] : 0;
         emplacements[e]->groupe = (g > AudioEngine::GROUP_MAX && g != AudioEngine::GROUP_INPUT) ? AudioEngine::GROUP_MAX : g;
@@ -1007,34 +1007,77 @@ void MidiRouter::_noteDesGroupes(uint8_t c, uint8_t n, uint8_t v, bool estNoteOf
     }
 }
 
-void MidiRouter::ouvrirSortie() {
-    /* Les maillons vides qui prendront la place de ceux de la cue qui part, ALLOUES AVANT le
-     * verrou et l'echange : faute de memoire, pas de branche — la cue qui part se tait par ses
-     * scripts, ses instruments jouent encore ce que MAIN leur donne. */
-    std::vector<Emplacement*> neufs;
-    for (size_t e = _nPermanents; e < emplacements.size(); e++) {
+void MidiRouter::prepareBranch(const String& scripts, const String& groups) {
+    for (Emplacement* x : _ready) _libererMaillon(x);
+    _ready.clear();
+    /* Positions are ABSOLUTE in both lists; what a cue writes for a MAIN link is ignored, so that the format does
+     * not depend on where the frontier is. A link the cue does not name is EMPTY, never left as it was: the
+     * script of the cue before would go on. */
+    int from = 0;
+    for (size_t e = 0; e < emplacements.size(); e++) {
+        String name;
+        if (from >= 0 && from <= (int)scripts.length()) {
+            const int comma = scripts.indexOf(',', from);
+            name = (comma < 0) ? scripts.substring(from) : scripts.substring(from, comma);
+            from = (comma < 0) ? -1 : comma + 1;
+        }
+        name.trim();
+        if (e < _nPermanents) continue;
         Emplacement* em = _nouveauMaillon();
         if (!em) {
-            for (Emplacement* x : neufs) _libererMaillon(x);
-            Serial.println("[MidiRouter] branche de la cue qui part : memoire insuffisante, ses scripts se taisent");
-            fermerSortie();
-            return;
+            Serial.println("[MidiRouter] the arriving cue's scripts: no PSRAM left, its links stay empty");
+            break;
         }
-        neufs.push_back(em);
+        _ready.push_back(em);
+        em->initEnAttente = false;
+        if (!name.length()) continue;
+        if (!ScriptStore::lire(ScriptStore::Lieu::Composition, name.c_str(), em->contenu)) {
+            Serial.printf("[MidiRouter] script '%s' introuvable dans storage\n", name.c_str());
+            em->contenu = "";
+            continue;
+        }
+        em->nom = name;
+        em->repond = MappingEngine::evenementsDuScript(em->contenu.c_str());
+        em->initEnAttente = true;
+        Serial.printf("[MidiRouter] emplacement %u : '%s' pret (%u o)\n", (unsigned)e, name.c_str(), (unsigned)em->contenu.length());
     }
-    std::vector<Emplacement*> anciens;
+    /* THE GROUP OF EVERY LINK (§221), by position like the scripts, MAIN included; absent: group 0. `i` (§280): a
+     * link of the INPUT zone — walked once before the groups, its output to every group. */
+    _nReadyGroups = 0;
+    for (int d = 0; d < (int)groups.length() && _nReadyGroups < PLAFOND_SCRIPTS_MAP;) {
+        const int v = groups.indexOf(',', d);
+        String token = groups.substring(d, v < 0 ? groups.length() : v); token.trim();
+        _readyGroups[_nReadyGroups++] = (token == "i") ? AudioEngine::GROUP_INPUT
+                                                       : (uint8_t)constrain(token.toInt(), 0, AudioEngine::GROUP_MAX);
+        if (v < 0) break;
+        d = v + 1;
+    }
+}
+
+void MidiRouter::placeBranch(bool leaving) {
+    std::vector<Emplacement*> gone;
+    gone.reserve(2 * PLAFOND_SCRIPTS_MAP);          // nothing allocated under the lock
+    std::vector<Emplacement*> out;                  // the leaving branch, swapped in: the MIDI task reads `sortants`
+    out.reserve(PLAFOND_SCRIPTS_MAP);
     {
         MappingEngine::Verrou verrou;
-        anciens.swap(sortants);
-        for (size_t i = 0; i < neufs.size(); i++) {
+        for (Emplacement* x : sortants) gone.push_back(x);
+        for (size_t i = 0; i < _ready.size(); i++) {
             const size_t e = _nPermanents + i;
-            neufs[i]->nomMemorise = emplacements[e]->nomMemorise;   // la memoire du RANG, pas de la cue
-            sortants.push_back(emplacements[e]);
-            emplacements[e] = neufs[i];
+            if (e >= emplacements.size()) break;
+            _ready[i]->nomMemorise = emplacements[e]->nomMemorise;   // la memoire du RANG, pas de la cue
+            Emplacement* was = emplacements[e];
+            emplacements[e] = _ready[i];
+            _ready[i] = nullptr;
+            (leaving ? out : gone).push_back(was);
         }
-        for (Emplacement* x : anciens) MappingEngine::viderDifferes(x->contenu.c_str());   // §101
+        sortants.swap(out);
+        for (Emplacement* x : gone) MappingEngine::viderDifferes(x->contenu.c_str());   // §101
+        _applyLinkGroups(_readyGroups, _nReadyGroups);
     }
-    for (Emplacement* x : anciens) _libererMaillon(x);
+    for (Emplacement* x : gone) _libererMaillon(x);
+    for (Emplacement* x : _ready) _libererMaillon(x);      // a chain made shorter meanwhile
+    _ready.clear();
 }
 
 String MidiRouter::nomsSortantsJson() {

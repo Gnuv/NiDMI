@@ -25,7 +25,7 @@ public:
      * moment ou la carte peut encore refuser proprement. (Ils venaient de la
      * RAM interne, ou allouer pendant le spectacle fragmentait les ~27 ko
      * contigus dont depend AsyncTCP ; ils sont en PSRAM depuis le §348 — la
-     * branche de la cue qui part, ouvrirSortie, en alloue a chaque saut.)
+     * branche de la cue qui arrive, prepareBranch, en alloue a chaque saut.)
      *
      * PLAFOND n'est pas une longueur : c'est une borne d'INDEX, pour qu'une
      * requete malformee ne demande pas 60 000 emplacements. La vraie limite est
@@ -108,14 +108,18 @@ public:
      * Pendant son Release, la cue qui part se comporte normalement : ses
      * maillons de cue tournent A COTE de ceux de la cue qui arrive — une
      * branche chacune apres les maillons permanents de MAIN, chacune vers les
-     * instruments de SA cue (AudioEngine::Pour). Ouvrir : les maillons de cue
+     * instruments de SA cue (AudioEngine::Pour). placeBranch : les maillons de cue
      * qui jouaient deviennent la branche sortante, avec leur etat et leurs
-     * metro() ; des maillons vides prennent leur place, que la cue qui arrive
-     * remplit. Fermer : la branche part (ses reprises purgees). Tout y passe :
+     * metro() ; ceux de la cue qui arrive prennent leur place. Fermer : la branche part (ses reprises purgees). Tout y passe :
      * les notes, les CC, la pression des pads, l'OSC et les horloges — et ce
      * qu'un maillon en fait va aux instruments et aux effets de SA cue. */
-    void ouvrirSortie();
     void fermerSortie();
+    /* The arriving cue's links are MADE APART (prepareBranch: files read, objects allocated, groups known) while
+     * the cue that plays goes on, then PUT IN AT ONCE (placeBranch): a cross-fade may leave the loop next to
+     * nothing of the processor, and a change of cue half done held the scripts for seconds (MESURES §505).
+     * `leaving`: the links that played become the leaving branch; else they go. */
+    void prepareBranch(const String& scripts, const String& groups);
+    void placeBranch(bool leaving);
     bool sortieOuverte() const { return !sortants.empty(); }
     String nomsSortantsJson();   // ["a.nms",""] : les maillons de la branche sortante, sous le verrou
 
@@ -126,8 +130,7 @@ public:
      * group of every link (sgrp=, by position, MAIN included; 0 when it does not) and of every
      * instrument block (grp=, AudioEngine::setBlockGroups). Without them everything is in group 0:
      * one walk, as before. The CCs still walk the whole chain once; what a link EMITS — a note
-     * from a metro(), an OSC message, a del() — goes to its own group. */
-    void setLinkGroups(const uint8_t* groups, uint8_t n);
+     * from a metro(), an OSC message, a del() — goes to its own group. Posed by placeBranch. */
     String linkGroupsJson();     // [0,1,2] : the group of each link, under the lock
     uint8_t groupeCourant() const;
     /* A deferred emission's tag (MappingEngine::onTag): its branch and group, set around it on
@@ -337,6 +340,11 @@ private:
     /* La branche de la cue qui part (§212) : ses maillons de cue, rang pour
      * rang ceux qui suivent les permanents. Vide : aucune. */
     std::vector<Emplacement*> sortants;
+    /* The arriving cue's links, made apart: the loop's alone until placeBranch (no lock). */
+    std::vector<Emplacement*> _ready;
+    uint8_t _readyGroups[PLAFOND_SCRIPTS_MAP] = {0};
+    uint8_t _nReadyGroups = 0;
+    void _applyLinkGroups(const uint8_t* groups, uint8_t n);   // under the scripts' lock
     /* A qui va ce qu'un maillon EMET (une note, un effet par s("sys.…")) pendant qu'il
      * s'execute : pose autour de chaque branche, SOUS le verrou des scripts — une
      * execution a la fois —, et lu seulement par la tache qui l'a pose (une emission
