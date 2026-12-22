@@ -559,7 +559,7 @@ struct CueSteps {
 
 /* THE SOUND LETS THE SWITCH THROUGH (§505): from the switch on, two cues are rendered and the loop may wait for the
  * whole fade before it is given the 2 or 3 ms left to do. The audio task has ~32 ms of DMA in hand and stands
- * aside, 8 ms at most (AudioEngine::cueSwitching). Not a priority given to the loop: a task lent one by a lock
+ * aside, 12 ms at most (AudioEngine::cueSwitching). Not a priority given to the loop: a task lent one by a lock
  * (MidiTask waiting for the scripts) does not take another before it has given back every lock it holds. */
 struct SoundStandsAside {
   void begin() { AudioEngine::cueSwitching(true); }

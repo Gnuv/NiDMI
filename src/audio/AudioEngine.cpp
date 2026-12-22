@@ -1506,7 +1506,7 @@ constexpr uint32_t FADE_BUDGET_PCT = 88, FADE_OVER_BLOCKS = 8;
 volatile uint32_t loopTurnMs = 0, fadesHurried = 0;
 /* The loop is in the few ms after a cue's switch: this task, with ~32 ms of DMA in hand, stands aside for it — for
  * so many ms at most, whatever the loop does. */
-constexpr uint8_t STAND_ASIDE_MS = 8;
+constexpr uint8_t STAND_ASIDE_MS = 12;
 volatile uint8_t standAsideMs = 0;
 static bool _hurryLeaving() {
   for (uint8_t s = 0; s < CUE_SLOTS; s++) {
@@ -2955,9 +2955,10 @@ Banque* _banqueLibre() {
   return &banques[1 - banqueActive];
 }
 
-void _proposer(Banque* b) {
+void _proposer(Banque* b, bool wait = true) {
   __sync_synchronize();
   banqueProposee = (int8_t)(b - banques);
+  if (!wait) return;                       // a cue plays no clip itself: the next writer waits (_banqueLibre), not it
   /* Adoptee avant de rendre la main : l'appelant peut enchainer (jouer un
    * clip), et le suivant trouvera la banque libre. */
   _attendreAdoption();
@@ -3232,7 +3233,7 @@ void poserListes(const String& params, int8_t slot, int8_t garder) {
       b->n++;
     }
   }
-  _proposer(b);
+  _proposer(b, slot < 0);          // a cue just switched: the adoption would cost it the whole fade (§505)
 }
 
 int poserListe(const String& params, String& absents, uint32_t& bloc, uint8_t* streamedClips, uint8_t* clipsWithoutHead) {
