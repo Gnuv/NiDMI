@@ -50,7 +50,7 @@ struct Stream {
   volatile uint32_t  consumer;                  // the place of the first frame the voice still needs of the ring
   volatile uint32_t  slack;                     // ... and what it plays from memory before it
   uint32_t           age;                       // which note of the voice
-  volatile float     demand;                    // `rate`, or 0 while its loop stays in the ring
+  volatile float     demand;                    // `rate`, or 0 once its loop stays in the ring
   uint8_t            loop;
   volatile uint8_t   exit;                      // released, during lap `exitLap`
   uint32_t           again, loopEnd, step, exitLap, outFrom, outShift;
@@ -323,10 +323,11 @@ void manage(uint8_t m, sfz16_engine* eng) {
   for (Stream& x : st->streams) if (x.active) {
     taken++;
     if (_letGo(x)) woken = true;
+    if (x.loop && !x.step && !x.exit && x.seen == x.seq && x.idle) x.demand = 0;    // its loop is all there
     if (x.leaving) leaving++; else asked += x.demand;
   }
   if (taken > st->mostStreams) st->mostStreams = taken;
-  uint32_t without = asked > most / SHARE ? 1 : 0;                  // keys released together: their loops asked nothing
+  uint32_t without = asked > most / SHARE ? 1 : 0;                  // keys released together: their loops asked nothing any more
   for (int i = 0; i < SFZ16_MAX_VOICES; i++) {
     sfz16_voice_state* v = &eng->voices[i];
     if (!v->active || st->of[m][i] >= 0) continue;
@@ -343,12 +344,11 @@ void manage(uint8_t m, sfz16_engine* eng) {
     const bool loop = sfz16_looping(v);
     const uint32_t again = v->loop_start > s->held - 1 ? v->loop_start : s->held - 1, lap = v->loop_end + 1 - again;
     const bool stays = loop && from <= again && lap <= RING_BYTES / frameBytes(src) - 2 * GUARD;
-    const float demand = stays ? 0.0f : rate;
-    if (k < 0 || (taken > leaving && asked + demand > most)) { without++; continue; }
+    if (k < 0 || (taken > leaving && asked + rate > most)) { without++; continue; }
     Stream& x = st->streams[k];
     __sync_synchronize();                                          // inactive first, then its fields, then the request
     x.engine = m; x.voice = (uint8_t)i; x.leaving = 0; x.v = v; x.source = src;
-    x.age = v->age; x.demand = demand;
+    x.age = v->age; x.demand = rate;
     x.loop = loop; x.exit = 0; x.again = again; x.loopEnd = v->loop_end;
     x.step = stays ? 0 : (lap + ALIGN - 1) & ~(ALIGN - 1);
     x.from = from;
@@ -359,7 +359,7 @@ void manage(uint8_t m, sfz16_engine* eng) {
     __atomic_store_n(&x.seq, x.seq + 1, __ATOMIC_RELEASE);
     __atomic_store_n(&x.active, (uint8_t)1, __ATOMIC_RELEASE);
     st->of[m][i] = (int8_t)k;
-    taken++; asked += demand; woken = true;
+    taken++; asked += rate; woken = true;
   }
   /* More than the card can bring: the quietest leave, one for each that waits. What they were about to play tells
    * how loud they are: a crash that has decayed goes before a soft note.
