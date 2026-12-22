@@ -112,8 +112,22 @@ typedef struct {
     uint32_t       frames;
     uint8_t        channels;       /* 1 or 2                                  */
     float          sample_rate;    /* of the file (44100…)                    */
+    float          scale;          /* kept frames per frame of the file: 0 or 1 as it is, else resampled
+                                      by the host as it filled it (sfz16_resample)              */
     char           path[SFZ16_PATH_LEN];
 } sfz16_sample;
+
+/* WHAT IS MADE OF A SOUND in a kit that does not fit (MESURES 495, 496). The first four are also the levels a
+ * whole kit goes down by; HALF is one sound's answer to the 8-bit level, where it bears fewer highs better than
+ * hiss: mono, half the sampling rate, the size of 8 bits, no CPU. */
+typedef enum {
+    SFZ16_AS_ASKED = 0, SFZ16_MONO, SFZ16_IN_ULAW, SFZ16_IN_IMA, SFZ16_HALF
+} sfz16_form;
+/* The opcode nidmi_form=full|mono|ulaw|half|ima on a region: the FURTHEST its sound may go, by growing loss.
+ * Unsaid: as far as the kit. Other players ignore it. */
+typedef enum {
+    SFZ16_LOSS_UNSAID = 0, SFZ16_LOSS_NONE, SFZ16_LOSS_MONO, SFZ16_LOSS_ULAW, SFZ16_LOSS_HALF, SFZ16_LOSS_IMA
+} sfz16_loss;
 
 /* ── A region: one playable zone (~180 o) ─────────────────────────────────── */
 typedef struct {
@@ -188,6 +202,7 @@ typedef struct {
     int16_t  fil_veltrack;         /* cents at velocity 127                   */
 
     uint8_t  mono;                 /* width=0: a stereo sample is folded      */
+    uint8_t  loss;                 /* how far this sound may be reduced (nidmi_form, MESURES 496): sfz16_loss */
     int16_t  sample_index;         /* filled by sfz16_link, -1 until then     */
 } sfz16_region;
 
@@ -309,6 +324,33 @@ typedef struct { int32_t pred; int32_t step; uint8_t begun; } sfz16_ima_state;  
 void     sfz16_pack_ulaw(uint8_t *out, const int16_t *mono, uint32_t frames);
 uint32_t sfz16_pack_ima(uint8_t *out, const int16_t *mono, uint32_t frames, sfz16_ima_state *st);   /* bytes written */
 uint32_t sfz16_bytes(sfz16_codec codec, uint32_t frames, uint8_t channels);      /* what `frames` take */
+
+/* The form of one sound when its kit goes down to `level` (0 to 3): no further than its nidmi_form — the most
+ * careful of the regions that name it. A LOOPED sound never changes its rate, its loop would change pitch:
+ * HALF is then 8 bits. */
+sfz16_form  sfz16_form_of(const sfz16_instrument *inst, int sample, int level);
+sfz16_codec sfz16_form_codec(sfz16_form form);
+int         sfz16_looped(const sfz16_instrument *inst, int sample);
+
+/* RESAMPLED ONCE, AS IT IS LOADED (MESURES 496): down only, through a long low-pass, so that nothing is left
+ * to fold and a sound at the board's own rate is read frame by frame, without interpolation. The host owns the
+ * two blocks; the table is kept from a sound to the next of the same rates.
+ *   sfz16_resample_ratio: up / down, reduced (48000 -> 44100: 147 / 160). 0 when it is not worth it: going up,
+ *     equal, or rates with too little in common — the voice then reads the file's rate, as always.
+ *   sfz16_resample: `frames` of one channel, `stride` apart, in as many calls as the host likes, `last` on the
+ *     last one; `out` (same stride) may be `in`. Returns the frames written: ceil(all * up / down) in the end. */
+#define SFZ16_RS_TAPS 256
+typedef struct {
+    uint32_t up, down, taps;
+    uint32_t in, out;              /* frames taken, written; zero both before a sound */
+    float    past[2 * SFZ16_RS_TAPS];
+} sfz16_resampler;
+int      sfz16_resample_ratio(uint32_t from, uint32_t to, uint32_t *up, uint32_t *down);
+size_t   sfz16_resample_table(uint32_t up, uint32_t down);         /* its bytes                       */
+void     sfz16_resample_begin(sfz16_resampler *r, float *table, uint32_t up, uint32_t down);
+uint32_t sfz16_resample(sfz16_resampler *r, const float *table, int16_t *out, const int16_t *in,
+                        uint32_t frames, uint32_t stride, int last);
+uint32_t sfz16_resampled(uint32_t frames, uint32_t up, uint32_t down);
 
 /* Refuses (naming it in `err`) if a sample still has no data — a missing
  * file on the card, not silence. */

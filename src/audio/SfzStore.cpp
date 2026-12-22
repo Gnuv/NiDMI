@@ -36,9 +36,12 @@ constexpr uint32_t RETRAIT_MARGIN_MS = 150; // drain margin before PSRAM is free
 // "/sfz/" + the .sfz's folder + "/" + the kernel's longest sample path (160): never cut.
 
 struct SonSfz   { char chemin[5 + CHEMIN_MAX + 1 + 160 + 1]; int16_t* pcm; uint32_t octets;
-                  uint32_t trames; uint8_t canaux; uint32_t freq; bool pris;
+                  uint32_t trames; uint8_t canaux; float freq; bool pris;
                   bool folded;               // a stereo file kept in mono
-                  uint8_t codec; };          // sfz16_codec
+                  uint8_t codec;             // sfz16_codec
+                  float   scale;             // kept frames per frame of the file (_ratio)
+                  bool    half;              // at half its rate (SFZ16_HALF)
+                  bool    fileRate; };       // looped where it is played: left faster than the board
 struct InstrSfz { char chemin[CHEMIN_MAX]; sfz16_instrument* inst; bool pris;
                   uint32_t libererApres;     // 0: kept; else the free deadline (millis)
                   uint32_t octets;           // its samples' PCM (shared ones counted in each kit) and its regions
@@ -108,16 +111,65 @@ static uint32_t   _costNSlow = 0;
 
 enum Manque { RIEN = 0, PLACE, BUDGET };    // why a load failed, when MORE ROOM could cure it
 
+/* HOW ONE SOUND IS KEPT when its kit is at `level` (§496): no further than the .sfz lets it (nidmi_form), in
+ * mono if every region wants it, at the file's rate if it loops. */
+struct Kept { bool mono, half, fileRate; uint8_t codec; };
+static Kept _keptAt(const sfz16_instrument* inst, int sample, int level) {
+  const sfz16_form f = sfz16_form_of(inst, sample, level);
+  return { f != SFZ16_AS_ASKED || sfz16_wants_mono(inst, sample) != 0, f == SFZ16_HALF,
+           sfz16_looped(inst, sample) != 0, (uint8_t)sfz16_form_codec(f) };
+}
+
+/* A sound FASTER THAN THE BOARD is brought to its rate as it is loaded, once (§496): 48 kHz files on the
+ * AMYboard's 44.1. It takes less memory, and at its own pitch the voice reads it frame by frame, exactly.
+ * False: kept as the file is. */
+static bool _ratio(uint32_t freq, const Kept& k, uint32_t& up, uint32_t& down) {
+  const uint32_t board = AudioEngine::SAMPLE_RATE;
+  up = down = 1;
+  const bool faster = !k.fileRate && sfz16_resample_ratio(freq, board, &up, &down);
+  if (!k.half) return faster;
+  if (!faster || !sfz16_resample_ratio(freq * 2, board, &up, &down)) { up = 1; down = 2; }
+  return true;
+}
+static uint32_t _bytesKept(uint32_t trames, uint16_t canaux, uint32_t freq, const Kept& k) {
+  uint32_t up, down;
+  if (_ratio(freq, k, up, down)) trames = sfz16_resampled(trames, up, down);
+  return sfz16_bytes((sfz16_codec)k.codec, trames, k.mono ? 1 : canaux);
+}
+
 /* The sample as this kit wants it: a stereo file kept folded is not the one of a kit that plays it in stereo,
- * nor a packed one that of a kit that fits without. */
-static int _sonDe(const char* chemin, bool mono, uint8_t codec) {
+ * nor a reduced one that of a kit that fits without. */
+static int _sonDe(const char* chemin, const Kept& k) {
   if (!_sons) return -1;
   for (int i = 0; i < SONS_MAX; i++)
-    if (_sons[i].pris && _sons[i].codec == codec && !(mono ? _sons[i].canaux == 2 : _sons[i].folded)
+    if (_sons[i].pris && _sons[i].codec == k.codec && !(k.mono ? _sons[i].canaux == 2 : _sons[i].folded)
+        && _sons[i].half == k.half && (k.fileRate ? _sons[i].scale == 1.0f : !_sons[i].fileRate)
         && !strcmp(_sons[i].chemin, chemin)) return i;
   return -1;
 }
-static uint8_t _codecOf(Form f) { return f == ULAW ? SFZ16_ULAW : f == IMA ? SFZ16_IMA : SFZ16_PCM; }
+
+/* The resampler of the load in progress: its table kept from a sound to the next of the same rates (computing
+ * it takes tenths of a second), given back when the kit is in. PSRAM, the sd-card task alone. */
+static struct { sfz16_resampler* rs; float* table; uint32_t up, down; } _resampling = {};
+static void _endResampling() {
+  heap_caps_free(_resampling.rs); heap_caps_free(_resampling.table);
+  _resampling = {};
+}
+static bool _beginResampling(uint32_t up, uint32_t down) {
+  if (_resampling.up != up || _resampling.down != down) {
+    _endResampling();
+    _resampling.rs = (sfz16_resampler*)heap_caps_malloc(2 * sizeof(sfz16_resampler), MALLOC_CAP_SPIRAM);
+    _resampling.table = (float*)heap_caps_malloc(sfz16_resample_table(up, down), MALLOC_CAP_SPIRAM);
+    if (!_resampling.rs || !_resampling.table) { _endResampling(); return false; }
+    sfz16_resample_begin(&_resampling.rs[0], _resampling.table, up, down);
+    _resampling.up = up; _resampling.down = down;
+  }
+  sfz16_resampler& r = _resampling.rs[0];
+  r.in = r.out = 0;
+  memset(r.past, 0, sizeof r.past);
+  _resampling.rs[1] = r;
+  return true;
+}
 
 static int _instrDe(const char* chemin) {
   for (int j = 0; j < SIMULTANES; j++)
@@ -174,10 +226,11 @@ static bool _weigh(const sfz16_instrument* inst, const String& dossier, bool who
   memset(w, 0, FORMS * sizeof(size_t));
   for (int i = 0; i < inst->sample_count; i++) {
     const String chemin = dossier + "/" + inst->samples[i].path;
-    const bool wantsMono = sfz16_wants_mono(inst, i);
+    Kept kept[FORMS];
     bool held[FORMS], all = true;
     for (int f = 0; f < FORMS; f++) {
-      held[f] = !whole && _sonDe(chemin.c_str(), wantsMono || f != AS_ASKED, _codecOf((Form)f)) >= 0;
+      kept[f] = _keptAt(inst, i, f);
+      held[f] = !whole && _sonDe(chemin.c_str(), kept[f]) >= 0;
       all = all && held[f];
     }
     if (all) continue;
@@ -188,18 +241,18 @@ static bool _weigh(const sfz16_instrument* inst, const String& dossier, bool who
     f.close();
     if (!ok) return false;
     for (int k = 0; k < FORMS; k++)
-      if (!held[k]) w[k] += sfz16_bytes((sfz16_codec)_codecOf((Form)k), octets / (2 * canaux),
-                                        (wantsMono || k != AS_ASKED) ? 1 : canaux);
+      if (!held[k]) w[k] += _bytesKept(octets / (2 * canaux), canaux, freq, kept[k]);
   }
   return true;
 }
 
-/* Loads one WAV into the pool (or finds it there), folded if `mono` and the file is stereo, packed by `codec`
- * as it is read (packed: always mono). The pool keeps
+/* Loads one WAV into the pool (or finds it there), as `k` says: folded, resampled, packed as it is read
+ * (packed: always mono). The pool keeps
  * the metadata a second instrument reusing the file needs. False with `raison`
  * (SampleStore::wavHeader words it for bad WAVs). */
-static bool _chargerSon(const char* chemin, bool mono, uint8_t codec, String& raison, Manque& manque, SonSfz** sortie) {
-  const int existant = _sonDe(chemin, mono, codec);
+static bool _chargerSon(const char* chemin, const Kept& want, String& raison, Manque& manque, SonSfz** sortie) {
+  const int existant = _sonDe(chemin, want);
+  const uint8_t codec = want.codec;
   if (existant >= 0) { *sortie = &_sons[existant]; return true; }
 
   File f = SdCard::open(chemin);
@@ -207,9 +260,13 @@ static bool _chargerSon(const char* chemin, bool mono, uint8_t codec, String& ra
   uint16_t canaux; uint32_t freq, octetsData;
   if (!SampleStore::wavHeader(f, canaux, freq, octetsData, raison)) { f.close(); return false; }
   const uint32_t trames = octetsData / (2 * canaux);
-  const bool fold = mono && canaux == 2, remade = fold || codec != SFZ16_PCM;
+  if (!freq) freq = 48000;
+  uint32_t up, down;
+  const bool resampled = _ratio(freq, want, up, down);
+  const bool fold = want.mono && canaux == 2, remade = fold || resampled || codec != SFZ16_PCM;
+  const uint8_t voies = fold ? 1 : (uint8_t)canaux;
   octetsData = trames * 2 * canaux;
-  const uint32_t kept = sfz16_bytes((sfz16_codec)codec, trames, fold ? 1 : canaux);
+  const uint32_t kept = _bytesKept(trames, canaux, freq, want);
   int k = -1;
   for (int i = 0; i < SONS_MAX; i++) if (!_sons[i].pris) { k = i; break; }
   if (k < 0) {                                    // pool full: this kit is too big
@@ -217,10 +274,12 @@ static bool _chargerSon(const char* chemin, bool mono, uint8_t codec, String& ra
     manque = PLACE;
     f.close(); return false;
   }
+  int16_t carry[SFZ16_IMA_FRAMES];                // what is left of an IMA block, for the next chunk
+  uint32_t carried = 0;
   uint8_t* pcm = (uint8_t*)heap_caps_malloc(kept, MALLOC_CAP_SPIRAM);
-  int16_t* chunk = (pcm && remade) ? (int16_t*)heap_caps_malloc(CHUNK, MALLOC_CAP_SPIRAM) : nullptr;
-  if (!pcm || (remade && !chunk)) {
-    heap_caps_free(pcm);
+  int16_t* chunk = (pcm && remade) ? (int16_t*)heap_caps_malloc(CHUNK + sizeof carry, MALLOC_CAP_SPIRAM) : nullptr;
+  if (!pcm || (remade && !chunk) || (resampled && !_beginResampling(up, down))) {
+    heap_caps_free(pcm); heap_caps_free(chunk);
     raison = "PSRAM insuffisante"; manque = BUDGET; f.close(); return false;
   }
   size_t lus = 0, ecrits = 0;
@@ -230,11 +289,24 @@ static bool _chargerSon(const char* chemin, bool mono, uint8_t codec, String& ra
     const size_t n = f.read(remade ? (uint8_t*)chunk : pcm + lus, pas);
     if (!n || (remade && n != pas)) break;        // a short read is the end: it is refused below
     if (remade) {
-      const uint32_t t = n / (2 * canaux);        // whole IMA blocks but at the end: CHUNK is 4096 or 8192 frames
+      const bool last = lus + n >= octetsData;
+      uint32_t t = n / (2 * canaux);
       if (fold) sfz16_fold(chunk, chunk, t);
-      if (codec == SFZ16_IMA) ecrits += sfz16_pack_ima(pcm + ecrits, chunk, t, &ima);
+      if (resampled) {
+        uint32_t w = 0;
+        for (uint8_t c = 0; c < voies; c++)
+          w = sfz16_resample(&_resampling.rs[c], _resampling.table, chunk + c, chunk + c, t, voies, last);
+        t = w;
+      }
+      if (codec == SFZ16_IMA) {                   // whole blocks but at the end
+        if (carried) { memmove(chunk + carried, chunk, t * 2); memcpy(chunk, carry, carried * 2); t += carried; }
+        carried = last ? 0 : t % SFZ16_IMA_FRAMES;
+        t -= carried;
+        memcpy(carry, chunk + t, carried * 2);
+        ecrits += sfz16_pack_ima(pcm + ecrits, chunk, t, &ima);
+      }
       else if (codec == SFZ16_ULAW) { sfz16_pack_ulaw(pcm + ecrits, chunk, t); ecrits += t; }
-      else { memcpy(pcm + ecrits, chunk, t * 2); ecrits += t * 2; }
+      else { memcpy(pcm + ecrits, chunk, t * 2 * voies); ecrits += t * 2 * voies; }
     }
     lus += n;
     vTaskDelay(1);                                // the reading task must not starve IDLE
@@ -248,11 +320,15 @@ static bool _chargerSon(const char* chemin, bool mono, uint8_t codec, String& ra
   }
   strlcpy(_sons[k].chemin, chemin, sizeof(_sons[k].chemin));
   _sons[k].pcm = (int16_t*)pcm; _sons[k].octets = kept;
-  _sons[k].trames = trames;
-  _sons[k].canaux = fold ? 1 : (uint8_t)canaux;
+  _sons[k].trames = resampled ? sfz16_resampled(trames, up, down) : trames;
+  _sons[k].canaux = voies;
+  _sons[k].scale = resampled ? (float)up / (float)down : 1.0f;
+  _sons[k].half = want.half;
+  uint32_t u, d;
+  _sons[k].fileRate = want.fileRate && sfz16_resample_ratio(freq, AudioEngine::SAMPLE_RATE, &u, &d);
   _sons[k].folded = fold;
   _sons[k].codec = codec;
-  _sons[k].freq = freq ? freq : 48000;
+  _sons[k].freq = resampled ? (float)((double)freq * up / down) : (float)freq;
   _sons[k].pris = true;
   _octets = _octets + kept;
   *sortie = &_sons[k];
@@ -355,7 +431,8 @@ static int _charger(const char* chemin, Form form, int& next, String& raison, Ma
   for (int i = 0; i < inst->sample_count; i++) {
     SonSfz* son = nullptr;
     const String cheminSon = dossier + "/" + inst->samples[i].path;
-    if (!_chargerSon(cheminSon.c_str(), form != AS_ASKED || sfz16_wants_mono(inst, i), _codecOf(form), raison, manque, &son)) {
+    if (!_chargerSon(cheminSon.c_str(), _keptAt(inst, i, form), raison, manque, &son)) {
+      _endResampling();
       for (int f = FORMS - 1; f > form; f--)      // the PSRAM in pieces: lighter, it may still fit
         if (w[f] < w[form]) next = f;
       if (manque != RIEN) _noteRefusal(chemin, w, _room());
@@ -368,8 +445,10 @@ static int _charger(const char* chemin, Form form, int& next, String& raison, Ma
     inst->samples[i].codec = son->codec;
     inst->samples[i].frames = son->trames;
     inst->samples[i].channels = son->canaux;
-    inst->samples[i].sample_rate = (float)son->freq;
+    inst->samples[i].sample_rate = son->freq;
+    inst->samples[i].scale = son->scale;
   }
+  _endResampling();
   if (sfz16_link(inst, err, sizeof(err)) != 0) {
     heap_caps_free(inst);
     _nettoyerSonsOrphelins();

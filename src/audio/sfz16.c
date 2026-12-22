@@ -152,6 +152,8 @@ static int register_sample(sfz16_instrument *inst, const char *path,
     s->frames = 0;
     s->channels = 0;
     s->sample_rate = 0.0f;
+    s->codec = SFZ16_PCM;
+    s->scale = 0.0f;
     return inst->sample_count++;
 }
 
@@ -213,6 +215,12 @@ static int apply_opcode(sfz16_instrument *inst, sfz16_region *t,
         const float w = (float)atof(val);
         t->mono = w == 0.0f;                      /* 100: as recorded; between the two: named, played at 100 */
         if (w != 0.0f && w != 100.0f) goto unknown;
+    } else if (!strcmp(key, "nidmi_form")) {
+        static const char *const names[] = { "full", "mono", "ulaw", "half", "ima" };
+        int k = 0;
+        while (k < 5 && strcmp(val, names[k])) k++;
+        if (k == 5) goto unknown;
+        t->loss = (uint8_t)(SFZ16_LOSS_NONE + k);
     } else if (!strcmp(key, "pan")) {
         t->pan = (float)atof(val);
     } else if (!strcmp(key, "transpose")) {
@@ -654,6 +662,104 @@ uint32_t sfz16_bytes(sfz16_codec codec, uint32_t frames, uint8_t channels) {
     return frames * channels * (uint32_t)sizeof(int16_t);
 }
 
+int sfz16_looped(const sfz16_instrument *inst, int sample) {
+    for (int r = 0; r < inst->region_count; r++) {
+        const sfz16_region *reg = &inst->regions[r];
+        if (reg->sample_index == sample
+            && (reg->loop_mode == SFZ16_LOOP_CONTINUOUS || reg->loop_mode == SFZ16_LOOP_SUSTAIN)) return 1;
+    }
+    return 0;
+}
+
+sfz16_form sfz16_form_of(const sfz16_instrument *inst, int sample, int level) {
+    int loss = SFZ16_LOSS_IMA;
+    for (int r = 0; r < inst->region_count; r++) {
+        const sfz16_region *reg = &inst->regions[r];
+        if (reg->sample_index == sample && reg->loss != SFZ16_LOSS_UNSAID && reg->loss < loss) loss = reg->loss;
+    }
+    if (level <= 0 || loss == SFZ16_LOSS_NONE) return SFZ16_AS_ASKED;
+    if (level == 1 || loss == SFZ16_LOSS_MONO) return SFZ16_MONO;
+    if (loss == SFZ16_LOSS_HALF && !sfz16_looped(inst, sample)) return SFZ16_HALF;
+    return level == 2 || loss != SFZ16_LOSS_IMA ? SFZ16_IN_ULAW : SFZ16_IN_IMA;
+}
+
+sfz16_codec sfz16_form_codec(sfz16_form form) {
+    return form == SFZ16_IN_ULAW ? SFZ16_ULAW : form == SFZ16_IN_IMA ? SFZ16_IMA : SFZ16_PCM;
+}
+
+/* ── resampling, as a sound is loaded ─────────────────────────────────────── */
+
+int sfz16_resample_ratio(uint32_t from, uint32_t to, uint32_t *up, uint32_t *down) {
+    if (!from || !to || to >= from) return 0;
+    uint32_t a = from, b = to;
+    while (b) { const uint32_t t = a % b; a = b; b = t; }
+    *up = to / a; *down = from / a;
+    return *up <= 320 && (uint64_t)*down * 56 <= (uint64_t)*up * SFZ16_RS_TAPS;
+}
+
+/* The low-pass, in taps of the source: as steep for the output whatever the ratio. */
+static uint32_t resample_taps(uint32_t up, uint32_t down) { return (56 * down / up + 1) & ~1u; }
+
+size_t sfz16_resample_table(uint32_t up, uint32_t down) {
+    return (size_t)up * resample_taps(up, down) * sizeof(float);
+}
+
+uint32_t sfz16_resampled(uint32_t frames, uint32_t up, uint32_t down) {
+    return (uint32_t)(((uint64_t)frames * up + down - 1) / down);
+}
+
+static float bessel0(float x) {
+    float sum = 1.0f, term = 1.0f;
+    for (int k = 1; k < 30; k++) { term *= x / (2.0f * k); sum += term * term; }
+    return sum;
+}
+
+void sfz16_resample_begin(sfz16_resampler *r, float *table, uint32_t up, uint32_t down) {
+    memset(r, 0, sizeof(*r));
+    r->up = up; r->down = down; r->taps = resample_taps(up, down);
+    const int half = (int)r->taps / 2;
+    const float cut = 0.92f * (float)up / (float)down;       /* of the source's half rate: down 70 dB at the new one */
+    const float whole = bessel0(7.0f);
+    for (uint32_t p = 0; p < up; p++) {                      /* the output frame is p / up after a source frame */
+        float *h = table + (size_t)p * r->taps, sum = 0.0f;
+        for (int k = 0; k < (int)r->taps; k++) {
+            const float x = (float)(k - half + 1) - (float)p / (float)up, w = x / (float)half;
+            const float a = 3.14159265f * x;
+            h[k] = w * w >= 1.0f ? 0.0f
+                 : (fabsf(x) < 1e-6f ? cut : sinf(a * cut) / a) * bessel0(7.0f * sqrtf(1.0f - w * w)) / whole;
+            sum += h[k];
+        }
+        for (uint32_t k = 0; k < r->taps; k++) h[k] /= sum;
+    }
+}
+
+uint32_t sfz16_resample(sfz16_resampler *r, const float *table, int16_t *out, const int16_t *in,
+                        uint32_t frames, uint32_t stride, int last) {
+    const uint32_t taps = r->taps, half = taps / 2, all = r->in + frames;
+    const uint32_t end = last ? sfz16_resampled(all, r->up, r->down) : 0;
+    uint32_t wrote = 0;
+    for (uint32_t i = 0; i < frames || (last && r->out < end); i++) {
+        const float x = i < frames ? (float)in[(size_t)i * stride] : 0.0f;
+        const uint32_t at = r->in % taps;
+        r->past[at] = r->past[at + taps] = x;                /* twice: the last `taps` always in one piece */
+        r->in++;
+        /* the output frames whose window ends with this one: source frame q + half */
+        for (;;) {
+            if (last && r->out >= end) break;
+            const uint64_t pos = (uint64_t)r->out * r->down;
+            const uint32_t q = (uint32_t)(pos / r->up);
+            if (q + half >= r->in) break;
+            const float *w = r->past + r->in % taps, *h = table + (size_t)(pos % r->up) * taps;
+            float y = 0.0f;
+            for (uint32_t k = 0; k < taps; k++) y += w[k] * h[k];
+            y = y < 0.0f ? y - 0.5f : y + 0.5f;
+            out[(size_t)wrote++ * stride] = (int16_t)(y > 32767.0f ? 32767.0f : y < -32768.0f ? -32768.0f : y);
+            r->out++;
+        }
+    }
+    return wrote;
+}
+
 int sfz16_link(sfz16_instrument *inst, char *err, size_t err_len) {
     for (int r = 0; r < inst->region_count; r++) {
         const sfz16_region *reg = &inst->regions[r];
@@ -952,11 +1058,14 @@ static int fire_regions(sfz16_engine *eng, sfz16_instrument *inst, uint8_t note,
         v->sample = smp;
 
         uint32_t last = smp->frames > 0 ? smp->frames - 1 : 0;
-        v->play_end = (reg->end >= 0 && (uint32_t)reg->end <= last)
-                      ? (uint32_t)reg->end : last;
+        /* a resampled sound: the .sfz counts in frames of the file (a looped one is never resampled) */
+        const float scale = smp->scale > 0.0f ? smp->scale : 1.0f;
+        const int64_t stop = reg->end >= 0 ? (scale == 1.0f ? reg->end : (int64_t)((double)reg->end * scale + 0.5)) : -1;
+        v->play_end = (stop >= 0 && stop <= (int64_t)last) ? (uint32_t)stop : last;
         int64_t start = reg->offset > 0 ? reg->offset : 0;
         if (reg->offset_random > 0)
             start += (int64_t)(s16_roll() * (float)reg->offset_random);
+        if (scale != 1.0f) start = (int64_t)((double)start * scale + 0.5);
         v->ipos = (start > 0 && (uint64_t)start <= last) ? (uint32_t)start : 0;
         v->fpos = 0;
         v->ima_next = UINT32_MAX;                    /* nothing decoded: the first frame finds its block */
