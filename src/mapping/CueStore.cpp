@@ -530,14 +530,20 @@ static uint8_t _changerDeSlot(const Cue& c, float releaseSortant, AudioEngine::H
 }
 
 /* WHERE A SLOW CUE SPENT ITS TIME: each step, and the processor the loop really had. Said over 150 ms only. */
-uint32_t ownRunTime() {
+uint32_t runTimeOf(TaskHandle_t t) {
   TaskStatus_t st;
-  vTaskGetInfo(nullptr, &st, pdFALSE, eRunning);
+  vTaskGetInfo(t, &st, pdFALSE, eRunning);
   return (uint32_t)st.ulRunTimeCounter;
 }
+uint32_t ownRunTime() { return runTimeOf(nullptr); }
+/* The others meanwhile: a core with free time means the loop WAITED for somebody, none that it had no processor. */
+const char* const CUE_WATCH[] = {"IDLE1", "audio", "usbd", "usbmidi_tx", "async_tcp", "garde", "IDLE0", "MidiTask", "sfz-stream", "sd-card"};
+constexpr int CUE_WATCHED = sizeof CUE_WATCH / sizeof *CUE_WATCH;
 struct CueSteps {
   uint32_t t0 = micros(), last = t0, cpu0 = ownRunTime(), cpu = cpu0;
   char line[200] = "";
+  uint32_t was[CUE_WATCHED];
+  CueSteps() { for (int i = 0; i < CUE_WATCHED; i++) { TaskHandle_t h = xTaskGetHandle(CUE_WATCH[i]); was[i] = h ? runTimeOf(h) : 0; } }
   void mark(const char* step) {
     const uint32_t t = micros(), c = ownRunTime();
     const size_t n = strlen(line);
@@ -549,6 +555,15 @@ struct CueSteps {
     if (d > 150000)
       NIDMI_WEB_LOG("[cues] applied in %lu ms, %lu of processor (ms/ms):%s", (unsigned long)(d / 1000),
                     (unsigned long)((ownRunTime() - cpu0) / 1000), line);
+    if (d > 150000) {
+      line[0] = 0;
+      for (int i = 0; i < CUE_WATCHED; i++) {
+        TaskHandle_t h = xTaskGetHandle(CUE_WATCH[i]);
+        const size_t n = strlen(line);
+        if (h) snprintf(line + n, sizeof line - n, " %s %lu", CUE_WATCH[i], (unsigned long)((runTimeOf(h) - was[i]) / 1000));
+      }
+      NIDMI_WEB_LOG("[cues] meanwhile (ms):%s", line);
+    }
   }
 };
 
