@@ -529,7 +529,31 @@ static uint8_t _changerDeSlot(const Cue& c, float releaseSortant, AudioEngine::H
   return nouveau;
 }
 
+/* WHERE A SLOW CUE SPENT ITS TIME: each step, and the processor the loop really had. Said over 150 ms only. */
+uint32_t ownRunTime() {
+  TaskStatus_t st;
+  vTaskGetInfo(nullptr, &st, pdFALSE, eRunning);
+  return (uint32_t)st.ulRunTimeCounter;
+}
+struct CueSteps {
+  uint32_t t0 = micros(), last = t0, cpu0 = ownRunTime(), cpu = cpu0;
+  char line[200] = "";
+  void mark(const char* step) {
+    const uint32_t t = micros(), c = ownRunTime();
+    const size_t n = strlen(line);
+    snprintf(line + n, sizeof line - n, " %s %lu/%lu", step, (unsigned long)((t - last) / 1000), (unsigned long)((c - cpu) / 1000));
+    last = t; cpu = c;
+  }
+  ~CueSteps() {
+    const uint32_t d = micros() - t0;
+    if (d > 150000)
+      NIDMI_WEB_LOG("[cues] applied in %lu ms, %lu of processor (ms/ms):%s", (unsigned long)(d / 1000),
+                    (unsigned long)((ownRunTime() - cpu0) / 1000), line);
+  }
+};
+
 void _appliquer(const Cue& c) {
+  CueSteps steps;
   /* Les courbes d'abord : analysees ICI, a l'activation, jamais dans la boucle.
    * Une cue sans automation en vide la table — sinon la courbe de la cue
    * precedente continuerait de tirer les parametres, exactement le comportement
@@ -554,8 +578,10 @@ void _appliquer(const Cue& c) {
     _kitsCue = _kitsAvecArmee();   // and the armed cue's, read while this one plays (§431)
     if (_kitsCue.length() || SfzStore::enMemoire()) SfzStore::entretenir(_kitsCue);
   }
+  steps.mark("kits");
   AudioEngine::HandOver suite;
   const uint8_t ns = _changerDeSlot(c, releaseSortant, suite);
+  steps.mark("slot");
   const uint8_t autre = ns ^ 1;
   const uint8_t etatAutre = AudioEngine::etatSlot(autre);
   /* 1. LES SCRIPTS .nms d'abord : ils transforment le MIDI, donc ils doivent
@@ -607,6 +633,7 @@ void _appliquer(const Cue& c) {
     }
     g_midiRouter.setLinkGroups(groupes, ng);
   }
+  steps.mark("scripts");
   if (c.paramsScript.length()) g_midiRouter.setParamsScript(c.paramsScript);
 
   /* 2 bis. L'ECHANTILLON. `engine = -2` veut dire « lecteur d'echantillons » —
@@ -753,6 +780,7 @@ void _appliquer(const Cue& c) {
     /* Apres le lecteur : ses clips se cherchent dans le magasin qu'il a
        charge. Une cue sans liste les retire (une banque vide). */
     /* Its lists in its slot; those of the cue in its Release stay in theirs (§212). */
+    steps.mark("sampler");
     AudioEngine::poserListes(c.params, (int8_t)ns,
                              etatAutre == AudioEngine::SLOT_SORTANT ? (int8_t)autre : (int8_t)-1);
     /* L'INSTRUMENT SFZ DE LA CUE (§207-208) : la cue DEPOSE son voeu et passe
@@ -761,6 +789,7 @@ void _appliquer(const Cue& c) {
        tache audio l'adopte ; en attendant, l'ancien instrument garde le clavier.
        Une cue sans sfz= tait celui qui jouait. Puis l'entretien : un instrument
        qu'AUCUNE cue ne nomme plus se decharge (decision du 6 octobre). */
+    steps.mark("lists");
     /* TWO KITS AT MOST (§234), by position in sfz=, sfzbloc=, sfzgain=, sfzch=, sfzpoly=. Each its
      * engine: the leaving cue's if it plays the same kit for the same block (handed over at the
      * switch with its ringing voices, §238), else one no slot holds (§212). Which block asked for
@@ -800,7 +829,9 @@ void _appliquer(const Cue& c) {
 
   /* THE ARMED CUE, PREPARED (§431) — on EVERY cue, a silent one too: its externals, its kits (above),
    * and the heads of its play lists marked « Précharger ». */
+  steps.mark("kit asked");
   _prepareArmed();
+  steps.mark("armed");
 
   /* THE CURVES AT t = 0 (§274), once the cue's voices, kits and effects are there: they began at
    * the cue's own values until the loop's first tick, 20 ms later. */
