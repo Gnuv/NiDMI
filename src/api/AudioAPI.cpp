@@ -1816,6 +1816,15 @@ server.on("/api/midi/scripts", HTTP_GET, [lieuDe](AsyncWebServerRequest *request
         else AudioEngine::freezeForBench();
     });
 
+    /* A LOAD ON DEMAND, for the bench of the cue changes (AudioEngine::loadForBench): POST percent=, seconds=.
+     * Refused when the board is locked (live), like every write. */
+    server.on("/api/diag/load", HTTP_POST, [](AsyncWebServerRequest *request){
+        auto n = [&](const char* k, int d) { return request->hasParam(k, true) ? (int)request->getParam(k, true)->value().toInt() : d; };
+        const int percent = n("percent", 0), seconds = n("seconds", 30);
+        AudioEngine::loadForBench((uint8_t)constrain(percent, 0, 90), (uint8_t)constrain(seconds, 0, 120));
+        request->send(200, "application/json", String("{\"status\":\"ok\",\"percent\":") + constrain(percent, 0, 90) + "}");
+    });
+
     /* EXTERNALS (MESURES §395-397). POST with a raw body: load the image
      * (scripts/externals/build.sh) — a module of its own takes a free place, a module of a
      * built-in's id stands in for it; POST ?id=…&use=1|0: play a stand-in in place of the built-in,

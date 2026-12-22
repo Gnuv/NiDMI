@@ -65,6 +65,7 @@ volatile bool tacheArretee = false;
 uint32_t heapAvant = 0, heapApres = 0, srReel = SAMPLE_RATE;
 volatile uint32_t nBlocs = 0, nRetards = 0;
 volatile bool freezeAsked = false;       // bench: the audio task stops rendering, as if stuck (§247)
+volatile uint32_t benchLoadCycles = 0, benchLoadUntilMs = 0;   // loadForBench: per rendered slot and block
 // Les ecritures en flash VOLONTAIRES, faites en silence (§155, §156) : un compteur
 // de sequence — impair pendant l'ecriture —, et les blocs en retard qui l'ont
 // chevauchee. Ils sont dans nRetards (ils ont eu lieu) ET ici (rien ne s'est
@@ -1197,6 +1198,11 @@ void rendreSlot(uint8_t s, uint8_t& underruns) {
     for (size_t i = 0; i < FRAMES; i++) { mixL[i] += busL[i]; mixR[i] += busR[i]; }
   }
   Effects::processMix(s, mixL, mixR, FRAMES);
+  if (benchLoadCycles) {                      // the bench's load (loadForBench)
+    if ((int32_t)(millis() - benchLoadUntilMs) >= 0) benchLoadCycles = 0;
+    const uint32_t t = ESP.getCycleCount(), want = benchLoadCycles;
+    while (ESP.getCycleCount() - t < want) {}
+  }
   /* ITS ENVELOPE, on its output — after the effects: a reverb tail falls with the Release
    * (§211-212); and a cut's 10 ms fade. */
   const float pasCoupe = 1.0f / (SLOT_CUT_S * float(srReel));
@@ -1921,6 +1927,13 @@ void audioWatch(void*) {
 }  // namespace
 
 void freezeForBench() { freezeAsked = true; }
+void loadForBench(uint8_t percent, uint8_t seconds) {
+  if (percent > 90) percent = 90;
+  if (seconds > 120) seconds = 120;
+  benchLoadUntilMs = millis() + (uint32_t)seconds * 1000;
+  benchLoadCycles = (uint32_t)((uint64_t)getCpuFrequencyMhz() * 1000000ULL * FRAMES / (srReel ? srReel : SAMPLE_RATE)
+                               * (seconds ? percent : 0) / 100);
+}
 
 bool ensureStarted() {
   if (demarre) return true;

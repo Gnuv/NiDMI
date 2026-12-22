@@ -103,6 +103,10 @@ void validerConfigBoot();
 bool bootFollowsCrash();
 /** BENCH (§247): the audio task stops rendering, as if stuck — the audio watch must restart the board. */
 void freezeForBench();
+/* A LOAD FOR THE BENCH: every cue slot that renders takes `percent` of core 1 more, for `seconds` at
+ * most (0: off). A cross-fade renders two slots: it costs twice that, whatever the composition — nothing the
+ * guard can cut (hardware/bench/cues/ready.py). */
+void loadForBench(uint8_t percent, uint8_t seconds);
 
 // Thread-safe. velocity 0 sur noteOn = noteOff (convention MIDI).
 /* `canal`: the MIDI channel the note came on, 1..16, 0 when none is said (the
