@@ -557,10 +557,10 @@ struct CueSteps {
   }
 };
 
-/* THE SWITCH AT THE SOUND'S OWN LEVEL (§505): from the switch on, two cues are rendered and the loop may wait for the
+/* THE SWITCH AHEAD OF THE SOUND (§505): from the switch on, two cues are rendered and the loop may wait for the
  * whole fade before it is given the 2 or 3 ms left to do. The sound has ~32 ms of DMA in hand, and the cue that
  * played was alone: it is not late for that. Nothing in there reads the flash or writes on a port. */
-struct AtTheSoundsLevel {
+struct AheadOfTheSound {
   UBaseType_t was = 0;
   bool up = false;
   void begin() {
@@ -568,10 +568,10 @@ struct AtTheSoundsLevel {
     vTaskGetInfo(nullptr, &st, pdFALSE, eRunning);
     was = st.uxBasePriority;               // its own, not one lent by a lock
     up = true;
-    vTaskPrioritySet(nullptr, TaskPriority::AUDIO);
+    vTaskPrioritySet(nullptr, TaskPriority::CUE_SWITCH);
   }
   void end()   { if (up)  { up = false; vTaskPrioritySet(nullptr, was); } }
-  ~AtTheSoundsLevel() { end(); }
+  ~AheadOfTheSound() { end(); }
 };
 
 void _appliquer(const Cue& c) {
@@ -605,7 +605,7 @@ void _appliquer(const Cue& c) {
   steps.mark("prepared");
   const uint8_t autre = ns ^ 1;
   AudioEngine::HandOver suite;
-  AtTheSoundsLevel level;
+  AheadOfTheSound level;
   /* THE SWITCH, once everything that names the arriving slot is posted in it. After it: what must see both cues
    * (the lists), what is handed over, and the sounds that start. */
   auto arrive = [&]() __attribute__((noinline)) {
