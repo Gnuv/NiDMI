@@ -70,7 +70,8 @@ typedef enum {
     SFZ16_LOOP_NONE = 0,
     SFZ16_LOOP_ONESHOT,
     SFZ16_LOOP_CONTINUOUS,
-    SFZ16_LOOP_SUSTAIN
+    SFZ16_LOOP_SUSTAIN,
+    SFZ16_LOOP_UNSAID              /* as the WAV says (sfz16_file_loop); without a loop there: none */
 } sfz16_loop_mode;
 
 /* Crossfade curves (xf_velcurve, xf_keycurve, xf_cccurve). */
@@ -148,7 +149,7 @@ typedef struct {
     float    ampeg_delay, ampeg_attack, ampeg_hold, ampeg_decay,
              ampeg_sustain, ampeg_release;
 
-    int32_t  loop_start, loop_end; /* frames, -1 = whole sample               */
+    int32_t  loop_start, loop_end; /* frames, both played; -1 = the WAV's, or the whole sample */
     int32_t  offset, end;
     uint8_t  loop_mode;
 
@@ -264,7 +265,7 @@ typedef struct {
     uint32_t inc_int;
     uint32_t inc_frac;
 
-    uint32_t loop_start, loop_end, play_end;
+    uint32_t loop_start, loop_end, play_end;   /* loop_end: the first frame PAST the loop; play_end: the last one */
     uint32_t laps;                /* how many times it went back to its loop's start */
 
     float    amp;                 /* velocity × volume × vel/key crossfades */
@@ -302,7 +303,7 @@ typedef struct {
  * host, at each block and each time a window ends, where the frames from `frame` on are. `data` begins with
  * frame `first` and has `count` of them, in the sample's own codec (0: none there; an IMA window begins with a
  * block). It holds `frame` AND the next one, unless the sound ends there: a ring repeats its beginning after its
- * end. `ready`: the first frame
+ * end. In a loop, the frame past its end is the loop's first again. `ready`: the first frame
  * that has NOT come yet, wherever the ones before it are kept. Called from the audio: it never waits. A voice about to
  * run dry leaves in 5 ms, on the frames it has. */
 typedef struct { const void *data; uint32_t first, count, ready; } sfz16_window;
@@ -381,9 +382,16 @@ typedef struct {
 sfz16_want sfz16_want_of(const sfz16_instrument *inst, int sample, int level);
 int        sfz16_looped(const sfz16_instrument *inst, int sample);
 /* The loop of a sound of `frames` frames: 0 none, 1 the same for every region that loops it (`start`, `end`: the frame
- * read after `end` - 1 is `start`), -1 they differ. */
+ * read after `end` - 1 is `start`), 2 the same, and one of them leaves it at the release (loop_sustain), -1 they differ. */
 int        sfz16_loop_of(const sfz16_instrument *inst, int sample, uint32_t frames, uint32_t *start, uint32_t *end);
-/* Is this voice going round its loop: from its first frame until its key is released. */
+/* The loop a WAV carries (`end`: its last frame, as in the .sfz): 0 without one. `read`: `n` bytes of the file from `at`
+ * on, false when it cannot. Asked only when a region of `sample` leaves something to the file; given to them BEFORE
+ * anything is decided of the sound (sfz16_looped, sfz16_loop_of, a note). */
+typedef int (*sfz16_read)(void *host, uint32_t at, void *dst, uint32_t n);
+int        sfz16_takes_file_loop(const sfz16_instrument *inst, int sample);
+int        sfz16_wav_loop(sfz16_read read, void *host, uint32_t size, uint32_t *start, uint32_t *end);
+void       sfz16_file_loop(sfz16_instrument *inst, int sample, uint32_t start, uint32_t end);
+/* Is this voice going round its loop: until its key is released (loop_sustain), or its release is over (loop_continuous). */
 int        sfz16_looping(const sfz16_voice_state *v);
 sfz16_keep sfz16_keep_as(sfz16_want want, int looped, uint8_t channels, uint32_t rate, uint32_t board);
 uint32_t   sfz16_kept_bytes(sfz16_keep keep, uint32_t frames);

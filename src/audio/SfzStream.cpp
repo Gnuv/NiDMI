@@ -35,7 +35,8 @@ constexpr uint32_t ALIGN = 256;                 // frames: whole sectors, in mon
 
 /* PLACES. What a voice reads is laid in its ring at `frame + shift`, the shift a multiple of ALIGN so that a sector
  * always falls the same way. A plain sound: 0 all along. A loop: lap k at k * `step`, each of them [again, loopEnd] as
- * the file has it (the frame at loopEnd is the neighbour of the last one played). `step` 0: the loop stays in the ring.
+ * the file has it, but for the frame at loopEnd: the loop's first again (`seam`), the neighbour of the last one played.
+ * `step` 0: the loop stays in the ring.
  * After the release: `outShift`, from the end of the tail on. Places are compared by their signed difference. */
 struct Stream {
   // the audio's
@@ -53,7 +54,8 @@ struct Stream {
   volatile float     demand;                    // `rate`, or 0 once its loop stays in the ring
   uint8_t            loop;
   volatile uint8_t   exit;                      // released, during lap `exitLap`
-  uint32_t           again, loopEnd, step, exitLap, outFrom, outShift;
+  uint32_t           again, loopStart, loopEnd, step, exitLap, outFrom, outShift;
+  int16_t            seam[2];                   // from the memory, or from the reader when the first lap passes there
   // the reader's
   volatile uint32_t  seen, hi;                  // the places below `hi` have come, for the request `seen`
   uint32_t           at, shift, lap;            // the next frame to read, and where it goes
@@ -134,12 +136,21 @@ bool _fill(Stream& x) {
   const uint32_t fb = frameBytes(src), cap = RING_BYTES / fb, at = inRing(src, hi), fileFrame = src->fileChannels * 2u;
   const uint32_t offset = src->dataOffset + frame * fileFrame;
   uint32_t n = (CHUNK - (offset & 511u)) / fileFrame;
+  const bool looped = x.loop && !x.out;
   if (n > end - frame) n = end - frame;
+  if (looped) n = frame == x.loopEnd ? 1 : n < x.loopEnd - frame ? n : x.loopEnd - frame;
   if (n > cap - at) n = cap - at;
   const uint32_t base = x.consumer;
   if ((int32_t)(hi + n - (base + cap - GUARD)) > 0) return false;  // no room for it yet
   const bool fold = src->channels < src->fileChannels;
   int16_t* dst = (int16_t*)(x.ring + at * fb);
+  if (looped && frame == x.loopEnd) {
+    memcpy(dst, x.seam, fb);
+    if (at == 0) memcpy(x.ring + RING_BYTES, x.ring, fb);
+    x.at = frame + 1;
+    __atomic_store_n(&x.hi, hi + 1, __ATOMIC_RELEASE);
+    return true;
+  }
   SdClusters::Status status;
   const int64_t t0 = esp_timer_get_time();
   const size_t got = SdClusters::read(src->map, offset, fold ? _temp : (uint8_t*)dst, n * fileFrame, status);
@@ -153,6 +164,7 @@ bool _fill(Stream& x) {
   timed(got, us);
   if (fold) sfz16_fold(dst, (const int16_t*)_temp, n);
   if (at == 0) memcpy(x.ring + RING_BYTES, x.ring, fb);
+  if (looped && x.loopStart - frame < n) memcpy(x.seam, dst + (x.loopStart - frame) * src->channels, fb);
   uint32_t peak = 0;
   for (uint32_t i = 0; i < n * src->channels; i += 15) { const uint32_t a = (uint32_t)abs((int)dst[i]); if (a > peak) peak = a; }
   x.peak = peak;
@@ -300,9 +312,9 @@ void sweep() {
   }
 }
 
-/* The key was released, or the voice told to leave: it plays its lap to the end, then what follows. */
+/* It leaves its loop (loop_sustain, its key released or told to leave): it plays its lap to the end, then what follows. */
 static bool _letGo(Stream& x) {
-  if (!x.loop || x.exit || x.v->held) return false;
+  if (!x.loop || x.exit || sfz16_looping(x.v)) return false;
   x.exitLap = x.step ? x.v->laps : 0;
   x.outFrom = x.source->tailFrom + x.source->tailFrames - 1;
   x.outShift = (lapEnd(x) - x.outFrom + ALIGN - 1) & ~(ALIGN - 1);
@@ -349,7 +361,8 @@ void manage(uint8_t m, sfz16_engine* eng) {
     __sync_synchronize();                                          // inactive first, then its fields, then the request
     x.engine = m; x.voice = (uint8_t)i; x.leaving = 0; x.v = v; x.source = src;
     x.age = v->age; x.demand = rate;
-    x.loop = loop; x.exit = 0; x.again = again; x.loopEnd = v->loop_end;
+    x.loop = loop; x.exit = 0; x.again = again; x.loopStart = v->loop_start; x.loopEnd = v->loop_end;
+    if (loop && v->loop_start < s->held) memcpy(x.seam, s->data + v->loop_start * s->channels, s->channels * 2u);
     x.step = stays ? 0 : (lap + ALIGN - 1) & ~(ALIGN - 1);
     x.from = from;
     x.end = v->play_end + 2 < s->frames ? v->play_end + 2 : s->frames;
@@ -396,7 +409,7 @@ void fetch(void* engine, int voice, const sfz16_sample* s, uint32_t frame, sfz16
   if (x.loop) {
     const uint32_t after = x.source->tailFrom + x.source->tailFrames;    // the first frame the memory does not have
     const uint32_t beyond = out && (int32_t)(hi - x.outShift - after) > 0 ? hi - x.outShift : after;
-    if (x.exit && frame >= x.loopEnd) {                             // past the loop
+    if (x.exit && frame + 1 >= x.loopEnd) {                         // its last frame, whose neighbour is what follows, and past it
       first = x.outFrom; shift = x.outShift; come = w->ready = beyond;
       if (frame + 1 < after || after >= s->frames) { w->data = x.source->tail; w->first = x.source->tailFrom; w->count = x.source->tailFrames; }
     } else {
@@ -404,7 +417,7 @@ void fetch(void* engine, int voice, const sfz16_sample* s, uint32_t frame, sfz16
       shift = lap * x.step;
       if (lap) first = x.again;
       const int32_t of = (int32_t)(hi - shift - first);             // what has come of this lap, and of the next ones
-      const uint32_t whole = x.loopEnd + 1 - first, got = out ? whole : of < 0 ? 0 : (uint32_t)of < whole ? of : whole;
+      const uint32_t whole = x.loopEnd + (x.exit ? 0 : 1) - first, got = out ? whole : of < 0 ? 0 : (uint32_t)of < whole ? of : whole;
       come = first + got;
       w->ready = come;
       if (got == whole) {

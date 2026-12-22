@@ -129,9 +129,9 @@ static Want _wantAt(const sfz16_instrument* inst, int sample, int form, uint16_t
 constexpr int      LENGTHS = 4;
 constexpr uint16_t HEAD_MS[LENGTHS] = { 100, 200, 400, 800 };
 struct Kept { sfz16_keep keep; uint32_t held, tailFrom, tail, bytes; };
-/* Streamed, a sound keeps its file's rate and 16 bits, in mono when its form says so; a short one stays whole. A looped
- * one (§501) also keeps the first moments of what follows its loop, for the release; a loop that ends early stays in
- * memory with the start. Whole, when its regions give it different loops. */
+/* Streamed, a sound keeps its file's rate and 16 bits, in mono when its form says so; a short one stays whole. A loop that
+ * ends early stays in memory with the start; one that is left at the release (loop_sustain, §501) also keeps the first
+ * moments of what follows it. Whole, when its regions give it different loops. */
 static Kept _keptOf(const Want& k, uint16_t canaux, uint32_t freq, uint32_t trames) {
   uint32_t start = 0, end = 0;
   const int loop = k.headMs && k.looped ? sfz16_loop_of(k.inst, k.sample, trames, &start, &end) : 0;
@@ -139,14 +139,14 @@ static Kept _keptOf(const Want& k, uint16_t canaux, uint32_t freq, uint32_t tram
     uint64_t head = (uint64_t)k.from + (uint64_t)freq * k.headMs / 1000;
     uint32_t tail = 0;
     if (loop) {
-      const uint32_t release = freq * HEAD_MS[0] / 1000;
+      const uint32_t release = loop > 1 ? freq * HEAD_MS[0] / 1000 : 0;
       if (end < head + release) { if (head < (uint64_t)end + release) head = (uint64_t)end + release; }
-      else tail = trames - end < release ? trames - end : release;
+      else if (release) tail = trames - (end - 1) < release ? trames - (end - 1) : release;    // from its last frame on
     }
     if (trames > head + head / 2 + tail) {
       const sfz16_want plain = { 0, 16, k.w.mono };
       const sfz16_keep keep = sfz16_keep_as(plain, 0, (uint8_t)canaux, freq, freq);
-      return { keep, (uint32_t)head, tail ? end : 0, tail, ((uint32_t)head + tail) * keep.channels * 2u };
+      return { keep, (uint32_t)head, tail ? end - 1 : 0, tail, ((uint32_t)head + tail) * keep.channels * 2u };
     }
   }
   const sfz16_keep keep = sfz16_keep_as(k.w, k.looped, (uint8_t)canaux, freq, AudioEngine::SAMPLE_RATE);
@@ -258,11 +258,26 @@ static String _megabytes(size_t n) {
 /* THE HEADERS OF A KIT'S SAMPLES, each file opened once: weighing, loading and streaming all need them, and opening
  * one takes longer than reading its start. The last kit's are kept, until a file of the SD changes or the card
  * is mounted again (`gen`). */
-struct Head { SdClusters::Start start; uint32_t freq, bytes, dataOffset; uint16_t channels; };
+struct Head { SdClusters::Start start; uint32_t freq, bytes, dataOffset, loopStart, loopEnd; uint16_t channels; };   // the WAV's loop, 0 0: none
 static struct { char path[CHEMIN_MAX]; Head* of; int n; uint32_t gen; } _heads = {};
-static const Head* _headsOf(const sfz16_instrument* inst, const char* chemin, const String& dossier, String& raison) {
-  if (_heads.of && !strcmp(_heads.path, chemin) && _heads.n == inst->sample_count && _heads.gen == SdSpiDisk::generation())
+/* The loop its WAV carries, when a region wants it: mostly past the data, so through FatFs. */
+static void _loopOf(const String& path, const uint8_t* start, size_t held, Head& h) {
+  struct Reader { const uint8_t* start; size_t held; const String& path; File f; } from = { start, held, path, File() };
+  const sfz16_read read = [](void* host, uint32_t at, void* dst, uint32_t n) -> int {
+    Reader& r = *(Reader*)host;
+    if (at + n <= r.held) { memcpy(dst, r.start + at, n); return 1; }
+    if (!r.f) r.f = SdCard::open(r.path.c_str());
+    return r.f && r.f.seek(at) && r.f.read((uint8_t*)dst, n) == n;
+  };
+  if (!sfz16_wav_loop(read, &from, h.start.bytes, &h.loopStart, &h.loopEnd)) h.loopStart = h.loopEnd = 0;
+  if (from.f) from.f.close();
+}
+/* It also gives the regions of `inst` the loops of their WAVs. */
+static const Head* _headsOf(sfz16_instrument* inst, const char* chemin, const String& dossier, String& raison) {
+  if (_heads.of && !strcmp(_heads.path, chemin) && _heads.n == inst->sample_count && _heads.gen == SdSpiDisk::generation()) {
+    for (int i = 0; i < _heads.n; i++) sfz16_file_loop(inst, i, _heads.of[i].loopStart, _heads.of[i].loopEnd);
     return _heads.of;
+  }
   _heads.path[0] = 0;
   constexpr size_t START = 2048;
   Head* all = (Head*)heap_caps_realloc(_heads.of, inst->sample_count * sizeof(Head) + START, MALLOC_CAP_SPIRAM);
@@ -285,6 +300,10 @@ static const Head* _headsOf(const sfz16_instrument* inst, const char* chemin, co
       if (!ok) { raison += " : " + path; return nullptr; }
     }
     if (!h.freq) h.freq = 48000;
+    if (sfz16_takes_file_loop(inst, i)) {
+      _loopOf(path, start, n, h);
+      sfz16_file_loop(inst, i, h.loopStart, h.loopEnd);
+    }
     if (i % 8 == 7) vTaskDelay(1);                // core 0's IDLE task
   }
   strlcpy(_heads.path, chemin, sizeof _heads.path);
@@ -293,7 +312,7 @@ static const Head* _headsOf(const sfz16_instrument* inst, const char* chemin, co
 
 /* WHAT A KIT WEIGHS, before any of its samples is read: what is missing from the pool — `whole`: all of it, held
  * or not. False: a header refused it (`raison`). */
-static bool _weigh(const sfz16_instrument* inst, const char* kit, const String& dossier, bool whole, Weights& w, String& raison) {
+static bool _weigh(sfz16_instrument* inst, const char* kit, const String& dossier, bool whole, Weights& w, String& raison) {
   memset(&w, 0, sizeof w);
   const Head* heads = _headsOf(inst, kit, dossier, raison);
   if (!heads) return false;
