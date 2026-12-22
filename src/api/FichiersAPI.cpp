@@ -514,6 +514,20 @@ void setupFichiersAPI(AsyncWebServer& server) {
     request->send(200, "application/json", SfzStore::listerKits());
   });
 
+  /* WHAT ONE KIT WOULD WEIGH HERE, in each form, and this card's budget (MESURES §495): the sd-card task reads
+   * the headers of its samples — 202 meanwhile, ask again. A gesture, never polled; not while playing. */
+  server.on("/api/sfz/weight", HTTP_GET, [](AsyncWebServerRequest* request) {
+    if (Live::refuse(request, "pesée d'un kit refusée : la carte est verrouillée (en jeu)")) return;
+    const String kit = request->hasParam("kit") ? request->getParam("kit")->value() : String();
+    if (!kit.length() || kit.length() >= (unsigned)SfzStore::CHEMIN_MAX || kit.indexOf("..") >= 0) {
+      request->send(400, "application/json", "{\"status\":\"error\",\"message\":\"kit= : un .sfz sous /sfz\"}");
+      return;
+    }
+    const String j = SfzStore::weightsJson(kit.c_str());
+    if (j.length()) request->send(200, "application/json", j);
+    else request->send(202, "application/json", "{\"status\":\"reading\"}");
+  });
+
   /* LE MAGASIN SFZ (§208) : les instruments tenus en PSRAM, leur poids, la duree du
    * dernier chargement. `?decharger=1` (banc) : plus aucune cue ne nomme rien — la
    * carte se tait et rend tout ce qu'elle tenait, au silence ; refuse sous le verrou

@@ -868,7 +868,7 @@ void _pourChaqueLigne(const char* d, size_t n, F f) {
   }
 }
 
-/* The kits of the whole list, told when it changed (SfzStore::planKits): those accepted in mono, then
+/* The kits of the whole list, told when it changed (SfzStore::planKits): what they accept, then
  * the kits each cue holds together. */
 static void _tellKitPlan() {
   static uint32_t told = 0;
@@ -877,7 +877,7 @@ static void _tellKitPlan() {
   auto t = _texteCourant(n, &g);
   if (!t || (once && g == told)) return;
   once = true; told = g;
-  String mono, lines;
+  String accepted, lines;
   _pourChaqueLigne(t.get(), n, [&](const String& l) {
     if (!_ligneUtile(l)) return true;
     const String params = _champ(l, 4);
@@ -888,11 +888,11 @@ static void _tellKitPlan() {
     if (kits.length()) lines += "\n" + kits;
     for (uint8_t i = 0; i < 8; i++) {
       const String f = _field(fit, i);
-      if (f.startsWith("mono:")) mono += (mono.length() ? "," : "") + f.substring(5);
+      if (f.indexOf(':') > 0) accepted += (accepted.length() ? "," : "") + f;
     }
     return true;
   });
-  SfzStore::planKits(mono + lines);
+  SfzStore::planKits(accepted + lines);
 }
 
 }  // namespace

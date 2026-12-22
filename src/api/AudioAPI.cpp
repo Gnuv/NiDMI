@@ -588,8 +588,10 @@ void setupAudioAPI(AsyncWebServer& server) {
                                 request->hasParam("gain", true)
                                     ? request->getParam("gain", true)->value().toFloat() : 1.0f);
         String raison;
-        /* `fit`: "mono" — accepted if it does not fit —, "" not; absent: as the cues say. */
-        const int8_t fit = request->hasParam("fit", true) ? (request->getParam("fit", true)->value() == "mono" ? 1 : 0) : -1;
+        /* `fit`: how far it may be reduced if it does not fit — "mono", "ulaw", "ima", "" not at all; absent
+         * (or unknown): as the cues say. */
+        const String fitName = request->hasParam("fit", true) ? request->getParam("fit", true)->value() : String("?");
+        const int8_t fit = SfzStore::formNamed(fitName.c_str(), fitName.length());
         if (!SfzStore::proposer((uint8_t)k, chemin.c_str(), raison, fit)) {
             request->send(422, "application/json",
                 "{\"status\":\"error\",\"message\":\"" + SfzStore::echapper(raison) + "\"}");

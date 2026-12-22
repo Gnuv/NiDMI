@@ -95,9 +95,20 @@ typedef enum {
     SFZ16_FIL_UNSUPPORTED    /* named in the report, the region plays unfiltered  */
 } sfz16_fil_type;
 
-/* ── A decoded sample buffer, host-owned (PSRAM on the card) ─────────────── */
+/* ── A sample buffer, host-owned (PSRAM on the card) ─────────────────────── */
+/* How it is kept. The packed forms are MONO only, made by the host from its PCM (sfz16_pack_*), read as the
+ * voice plays: they never exist in a file. */
+typedef enum {
+    SFZ16_PCM = 0,                 /* int16                                   */
+    SFZ16_ULAW,                    /* 8 bits, G.711 mu-law: half the memory, the CPU of PCM, some hiss  */
+    SFZ16_IMA                      /* 4 bits, IMA steps in blocks: a quarter; each voice decodes its own */
+} sfz16_codec;
+#define SFZ16_IMA_FRAMES 256u      /* frames of an IMA block                  */
+#define SFZ16_IMA_BYTES  132u      /* its state before the first (4 bytes), then two frames a byte */
+
 typedef struct {
-    const int16_t *data;           /* interleaved frames                      */
+    const int16_t *data;           /* interleaved frames; packed: the bytes sfz16_pack_* wrote */
+    uint8_t        codec;          /* sfz16_codec                             */
     uint32_t       frames;
     uint8_t        channels;       /* 1 or 2                                  */
     float          sample_rate;    /* of the file (44100…)                    */
@@ -243,6 +254,9 @@ typedef struct {
     float    slide_gain;
     uint8_t  gain_slide;
     float    xfcc_inc;            /* this block's CC-crossfade ramp step     */
+    uint32_t ima_next;            /* an IMA sample: the frame to decode next, */
+    int16_t  ima_a, ima_b;        /* the two frames before it,               */
+    uint8_t  ima_step;            /* and the step the decoder is at          */
 } sfz16_voice_state;
 
 /* Held MIDI notes are sparse even when the instrument listens to all 16 channels. */
@@ -287,6 +301,14 @@ int sfz16_parse(sfz16_instrument *inst, const char *text, size_t len,
  * layouts go through the same pan gains); `mono` may be `stereo` itself. */
 int  sfz16_wants_mono(const sfz16_instrument *inst, int sample);
 void sfz16_fold(int16_t *mono, const int16_t *stereo, uint32_t frames);
+
+/* PACKED (MESURES 495) — a last resort of the host, when the kit does not fit even in mono. Mono frames in,
+ * given in as many calls as the host likes (IMA: every call but the last a multiple of SFZ16_IMA_FRAMES).
+ * mu-law may pack in place. */
+typedef struct { int32_t pred; int32_t step; uint8_t begun; } sfz16_ima_state;   /* zero before the first call */
+void     sfz16_pack_ulaw(uint8_t *out, const int16_t *mono, uint32_t frames);
+uint32_t sfz16_pack_ima(uint8_t *out, const int16_t *mono, uint32_t frames, sfz16_ima_state *st);   /* bytes written */
+uint32_t sfz16_bytes(sfz16_codec codec, uint32_t frames, uint8_t channels);      /* what `frames` take */
 
 /* Refuses (naming it in `err`) if a sample still has no data — a missing
  * file on the card, not silence. */

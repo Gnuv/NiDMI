@@ -557,6 +557,103 @@ void sfz16_fold(int16_t *mono, const int16_t *stereo, uint32_t frames) {
         mono[i] = (int16_t)(((int32_t)stereo[2 * i] + stereo[2 * i + 1]) / 2);
 }
 
+/* ── packed samples ───────────────────────────────────────────────────────── */
+
+/* G.711 mu-law, by its formula: no table to read across the caches. */
+static inline int32_t ulaw_decode(uint8_t u) {
+    u = (uint8_t)~u;
+    const int32_t t = ((((int32_t)u & 0x0F) << 3) + 0x84) << ((u >> 4) & 7);
+    return (u & 0x80) ? 0x84 - t : t - 0x84;
+}
+
+void sfz16_pack_ulaw(uint8_t *out, const int16_t *mono, uint32_t frames) {
+    for (uint32_t i = 0; i < frames; i++) {
+        int32_t s = mono[i];
+        const int32_t sign = s < 0 ? 0x80 : 0;
+        if (s < 0) s = -s;
+        if (s > 32635) s = 32635;
+        s += 0x84;
+        int32_t seg = 7;
+        while (seg > 0 && !(s & (0x80 << seg))) seg--;
+        out[i] = (uint8_t)~(sign | (seg << 4) | ((s >> (seg + 3)) & 0x0F));
+    }
+}
+
+/* The IMA step table and index moves. Not const: in internal RAM on the card, where a voice reads them
+ * for every frame (a const goes to the flash, behind the cache the samples fill). */
+static int16_t ima_steps[89] = {
+    7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 19, 21, 23, 25, 28, 31, 34, 37, 41, 45, 50, 55, 60, 66, 73, 80, 88, 97,
+    107, 118, 130, 143, 157, 173, 190, 209, 230, 253, 279, 307, 337, 371, 408, 449, 494, 544, 598, 658, 724, 796,
+    876, 963, 1060, 1166, 1282, 1411, 1552, 1707, 1878, 2066, 2272, 2499, 2749, 3024, 3327, 3660, 4026, 4428,
+    4871, 5358, 5894, 6484, 7132, 7845, 8630, 9493, 10442, 11487, 12635, 13899, 15289, 16818, 18500, 20350,
+    22385, 24623, 27086, 29794, 32767 };
+static int8_t ima_moves[8] = { -1, -1, -1, -1, 2, 4, 6, 8 };
+
+/* One frame: the decoder, which the encoder runs too. */
+static inline __attribute__((always_inline)) int32_t ima_advance(int32_t pred, int32_t *step, uint32_t nibble) {
+    const int32_t d = ((int32_t)(2 * (nibble & 7) + 1) * ima_steps[*step]) >> 3;
+    pred += (nibble & 8) ? -d : d;
+    if (pred > 32767) pred = 32767; else if (pred < -32768) pred = -32768;
+    int32_t s = *step + ima_moves[nibble & 7];
+    *step = s < 0 ? 0 : s > 88 ? 88 : s;
+    return pred;
+}
+
+static uint32_t ima_choose(int32_t pred, int32_t step, int32_t x) {
+    int32_t d = x - pred;
+    const uint32_t sign = d < 0 ? 8 : 0;
+    if (d < 0) d = -d;
+    const int32_t n = (d << 2) / ima_steps[step];       /* the nearest of (2n+1)/8 step */
+    return sign | (uint32_t)(n > 7 ? 7 : n);
+}
+
+uint32_t sfz16_pack_ima(uint8_t *out, const int16_t *mono, uint32_t frames, sfz16_ima_state *st) {
+    if (!frames) return 0;
+    if (!st->begun) {
+        /* The step a sound begins at is chosen, not climbed to: from 0 the first frames of an attack
+         * would be a slope. The one that follows the first 32 frames best. */
+        st->begun = 1;
+        st->pred = mono[0];
+        const uint32_t n = frames < 32 ? frames : 32;
+        uint64_t best = ~(uint64_t)0;
+        for (int32_t first = 0; first < 89; first++) {
+            int32_t pred = mono[0], step = first;
+            uint64_t err = 0;
+            for (uint32_t i = 0; i < n; i++) {
+                pred = ima_advance(pred, &step, ima_choose(pred, step, mono[i]));
+                const int64_t e = mono[i] - pred;
+                err += (uint64_t)(e * e);
+            }
+            if (err < best) { best = err; st->step = first; }
+        }
+    }
+    uint8_t *o = out;
+    int32_t pred = st->pred, step = st->step;
+    for (uint32_t i = 0; i < frames; i += SFZ16_IMA_FRAMES) {
+        const uint32_t n = frames - i < SFZ16_IMA_FRAMES ? frames - i : SFZ16_IMA_FRAMES;
+        const int16_t p = (int16_t)pred;
+        memcpy(o, &p, 2); o[2] = (uint8_t)step; o[3] = 0;
+        o += 4;
+        for (uint32_t k = 0; k < n; k++) {
+            const uint32_t nib = ima_choose(pred, step, mono[i + k]);
+            pred = ima_advance(pred, &step, nib);
+            if (k & 1) *o++ |= (uint8_t)(nib << 4); else *o = (uint8_t)nib;
+        }
+        if (n & 1) o++;
+    }
+    st->pred = pred; st->step = step;
+    return (uint32_t)(o - out);
+}
+
+uint32_t sfz16_bytes(sfz16_codec codec, uint32_t frames, uint8_t channels) {
+    if (codec == SFZ16_ULAW) return frames;
+    if (codec == SFZ16_IMA) {
+        const uint32_t rest = frames % SFZ16_IMA_FRAMES;
+        return frames / SFZ16_IMA_FRAMES * SFZ16_IMA_BYTES + (rest ? 4 + (rest + 1) / 2 : 0);
+    }
+    return frames * channels * (uint32_t)sizeof(int16_t);
+}
+
 int sfz16_link(sfz16_instrument *inst, char *err, size_t err_len) {
     for (int r = 0; r < inst->region_count; r++) {
         const sfz16_region *reg = &inst->regions[r];
@@ -862,6 +959,7 @@ static int fire_regions(sfz16_engine *eng, sfz16_instrument *inst, uint8_t note,
             start += (int64_t)(s16_roll() * (float)reg->offset_random);
         v->ipos = (start > 0 && (uint64_t)start <= last) ? (uint32_t)start : 0;
         v->fpos = 0;
+        v->ima_next = UINT32_MAX;                    /* nothing decoded: the first frame finds its block */
         v->loop_start = (reg->loop_start >= 0) ? (uint32_t)reg->loop_start : 0;
         v->loop_end   = (reg->loop_end >= 0 && (uint32_t)reg->loop_end <= last)
                         ? (uint32_t)reg->loop_end : last;
@@ -1114,17 +1212,23 @@ static inline void env_step16(sfz16_voice_state *v, float sr) {
 
 /* ── render — the measured loop: int16 reads, split fixed-point playhead ─── */
 
-/* One voice over one block. FIL (sfz16_fil_type + 1, 0 = none) and STEREO are constants at every call
+enum { SRC_MONO = 0, SRC_STEREO, SRC_ULAW, SRC_IMA };   /* what the loop reads */
+
+/* One voice over one block. FIL (sfz16_fil_type + 1, 0 = none) and SRC are constants at every call
  * (sfz16_render's switch): the compiler writes one loop per case, with no choice left per sample — the
  * choice made per sample cost the filter most of its price (MESURES §437). */
 static inline __attribute__((always_inline))
 void render_voice(sfz16_voice_state *v, float *out_l, float *out_r, uint32_t n0, uint32_t frames,
-                  float sr, const int FIL, const int STEREO) {
+                  float sr, const int FIL, const int SRC) {
+    const int STEREO = SRC == SRC_STEREO;
     const sfz16_sample *s = v->sample;
     const sfz16_region *reg = v->region;
     const int looping = (reg->loop_mode == SFZ16_LOOP_CONTINUOUS ||
                          reg->loop_mode == SFZ16_LOOP_SUSTAIN);
     const int16_t *d = s->data;
+    const uint8_t *bytes = (const uint8_t *)s->data;
+    uint32_t next = v->ima_next;
+    int32_t ima_a = v->ima_a, ima_b = v->ima_b, ima_step = v->ima_step;
     const uint32_t frames_s = s->frames;
     uint32_t ipos = v->ipos, fpos = v->fpos;
     const uint32_t inc_int = v->inc_int, inc_frac = v->inc_frac;
@@ -1145,7 +1249,27 @@ void render_voice(sfz16_voice_state *v, float *out_l, float *out_r, uint32_t n0,
         const int32_t w = (int32_t)(fpos >> 17);       /* 15-bit weight */
         float l, r;
         if (!STEREO) {
-            const int32_t a = d[ipos], b = d[i1];
+            int32_t a, b;
+            if (SRC == SRC_ULAW) {
+                a = ulaw_decode(bytes[ipos]); b = ulaw_decode(bytes[i1]);
+            } else if (SRC == SRC_IMA) {
+                /* Frames ipos and i1, decoded in passing: the voice keeps the last two. Behind (a loop) or
+                 * more than the rest of a block ahead (an offset, a fast transposition): from the state its
+                 * block begins with — never more than a block to decode. */
+                const uint32_t block = ipos / SFZ16_IMA_FRAMES;
+                if (next > i1 + 1 || block * SFZ16_IMA_FRAMES > next) {
+                    const uint8_t *head = bytes + block * SFZ16_IMA_BYTES;
+                    ima_b = (int16_t)(head[0] | head[1] << 8); ima_step = head[2];
+                    next = block * SFZ16_IMA_FRAMES;
+                }
+                for (; next <= i1; next++) {
+                    const uint32_t k = next % SFZ16_IMA_FRAMES;
+                    const uint32_t two = bytes[next / SFZ16_IMA_FRAMES * SFZ16_IMA_BYTES + 4 + (k >> 1)];
+                    ima_a = ima_b;
+                    ima_b = ima_advance(ima_b, &ima_step, (k & 1) ? two >> 4 : two & 15);
+                }
+                b = ima_b; a = i1 == ipos ? b : ima_a;
+            } else { a = d[ipos]; b = d[i1]; }
             l = (float)(a + ((w * (b - a)) >> 15)) * (1.0f / 32768.0f);
             r = l;
         } else {
@@ -1202,12 +1326,17 @@ void render_voice(sfz16_voice_state *v, float *out_l, float *out_r, uint32_t n0,
     v->ipos = ipos;
     v->fpos = fpos;
     v->xfcc = xfcc;
+    if (SRC == SRC_IMA) {
+        v->ima_next = next; v->ima_a = (int16_t)ima_a; v->ima_b = (int16_t)ima_b; v->ima_step = (uint8_t)ima_step;
+    }
     if (FIL) { v->fs[0] = f0; v->fs[1] = f1; v->fs[2] = f2; v->fs[3] = f3; }
 }
 
 #define S16_RENDER_FIL(F) \
-    case (F) * 2:     render_voice(v, out_l, out_r, n0, frames, sr, (F), 0); break; \
-    case (F) * 2 + 1: render_voice(v, out_l, out_r, n0, frames, sr, (F), 1); break;
+    case (F) * 4 + SRC_MONO:   render_voice(v, out_l, out_r, n0, frames, sr, (F), SRC_MONO); break; \
+    case (F) * 4 + SRC_STEREO: render_voice(v, out_l, out_r, n0, frames, sr, (F), SRC_STEREO); break; \
+    case (F) * 4 + SRC_ULAW:   render_voice(v, out_l, out_r, n0, frames, sr, (F), SRC_ULAW); break; \
+    case (F) * 4 + SRC_IMA:    render_voice(v, out_l, out_r, n0, frames, sr, (F), SRC_IMA); break;
 
 void sfz16_render(sfz16_engine *eng, float *out_l, float *out_r, uint32_t frames) {
     const float sr = eng->host_sample_rate;
@@ -1242,7 +1371,9 @@ void sfz16_render(sfz16_engine *eng, float *out_l, float *out_r, uint32_t frames
             filter_coefficients(v, sr);
         }
 
-        switch (v->fil * 2 + (s->channels == 2)) {
+        const int src = s->codec == SFZ16_ULAW ? SRC_ULAW : s->codec == SFZ16_IMA ? SRC_IMA
+                      : s->channels == 2 ? SRC_STEREO : SRC_MONO;
+        switch (v->fil * 4 + src) {
             S16_RENDER_FIL(0)
             S16_RENDER_FIL(SFZ16_FIL_LPF_2P + 1)
             S16_RENDER_FIL(SFZ16_FIL_LPF_1P + 1)
