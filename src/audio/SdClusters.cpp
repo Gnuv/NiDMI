@@ -109,21 +109,35 @@ size_t read(Map* m, uint32_t offset, uint8_t* dst, size_t n, Status& status) {
   return got;
 }
 
-bool build(const char* name) {
-  if (!name || !*name || !_takeTable()) return false;
-  const String path = String(SdCard::FOLDER) + "/" + name;
+uint32_t fileBytes(const Map* m) { return m ? m->size : 0; }
+
+size_t readStart(const Start& start, uint8_t* dst, size_t n) {
+  SdSpiDisk::FsGeometry g;
+  if (!SdSpiDisk::fsGeometry(g) || start.cluster < 2) return 0;
+  n = (n < start.bytes ? n : start.bytes) & ~(size_t)(SECTOR - 1);
+  if (n > g.clusterSectors * SECTOR) n = g.clusterSectors * SECTOR;
+  return n && SdSpiDisk::readSectors(dst, g.dataBase + (start.cluster - 2) * g.clusterSectors, n / SECTOR) ? n : 0;
+}
+
+Map* mapFile(const char* name) {
+  Start start = { 0, 0 };
+  if (!SdSpiDisk::fileStart(name, start.cluster, start.bytes)) {
+    add(_rejected);
+    NIDMI_WEB_LOG("[SD] %s : pas de carte des clusters (premier cluster illisible) — lu par FatFs", name);
+    return nullptr;
+  }
+  return mapFrom(name, start, true);
+}
+
+Map* mapFrom(const char* name, const Start& start, bool check) {
+  const String path = name;
   SdSpiDisk::FsGeometry fg;
   if (!SdSpiDisk::fsGeometry(fg)) {
     add(_rejected);
     NIDMI_WEB_LOG("[SD] %s : pas de carte des clusters (FAT16/FAT32 a secteurs de 512 o seulement) — lu par FatFs", name);
-    return false;
+    return nullptr;
   }
-  uint32_t first = 0, bytes = 0;
-  if (!SdSpiDisk::fileStart(path.c_str(), first, bytes)) {
-    add(_rejected);
-    NIDMI_WEB_LOG("[SD] %s : pas de carte des clusters (premier cluster illisible) — lu par FatFs", name);
-    return false;
-  }
+  const uint32_t first = start.cluster, bytes = start.bytes;
   Geometry g;
   g.fatBits = fg.fatBits; g.fatBase = fg.fatBase; g.dataBase = fg.dataBase;
   g.clusterSectors = fg.clusterSectors; g.nEntries = fg.nEntries;
@@ -154,17 +168,25 @@ bool build(const char* name) {
     add(_rejected);
     NIDMI_WEB_LOG("[SD] %s : pas de carte des clusters (parcours %d : %s) — lu par FatFs", name, (int)w,
                   w == Walk::TooManyExtents ? "trop fragmente" : w == Walk::IoError ? "lecture" : "chaine incoherente");
-    return false;
+    return nullptr;
   }
   Map* m = (Map*)heap_caps_calloc(1, sizeof(Map), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-  if (!m) { heap_caps_free(ext); add(_rejected); return false; }
+  if (!m) { heap_caps_free(ext); add(_rejected); return nullptr; }
   m->g = g; m->ext = ext; m->nExt = n; m->size = bytes; m->gen = SdSpiDisk::generation(); m->clusters = clusters; m->refs = 1;
-  if (!_agreesWithFatFs(m, path)) {
+  if (check && !_agreesWithFatFs(m, path)) {
     _free(m);
     add(_rejected);
     NIDMI_WEB_LOG("[SD] %s : la carte des clusters ne rend pas les octets de FatFs — ecartee, lu par FatFs", name);
-    return false;
+    return nullptr;
   }
+  add(_built);
+  return m;
+}
+
+bool build(const char* name) {
+  if (!name || !*name || !_takeTable()) return false;
+  Map* m = mapFile((String(SdCard::FOLDER) + "/" + name).c_str());
+  if (!m) return false;
   Map* old = nullptr;
   {
     Lock lock;
@@ -177,9 +199,8 @@ bool build(const char* name) {
     e->map = m;
   }
   if (old) release(old);
-  add(_built);
-  NIDMI_WEB_LOG("[SD] carte des clusters de %s : %u extent(s), %u clusters de %u Ko, parcours %u ms (%u lectures de FAT)",
-                name, (unsigned)n, (unsigned)clusters, (unsigned)(g.clusterSectors / 2), (unsigned)walkMs, (unsigned)reads);
+  NIDMI_WEB_LOG("[SD] carte des clusters de %s : %u extent(s), %u clusters de %u Ko, parcours %u ms",
+                name, (unsigned)m->nExt, (unsigned)m->clusters, (unsigned)(m->g.clusterSectors / 2), (unsigned)_walkMsLast);
   return true;
 }
 

@@ -13,12 +13,14 @@
 //   - the ENGINES (_engs, two since §212, four since §234) belong to the audio task.
 #include "SfzStore.h"
 #include "sfz16.h"
+#include "SfzStream.h"
 #include <strings.h>                    // strcasecmp
 #include "SampleStore.h"
 #include "ProcessCosts.h"
 #include "BlockLoads.h"
 #include "AudioEngine.h"                  // SAMPLE_RATE: the board's (44.1 kHz on the AMYboard)
 #include "../config/SdCard.h"
+#include "../config/SdSpiDisk.h"
 #include "../server/ServerCore.h"       // nidmi_ws_pousser: the board ANNOUNCES what it loads
 #include "../server/WebDebugConsole.h"
 #include <esp_heap_caps.h>
@@ -38,13 +40,17 @@ constexpr uint32_t RETRAIT_MARGIN_MS = 150; // drain margin before PSRAM is free
 struct SonSfz   { char chemin[5 + CHEMIN_MAX + 1 + 160 + 1]; int16_t* pcm; uint32_t octets;
                   uint32_t trames; uint8_t canaux; float freq; bool pris;
                   bool folded;               // a stereo file kept in mono
-                  uint8_t fileCanaux; uint32_t fileFreq;     // the file's own
-                  sfz16_keep keep; };        // what was made of it
+                  uint8_t fileCanaux; uint32_t fileFreq, fileTrames;     // the file's own
+                  sfz16_keep keep;           // what was made of it
+                  uint32_t held;             // frames in memory when it is only its start (0: all of it)
+                  SfzStream::Source* source; };   // ... and where the rest is, on the card
 struct InstrSfz { char chemin[CHEMIN_MAX]; sfz16_instrument* inst; bool pris;
                   uint32_t libererApres;     // 0: kept; else the free deadline (millis)
                   uint32_t octets;           // its samples' PCM (shared ones counted in each kit) and its regions
                   bool     asked;            // folded because its .sfz says width=0
-                  Form     form; };          // what the memory made of it
+                  Form     form;             // what the memory made of it
+                  bool     streamed;         // its sounds' starts only, the rest read as it plays
+                  uint16_t headMs; };        // ... and how long they are
 
 static SonSfz*  _sons = nullptr;            // in PSRAM; only the sd-card task touches it: it may move as it grows
 static int      _sonsMax = 0;
@@ -113,12 +119,27 @@ enum Manque { RIEN = 0, PLACE, BUDGET };    // why a load failed, when MORE ROOM
 /* HOW ONE SOUND IS KEPT when its kit is in `form` (§498): as its .sfz says (sfz16_want_of), and brought to the board's
  * rate as it is loaded when the file is FASTER (§496: 48 kHz files on the AMYboard's 44.1) — less memory, and at its
  * own pitch the voice reads it frame by frame, exactly. Not a looped one. */
-struct Want { sfz16_want w; bool looped; };
-static Want _wantAt(const sfz16_instrument* inst, int sample, int form) {
-  return { sfz16_want_of(inst, sample, form), sfz16_looped(inst, sample) != 0 };
+struct Want { sfz16_want w; bool looped; uint32_t from; uint16_t headMs; };
+static Want _wantAt(const sfz16_instrument* inst, int sample, int form, uint16_t headMs = 0) {
+  return { sfz16_want_of(inst, sample, form), sfz16_looped(inst, sample) != 0, sfz16_farthest(inst, sample), headMs };
 }
-static sfz16_keep _keepOf(const Want& k, uint16_t canaux, uint32_t freq) {
-  return sfz16_keep_as(k.w, k.looped, (uint8_t)canaux, freq, AudioEngine::SAMPLE_RATE);
+/* THE STARTS KEPT OF A STREAMED KIT (§500): the longest its share of the budget holds. The shortest still outlasts
+ * the first read several times over (a chunk: 3.3 ms, 12 at worst seen). A longer one asks less of the card. */
+constexpr int      LENGTHS = 4;
+constexpr uint16_t HEAD_MS[LENGTHS] = { 100, 200, 400, 800 };
+struct Kept { sfz16_keep keep; uint32_t held, bytes; };
+/* Streamed, a sound keeps its file's rate and 16 bits, in mono when its form says so; a looped or short one stays whole. */
+static Kept _keptOf(const Want& k, uint16_t canaux, uint32_t freq, uint32_t trames) {
+  if (k.headMs && !k.looped) {
+    const uint64_t head = (uint64_t)k.from + (uint64_t)freq * k.headMs / 1000;
+    if (trames > head + head / 2) {
+      const sfz16_want plain = { 0, 16, k.w.mono };
+      const sfz16_keep keep = sfz16_keep_as(plain, 0, (uint8_t)canaux, freq, freq);
+      return { keep, (uint32_t)head, (uint32_t)head * keep.channels * 2u };
+    }
+  }
+  const sfz16_keep keep = sfz16_keep_as(k.w, k.looped, (uint8_t)canaux, freq, AudioEngine::SAMPLE_RATE);
+  return { keep, 0, sfz16_kept_bytes(keep, trames) };
 }
 
 /* The sample as this kit wants it: one kept folded or reduced is not that of a kit that fits without. */
@@ -127,8 +148,10 @@ static int _sonDe(const char* chemin, const Want& k) {
   for (int i = 0; i < _sonsMax; i++) {
     const SonSfz& e = _sons[i];
     if (!e.pris || strcmp(e.chemin, chemin)) continue;
-    const sfz16_keep m = _keepOf(k, e.fileCanaux, e.fileFreq);
-    if (m.codec == e.keep.codec && m.channels == e.keep.channels && m.up == e.keep.up && m.down == e.keep.down) return i;
+    const Kept want = _keptOf(k, e.fileCanaux, e.fileFreq, e.fileTrames);
+    const sfz16_keep& m = want.keep;
+    if (want.held == e.held && m.codec == e.keep.codec && m.channels == e.keep.channels
+        && m.up == e.keep.up && m.down == e.keep.down) return i;
   }
   return -1;
 }
@@ -172,6 +195,7 @@ static void _compterPris() {
  * an instrument is freed. */
 static void _nettoyerSonsOrphelins() {
   if (!_sons) return;
+  bool streamed = false;
   for (int i = 0; i < _sonsMax; i++) {
     if (!_sons[i].pris) continue;
     bool employe = false;
@@ -181,50 +205,96 @@ static void _nettoyerSonsOrphelins() {
         for (int s = 0; s < in->sample_count; s++)
           if (in->samples[s].data == _sons[i].pcm) { employe = true; break; }
       }
-    if (employe) continue;
+    if (employe) { streamed = streamed || _sons[i].source; continue; }
+    SfzStream::close(_sons[i].source);
+    _sons[i].source = nullptr;
     heap_caps_free(_sons[i].pcm);
     _octets = _octets - _sons[i].octets;
     _sons[i].pris = false;
     _sons[i].pcm = nullptr;
   }
+  if (!streamed) SfzStream::rest();
 }
 
 static size_t _psramLibre() { return heap_caps_get_free_size(MALLOC_CAP_SPIRAM); }
 static size_t _room() {
-  const size_t left = _octets < budget() ? budget() - _octets : 0, free = _psramLibre();
+  const size_t taken = _octets + SfzStream::ringsBytes();
+  const size_t left = taken < budget() ? budget() - taken : 0, free = _psramLibre();
   return left < free ? left : free;
 }
-static String _weightsText(const uint32_t w[FORMS]) {
-  return String("{\"stereo\":") + String((unsigned)w[AS_ASKED]) + ",\"mono\":" + String((unsigned)w[MONO])
-       + ",\"kit\":" + String((unsigned)w[KIT]) + "}";
+/* What a kit weighs, in bytes: whole in each form, and streamed with each length of its starts (the rings apart). */
+struct Weights { uint32_t whole[FORMS], heads[FORMS][LENGTHS]; };
+/* The length a kit is given: the longest that stays, rings included, within half the budget — or the shortest. From
+ * what the card is, never from what is free: `length` of a form. */
+static int _lengthFor(const Weights& w, int form) {
+  int l = 0;
+  while (l + 1 < LENGTHS && w.heads[form][l + 1] + SfzStream::RINGS_BYTES <= budget() / 2) l++;
+  return l;
+}
+static uint32_t _streamedBytes(const Weights& w, int form) { return w.heads[form][_lengthFor(w, form)] + SfzStream::RINGS_BYTES; }
+static String _weightsText(const Weights& w) {
+  auto forms = [](uint32_t a, uint32_t b, uint32_t c) {
+    return String("\"stereo\":") + String((unsigned)a) + ",\"mono\":" + String((unsigned)b) + ",\"kit\":" + String((unsigned)c);
+  };
+  return "{" + forms(w.whole[AS_ASKED], w.whole[MONO], w.whole[KIT]) + ",\"streamed\":{"
+       + forms(_streamedBytes(w, AS_ASKED), _streamedBytes(w, MONO), _streamedBytes(w, KIT)) + "}}";
 }
 static String _megabytes(size_t n) {
   String s(n / 1048576.0f, 1); s.replace('.', ',');
   return s + " Mo";
 }
 
-/* WHAT A KIT WEIGHS in each form, from the headers of its samples, before any of them is read: what is missing
- * from the pool — `whole`: all of it, held or not. False: a header refused it (`raison`). */
-static bool _weigh(const sfz16_instrument* inst, const String& dossier, bool whole, size_t w[FORMS], String& raison) {
-  memset(w, 0, FORMS * sizeof(size_t));
+/* THE HEADERS OF A KIT'S SAMPLES, each file opened once: weighing, loading and streaming all need them, and opening
+ * one takes longer than reading its start. The last kit's are kept, until a file of the SD changes or the card
+ * is mounted again (`gen`). */
+struct Head { SdClusters::Start start; uint32_t freq, bytes, dataOffset; uint16_t channels; };
+static struct { char path[CHEMIN_MAX]; Head* of; int n; uint32_t gen; } _heads = {};
+static const Head* _headsOf(const sfz16_instrument* inst, const char* chemin, const String& dossier, String& raison) {
+  if (_heads.of && !strcmp(_heads.path, chemin) && _heads.n == inst->sample_count && _heads.gen == SdSpiDisk::generation())
+    return _heads.of;
+  _heads.path[0] = 0;
+  constexpr size_t START = 2048;
+  Head* all = (Head*)heap_caps_realloc(_heads.of, inst->sample_count * sizeof(Head) + START, MALLOC_CAP_SPIRAM);
+  if (!all) { raison = "PSRAM insuffisante"; return nullptr; }
+  _heads.of = all; _heads.n = inst->sample_count; _heads.gen = SdSpiDisk::generation();
+  uint8_t* start = (uint8_t*)(all + inst->sample_count);
+  for (int i = 0; i < inst->sample_count; i++) {
+    const String path = dossier + "/" + inst->samples[i].path;
+    Head& h = all[i];
+    h = {};
+    if (!SdSpiDisk::fileStart(path.c_str(), h.start.cluster, h.start.bytes)) { raison = "sample introuvable sur la SD : " + path; return nullptr; }
+    const size_t n = SdClusters::readStart(h.start, start, START);
+    if (!n || !SampleStore::wavHeader(start, n, h.start.bytes, h.channels, h.freq, h.bytes, h.dataOffset, raison)) {
+      raison = "";                                // a long header, or not FAT16/32: through FatFs, which says what is wrong
+      File f = SdCard::open(path.c_str());
+      if (!f) { raison = "sample introuvable sur la SD : " + path; return nullptr; }
+      const bool ok = SampleStore::wavHeader(f, h.channels, h.freq, h.bytes, raison);
+      h.dataOffset = f.position();
+      f.close();
+      if (!ok) { raison += " : " + path; return nullptr; }
+    }
+    if (!h.freq) h.freq = 48000;
+    if (i % 8 == 7) vTaskDelay(1);                // core 0's IDLE task
+  }
+  strlcpy(_heads.path, chemin, sizeof _heads.path);
+  return all;
+}
+
+/* WHAT A KIT WEIGHS, before any of its samples is read: what is missing from the pool — `whole`: all of it, held
+ * or not. False: a header refused it (`raison`). */
+static bool _weigh(const sfz16_instrument* inst, const char* kit, const String& dossier, bool whole, Weights& w, String& raison) {
+  memset(&w, 0, sizeof w);
+  const Head* heads = _headsOf(inst, kit, dossier, raison);
+  if (!heads) return false;
   for (int i = 0; i < inst->sample_count; i++) {
     const String chemin = dossier + "/" + inst->samples[i].path;
-    Want want[FORMS];
-    bool held[FORMS], all = true;
-    for (int f = 0; f < FORMS; f++) {
-      want[f] = _wantAt(inst, i, f);
-      held[f] = !whole && _sonDe(chemin.c_str(), want[f]) >= 0;
-      all = all && held[f];
+    bool known = false;
+    if (!whole) for (int s = 0; s < _sonsMax && !known; s++) known = _sons[s].pris && !strcmp(_sons[s].chemin, chemin.c_str());
+    for (int k = 0; k < FORMS; k++) for (int l = -1; l < LENGTHS; l++) {
+      const Want want = _wantAt(inst, i, k, l < 0 ? 0 : HEAD_MS[l]);
+      if (known && _sonDe(chemin.c_str(), want) >= 0) continue;
+      (l < 0 ? w.whole[k] : w.heads[k][l]) += _keptOf(want, heads[i].channels, heads[i].freq, heads[i].bytes / (2 * heads[i].channels)).bytes;
     }
-    if (all) continue;
-    File f = SdCard::open(chemin.c_str());
-    if (!f) { raison = "sample introuvable sur la SD : " + chemin; return false; }
-    uint16_t canaux; uint32_t freq, octets;
-    const bool ok = SampleStore::wavHeader(f, canaux, freq, octets, raison);
-    f.close();
-    if (!ok) return false;
-    for (int k = 0; k < FORMS; k++)
-      if (!held[k]) w[k] += sfz16_kept_bytes(_keepOf(want[k], canaux, freq ? freq : 48000), octets / (2 * canaux));
   }
   return true;
 }
@@ -233,26 +303,39 @@ static bool _weigh(const sfz16_instrument* inst, const String& dossier, bool who
  * (4 bits: always mono). The pool keeps
  * the metadata a second instrument reusing the file needs. False with `raison`
  * (SampleStore::wavHeader words it for bad WAVs). */
-static bool _chargerSon(const char* chemin, const Want& want, String& raison, Manque& manque, SonSfz** sortie) {
+static bool _chargerSon(const char* chemin, const Head& head, bool check, const Want& want, String& raison, Manque& manque, SonSfz** sortie) {
   const int existant = _sonDe(chemin, want);
   if (existant >= 0) { *sortie = &_sons[existant]; return true; }
 
-  File f = SdCard::open(chemin);
-  if (!f) { raison = "sample introuvable sur la SD : " + String(chemin); return false; }
-  uint16_t canaux; uint32_t freq, octetsData;
-  if (!SampleStore::wavHeader(f, canaux, freq, octetsData, raison)) { f.close(); return false; }
-  const uint32_t trames = octetsData / (2 * canaux);
-  if (!freq) freq = 48000;
-  const sfz16_keep keep = _keepOf(want, canaux, freq);
+  const uint16_t canaux = head.channels;
+  const uint32_t freq = head.freq, trames = head.bytes / (2 * canaux);
+  const Kept made = _keptOf(want, canaux, freq, trames);
+  const sfz16_keep keep = made.keep;
+  /* Its sectors, straight; through FatFs when no cluster map can be made of it — what the reading of the
+   * rest during the notes cannot do. */
+  SdClusters::Map* map = SdClusters::mapFrom(chemin, head.start, check);
+  SfzStream::Source* source = nullptr;
+  File f;
+  auto leave = [&] { if (source) SfzStream::close(source); else SdClusters::release(map); if (f) f.close(); };
+  if (made.held) {
+    if (!map || !(source = SfzStream::open(map, chemin, head.dataOffset, trames, (uint8_t)canaux, keep.channels))) {
+      raison = "la SD ne peut pas être lue pendant le jeu (il la faut en FAT32) : " + String(chemin);
+      leave(); return false;
+    }
+  }
+  else if (!map) {
+    f = SdCard::open(chemin);
+    if (!f || !f.seek(head.dataOffset)) { raison = "illisible : " + String(chemin); leave(); return false; }
+  }
   const uint8_t codec = keep.codec, voies = keep.channels;
   const bool resampled = keep.up != keep.down, fold = voies < canaux, remade = fold || resampled || codec != SFZ16_PCM;
-  octetsData = trames * 2 * canaux;
-  const uint32_t kept = sfz16_kept_bytes(keep, trames);
+  const size_t octetsData = (made.held ? made.held : trames) * 2 * canaux;
+  const uint32_t kept = made.bytes;
   int k = -1;
   for (int i = 0; i < _sonsMax; i++) if (!_sons[i].pris) { k = i; break; }
   if (k < 0) {
     SonSfz* plus = (SonSfz*)heap_caps_realloc(_sons, (_sonsMax + SONS_PAS) * sizeof(SonSfz), MALLOC_CAP_SPIRAM);
-    if (!plus) { raison = "PSRAM insuffisante"; manque = BUDGET; f.close(); return false; }
+    if (!plus) { leave(); raison = "PSRAM insuffisante"; manque = BUDGET; return false; }
     memset(plus + _sonsMax, 0, SONS_PAS * sizeof(SonSfz));
     k = _sonsMax;
     _sons = plus;
@@ -263,14 +346,19 @@ static bool _chargerSon(const char* chemin, const Want& want, String& raison, Ma
   uint8_t* pcm = (uint8_t*)heap_caps_malloc(kept, MALLOC_CAP_SPIRAM);
   int16_t* chunk = (pcm && remade) ? (int16_t*)heap_caps_malloc(CHUNK + sizeof carry, MALLOC_CAP_SPIRAM) : nullptr;
   if (!pcm || (remade && !chunk) || (resampled && !_beginResampling(keep.up, keep.down, keep.smooth))) {
-    heap_caps_free(pcm); heap_caps_free(chunk);
-    raison = "PSRAM insuffisante"; manque = BUDGET; f.close(); return false;
+    heap_caps_free(pcm); heap_caps_free(chunk); leave();
+    raison = "PSRAM insuffisante"; manque = BUDGET; return false;
   }
   size_t lus = 0, ecrits = 0;
   sfz16_ima_state ima = {};
   while (lus < octetsData) {                      // chunked, like SampleStore::_lire
     const size_t pas = (octetsData - lus < CHUNK) ? octetsData - lus : CHUNK;
-    const size_t n = f.read(remade ? (uint8_t*)chunk : pcm + lus, pas);
+    SfzStream::giveWay();                         // a voice short of its sound reads the card first
+    const uint32_t t0 = micros();
+    uint8_t* to = remade ? (uint8_t*)chunk : pcm + lus;
+    SdClusters::Status st;
+    const size_t n = map ? SdClusters::read(map, head.dataOffset + lus, to, pas, st) : f.read(to, pas);
+    if (map) SfzStream::timed(n, micros() - t0);
     if (!n || (remade && n != pas)) break;        // a short read is the end: it is refused below
     if (remade) {
       const bool last = lus + n >= octetsData;
@@ -295,21 +383,23 @@ static bool _chargerSon(const char* chemin, const Want& want, String& raison, Ma
     lus += n;
     vTaskDelay(1);                                // the reading task must not starve IDLE
   }
-  f.close();
   heap_caps_free(chunk);
   if (lus != octetsData) {
-    heap_caps_free(pcm);
+    heap_caps_free(pcm); leave();
     raison = "lecture incomplete : " + String(chemin);
     return false;
   }
+  if (!source) leave();
   strlcpy(_sons[k].chemin, chemin, sizeof(_sons[k].chemin));
   _sons[k].pcm = (int16_t*)pcm; _sons[k].octets = kept;
   _sons[k].trames = sfz16_resampled(trames, keep.up, keep.down);
+  _sons[k].held = made.held; _sons[k].source = source; _sons[k].fileTrames = trames;
   _sons[k].canaux = voies;
   _sons[k].fileCanaux = (uint8_t)canaux; _sons[k].fileFreq = freq;
   _sons[k].keep = keep;
   _sons[k].folded = fold;
   _sons[k].freq = (float)((double)freq * keep.up / keep.down);
+  __sync_synchronize();
   _sons[k].pris = true;
   _octets = _octets + kept;
   *sortie = &_sons[k];
@@ -360,19 +450,20 @@ static sfz16_instrument* _parser(const char* chemin, String& dossier, String& ra
   return inst;
 }
 
+static bool _weightOf(const char* chemin, Weights& w);
 /* The last kit refused for room, in figures: the app asks how far to reduce it. */
-static struct { char path[CHEMIN_MAX]; uint32_t w[FORMS], room; } _refusal = {};
-static void _noteRefusal(const char* chemin, const size_t w[FORMS], size_t room) {
+static struct { char path[CHEMIN_MAX]; Weights w; uint32_t room; } _refusal = {};
+static void _noteRefusal(const char* chemin, const Weights& w, size_t room) {
   portENTER_CRITICAL(&_mux);
   strlcpy(_refusal.path, chemin, sizeof _refusal.path);
-  for (int f = 0; f < FORMS; f++) _refusal.w[f] = w[f];
+  _refusal.w = w;
   _refusal.room = room;
   portEXIT_CRITICAL(&_mux);
 }
 
 /* Loads `chemin` (relative to /sfz) as an instrument slot: each sample is read into the pool; link refuses
- * a missing one BY NAME. `form`: what is made of its samples. */
-static int _charger(const char* chemin, Form form, String& raison, Manque& manque) {
+ * a missing one BY NAME. `form`: what is made of its samples; `streamed`: only their starts are kept. */
+static int _charger(const char* chemin, Form form, bool streamed, String& raison, Manque& manque) {
   int j = -1;
   for (int i = 0; i < SIMULTANES; i++)
     if (!_instrs[i].pris) { j = i; break; }
@@ -387,26 +478,42 @@ static int _charger(const char* chemin, Form form, String& raison, Manque& manqu
 
   /* Weighed before it is read: a kit that does not fit is refused at once, with its weight, and not after
    * seconds of SD and the PSRAM of the others. */
-  size_t w[FORMS];
-  if (!_weigh(inst, dossier, false, w, raison)) { heap_caps_free(inst); return -1; }
-  if (w[form] > _room()) {
-    raison = "pas assez de mémoire : ce kit demande " + _megabytes(w[form])
-           + (form == AS_ASKED ? "" : form == MONO ? " même en mono" : " même réduit selon ses réglages");
-    if (form != MONO && w[MONO] < w[form]) raison += ", " + _megabytes(w[MONO]) + " en mono";
-    if (form != KIT && w[KIT] < w[AS_ASKED]) raison += ", " + _megabytes(w[KIT]) + " selon ses réglages";
-    raison += " ; il en reste " + _megabytes(_room());
+  Weights w;
+  if (!_weigh(inst, chemin, dossier, false, w, raison)) { heap_caps_free(inst); return -1; }
+  uint32_t need = w.whole[form];
+  uint16_t headMs = 0;
+  if (streamed) {                                 // shorter starts rather than a refusal: the sound is the same
+    Weights all;                                  // known already: the headers kept are this kit's
+    int l = _weightOf(chemin, all) ? _lengthFor(all, form) : 0;
+    const uint32_t rings = SfzStream::ringsBytes() ? 0 : SfzStream::RINGS_BYTES;
+    while (l > 0 && w.heads[form][l] + rings > _room()) l--;
+    need = w.heads[form][l] + rings;
+    headMs = HEAD_MS[l];
+  }
+  if (need > _room()) {
+    raison = "pas assez de mémoire : ce kit demande " + _megabytes(need)
+           + (form == AS_ASKED ? "" : form == MONO ? " même en mono" : " même réduit selon ses réglages")
+           + (streamed ? " même lu sur la SD" : "") + " ; il en reste " + _megabytes(_room());
     manque = BUDGET;
     _noteRefusal(chemin, w, _room());
+    heap_caps_free(inst);
+    return -1;
+  }
+  if (streamed && !SfzStream::prepare()) {
+    raison = "PSRAM insuffisante"; manque = BUDGET;
     heap_caps_free(inst);
     return -1;
   }
 
   char err[160] = "";
   bool stereoFolded = false;
+  uint32_t octets = SFZ16_SIZE(inst->region_cap, inst->sample_cap);
+  const Head* heads = _headsOf(inst, chemin, dossier, raison);
+  if (!heads) { heap_caps_free(inst); return -1; }
   for (int i = 0; i < inst->sample_count; i++) {
     SonSfz* son = nullptr;
     const String cheminSon = dossier + "/" + inst->samples[i].path;
-    if (!_chargerSon(cheminSon.c_str(), _wantAt(inst, i, form), raison, manque, &son)) {
+    if (!_chargerSon(cheminSon.c_str(), heads[i], i == 0, _wantAt(inst, i, form, headMs), raison, manque, &son)) {
       _endResampling();
       if (manque != RIEN) _noteRefusal(chemin, w, _room());
       heap_caps_free(inst);
@@ -414,10 +521,13 @@ static int _charger(const char* chemin, Form form, String& raison, Manque& manqu
       return -1;                                  // the refusal names the file
     }
     stereoFolded = stereoFolded || son->folded;
+    octets += son->octets;
     inst->samples[i].data = son->pcm;
     inst->samples[i].codec = son->keep.codec;
     inst->samples[i].smooth = son->keep.smooth;
     inst->samples[i].frames = son->trames;
+    inst->samples[i].held = son->held;
+    inst->samples[i].source = son->source;
     inst->samples[i].channels = son->canaux;
     inst->samples[i].sample_rate = son->freq;
     inst->samples[i].scale = (float)son->keep.up / (float)son->keep.down;
@@ -430,19 +540,18 @@ static int _charger(const char* chemin, Form form, String& raison, Manque& manqu
     return -1;
   }
 
-  uint32_t octets = SFZ16_SIZE(inst->region_cap, inst->sample_cap);
-  for (int i = 0; i < inst->sample_count; i++)
-    octets += sfz16_bytes((sfz16_codec)inst->samples[i].codec, inst->samples[i].frames, inst->samples[i].channels);
   strlcpy(_instrs[j].chemin, chemin, sizeof(_instrs[j].chemin));
   _instrs[j].inst = inst;
   _instrs[j].octets = octets;
   _instrs[j].form = form;
+  _instrs[j].streamed = streamed;
+  _instrs[j].headMs = headMs;
   _instrs[j].asked = form == AS_ASKED && stereoFolded;
   _instrs[j].libererApres = 0;
   _instrs[j].pris = true;
   _compterPris();
-  NIDMI_WEB_LOG("[sfz] %s charge%s : %d regions, %d samples, %u Ko de PCM en PSRAM (pile libre mini %u o)",
-                chemin, form == KIT ? " selon ses réglages, il ne tient pas tel quel"
+  NIDMI_WEB_LOG("[sfz] %s charge%s%s : %d regions, %d samples, %u Ko de PCM en PSRAM (pile libre mini %u o)",
+                chemin, streamed ? ", lu sur la SD pendant le jeu" : "", form == KIT ? " selon ses réglages, il ne tient pas tel quel"
                 : form == MONO && stereoFolded ? " en MONO, en stéréo il ne tient pas" : _instrs[j].asked ? " en mono" : "",
                 inst->region_count, inst->sample_count, (unsigned)(_octets / 1024),
                 (unsigned)uxTaskGetStackHighWaterMark(nullptr));
@@ -554,83 +663,128 @@ static Form _accepts(const char* chemin, int8_t fit) {
   return (Form)furthest;
 }
 
-/* What a whole kit weighs in each form. Read once (its text and its WAV headers), kept until a file of
+/* What a whole kit weighs. Read once (its text and its WAV headers), kept until a file of
  * the SD changes or the card goes. Zeros: it could not be read — its own load will say why. */
-struct KitWeight { char path[CHEMIN_MAX]; uint32_t w[FORMS]; };
+struct KitWeight { char path[CHEMIN_MAX]; Weights w; };
 constexpr int WEIGHTS = 32;
 static KitWeight* _weights = nullptr;
 static uint8_t    _nextWeight = 0;
 static void _forgetWeights() {
+  _heads.path[0] = 0;
   if (!_weights) return;
   portENTER_CRITICAL(&_mux);
   for (int i = 0; i < WEIGHTS; i++) _weights[i].path[0] = 0;
   portEXIT_CRITICAL(&_mux);
 }
-static bool _weightOf(const char* chemin, uint32_t w[FORMS]) {
-  memset(w, 0, FORMS * sizeof(uint32_t));
+static bool _weightOf(const char* chemin, Weights& w) {
+  memset(&w, 0, sizeof w);
   if (!_weights) _weights = (KitWeight*)heap_caps_calloc(WEIGHTS, sizeof(KitWeight), MALLOC_CAP_SPIRAM);
   if (!_weights) return false;
-  for (int i = 0; i < WEIGHTS; i++) if (!strcmp(_weights[i].path, chemin)) { memcpy(w, _weights[i].w, sizeof _weights[i].w); return true; }
+  for (int i = 0; i < WEIGHTS; i++) if (!strcmp(_weights[i].path, chemin)) { w = _weights[i].w; return true; }
   String dossier, raison; Manque manque = RIEN;
   sfz16_instrument* inst = _parser(chemin, dossier, raison, manque);
   if (!inst) return false;
-  size_t all[FORMS];
-  const bool ok = _weigh(inst, dossier, true, all, raison);
+  Weights all;
+  const bool ok = _weigh(inst, chemin, dossier, true, all, raison);
   heap_caps_free(inst);
   if (!ok) return false;
-  for (int f = 0; f < FORMS; f++) w[f] = all[f];
+  w = all;
   KitWeight& k = _weights[_nextWeight++ % WEIGHTS];
   portENTER_CRITICAL(&_mux);                     // the web reads them (weightsJson)
-  strlcpy(k.path, chemin, sizeof k.path); memcpy(k.w, w, sizeof k.w);
+  strlcpy(k.path, chemin, sizeof k.path); k.w = w;
   portEXIT_CRITICAL(&_mux);
   return true;
 }
 
-/* THE FORM OF A KIT, `accepted` being what may be made of it: as recorded if every cue that names it holds its kits
- * together in the budget, else as accepted — with the others of that cue, each as it accepts. */
-static Form _formFor(const char* chemin, Form accepted) {
-  if (accepted == AS_ASKED) return AS_ASKED;
-  uint32_t w[FORMS];
-  if (!_weightOf(chemin, w)) return AS_ASKED;
-  bool fits = w[AS_ASKED] <= budget();
-  for (const char* line = _planMemo ? strchr(_planMemo, '\n') : nullptr; line && fits; line = strchr(line, '\n')) {
+/* HOW A KIT IS HELD, from what sounds best to what weighs least: whole as recorded; whole as its composition accepts
+ * it reduced; as recorded, read from the SD as it plays (§500: nothing is lost, only the number of voices is bound);
+ * read so, and in mono where what is accepted says so. */
+struct Way { Form form; bool streamed; };
+constexpr int WAYS = 4;
+static Way _way(int stage, Form accepted) { return { (stage & 1) ? accepted : AS_ASKED, stage >= 2 }; }
+static bool _hasWay(int stage, Form accepted) { return !(stage & 1) || accepted != AS_ASKED; }
+static uint32_t _wayBytes(const Weights& w, int stage, Form accepted) {
+  const Way y = _way(stage, accepted);
+  return y.streamed ? _streamedBytes(w, y.form) : w.whole[y.form];
+}
+
+/* The kits of one cue together in the budget: while they do not fit, the heaviest goes one way further — a small kit
+ * beside a big one stays whole. The stage of `chemin`. */
+struct Contender { char path[CHEMIN_MAX]; Weights w; Form accepted; int stage; };
+constexpr int CONTENDERS = 8;
+static int _settle(Contender* c, int n, const char* chemin) {
+  for (;;) {
+    size_t sum = 0; int streams = 0, heaviest = -1; uint32_t most = 0;
+    for (int i = 0; i < n; i++) {
+      const uint32_t b = _wayBytes(c[i].w, c[i].stage, c[i].accepted);
+      sum += b;
+      if (c[i].stage >= 2) streams++;
+      if (b > most) for (int s = c[i].stage + 1; s < WAYS; s++)
+        if (_hasWay(s, c[i].accepted) && _wayBytes(c[i].w, s, c[i].accepted) < b) { heaviest = i; most = b; break; }
+    }
+    if (streams > 1) sum -= (size_t)(streams - 1) * SfzStream::RINGS_BYTES;      // the rings are common
+    if (sum <= budget() || heaviest < 0) break;
+    const uint32_t b = _wayBytes(c[heaviest].w, c[heaviest].stage, c[heaviest].accepted);
+    do c[heaviest].stage++; while (!_hasWay(c[heaviest].stage, c[heaviest].accepted) || _wayBytes(c[heaviest].w, c[heaviest].stage, c[heaviest].accepted) >= b);
+  }
+  for (int i = 0; i < n; i++) if (!strcmp(c[i].path, chemin)) return c[i].stage;
+  return 0;
+}
+
+/* The stage of a kit: the furthest any cue that names it asks for. */
+static int _stageFor(const char* chemin, Form accepted) {
+  static Contender* c = nullptr;                 // the sd-card task alone; its stack is small
+  if (!c) c = (Contender*)heap_caps_calloc(CONTENDERS, sizeof(Contender), MALLOC_CAP_SPIRAM);
+  if (!c) return 0;
+  auto enter = [&](int i, const char* path, size_t n) {
+    memcpy(c[i].path, path, n); c[i].path[n] = 0;
+    c[i].stage = 0;
+    c[i].accepted = !strcmp(c[i].path, chemin) ? accepted : _accepts(c[i].path, -1);
+    return _weightOf(c[i].path, c[i].w);
+  };
+  if (!enter(0, chemin, strlen(chemin))) return 0;
+  int stage = _settle(c, 1, chemin);
+  for (const char* line = _planMemo ? strchr(_planMemo, '\n') : nullptr; line; line = strchr(line, '\n')) {
     line++;
     const size_t len = strcspn(line, "\n");
-    char* cue = (char*)heap_caps_malloc(len + 1, MALLOC_CAP_SPIRAM);
-    if (!cue) break;
-    memcpy(cue, line, len); cue[len] = 0;
-    if (_nomme(cue, chemin)) {
-      size_t sum = 0;
-      char* save = nullptr;
-      for (char* p = strtok_r(cue, ",", &save); p; p = strtok_r(nullptr, ",", &save)) {
-        uint32_t other[FORMS];
-        const bool self = !strcmp(p, chemin);
-        if (!self) _weightOf(p, other);
-        sum += (self ? w : other)[AS_ASKED];
-      }
-      fits = sum <= budget();
+    int n = 0; bool named = false;
+    for (const char* p = line; p < line + len && n < CONTENDERS;) {
+      const size_t k = strcspn(p, ",\n");
+      if (k && k < CHEMIN_MAX) { named = named || (k == strlen(chemin) && !strncmp(p, chemin, k)); n++; }
+      p += k + 1;
     }
-    heap_caps_free(cue);
+    if (!named || n < 2) continue;
+    n = 0;
+    for (const char* p = line; p < line + len && n < CONTENDERS;) {
+      const size_t k = strcspn(p, ",\n");
+      if (k && k < CHEMIN_MAX) { enter(n, p, k); n++; }
+      p += k + 1;
+    }
+    const int here = _settle(c, n, chemin);
+    if (here > stage) stage = here;
   }
-  return fits ? AS_ASKED : accepted;
+  return stage;
 }
 
-/* A kit in memory in another form than it should have now: a cue or its acceptance changed, or it was loaded
- * reduced for want of room and the room is back. */
+/* A kit in memory held otherwise than it should be now: a cue or its acceptance changed, or it was loaded
+ * lighter for want of room and the room is back. */
 static bool _outdated(int j, int8_t fit) {
   const char* chemin = _instrs[j].chemin;
-  const Form want = _formFor(chemin, _accepts(chemin, fit)), is = _instrs[j].form;
-  if (want == is) return false;
-  if (want != AS_ASKED) return true;
-  uint32_t w[FORMS];
-  return _weightOf(chemin, w) && w[want] + 256 * 1024 <= _room() + _instrs[j].octets;
+  const Form accepted = _accepts(chemin, fit);
+  const int stage = _stageFor(chemin, accepted);
+  const Way want = _way(stage, accepted);
+  if (want.form == _instrs[j].form && want.streamed == _instrs[j].streamed) return false;
+  int is = 0;
+  while (is < WAYS && (_way(is, accepted).form != _instrs[j].form || _way(is, accepted).streamed != _instrs[j].streamed)) is++;
+  if (is == WAYS || is < stage) return true;
+  Weights w;
+  return _weightOf(chemin, w) && _wayBytes(w, stage, accepted) + 256 * 1024 <= _room() + _instrs[j].octets;
 }
 
-/* The instrument for `voeu`: already held (even retiring — it is kept again; read anew in its right form if
+/* The instrument for `voeu`: already held (even retiring — it is kept again; read anew as it should be if
  * no engine plays it), or loaded now. When the load failed for lack of room and some instrument is
- * on its way out, wait for it and try once more. The form accepted (`fit`: the wish's own word) is
- * taken when the cues need it, or when the memory left says so after all — sounding with a loss rather
- * than silent, and it is said. */
+ * on its way out, wait for it and try once more. Lighter ways are tried when the memory left says so after
+ * all — sounding rather than silent, and it is said. */
 static int _obtenir(const char* voeu, int8_t fit, String& raison, Manque& manque) {
   const int deja = _instrDe(voeu);
   if (deja >= 0) {
@@ -639,17 +793,24 @@ static int _obtenir(const char* voeu, int8_t fit, String& raison, Manque& manque
     _instrs[deja].libererApres = _echeance();
     _attendreLesRetraits();
   }
-  const Form accepted = _accepts(voeu, fit), form = _formFor(voeu, accepted);
-  int j = _charger(voeu, form, raison, manque);
+  const Form accepted = _accepts(voeu, fit);
+  int stage = _stageFor(voeu, accepted);
+  auto load = [&] { const Way y = _way(stage, accepted); return _charger(voeu, y.form, y.streamed, raison, manque); };
+  int j = load();
   if (j < 0 && manque != RIEN && _attendreLesRetraits()) {
     raison = ""; manque = RIEN;
-    j = _charger(voeu, form, raison, manque);
+    j = load();
   }
-  if (j < 0 && manque != RIEN && form != accepted && !_placeAVenir()) {
+  Weights w;
+  uint32_t tried = _weightOf(voeu, w) ? _wayBytes(w, stage, accepted) : 0;
+  while (j < 0 && manque != RIEN && !_placeAVenir() && ++stage < WAYS) {
+    if (!_hasWay(stage, accepted) || _wayBytes(w, stage, accepted) >= tried) continue;   // looped sounds stay whole
+    tried = _wayBytes(w, stage, accepted);
     const String refused = raison;
     raison = ""; manque = RIEN;
-    j = _charger(voeu, accepted, raison, manque);
-    if (j >= 0) NIDMI_WEB_LOG("[sfz] %s : %s — joué %s", voeu, refused.c_str(), accepted == MONO ? "en mono" : "selon ses réglages");
+    j = load();
+    if (j >= 0) NIDMI_WEB_LOG("[sfz] %s : %s — joué %s", voeu, refused.c_str(),
+                              stage >= 2 ? "depuis la SD" : accepted == MONO ? "en mono" : "selon ses réglages");
   }
   return j;
 }
@@ -846,7 +1007,7 @@ static void _weighAsked() {
   portENTER_CRITICAL(&_mux);
   strlcpy(chemin, _toWeigh, sizeof chemin);
   portEXIT_CRITICAL(&_mux);
-  uint32_t w[FORMS];
+  Weights w;
   const bool read = chemin[0] && _weightOf(chemin, w);
   portENTER_CRITICAL(&_mux);
   if (!strcmp(chemin, _toWeigh)) {
@@ -856,10 +1017,10 @@ static void _weighAsked() {
   portEXIT_CRITICAL(&_mux);
 }
 String weightsJson(const char* chemin) {
-  uint32_t w[FORMS]; bool known = false, bad;
+  Weights w; bool known = false, bad;
   portENTER_CRITICAL(&_mux);
   for (int i = 0; _weights && i < WEIGHTS && !known; i++)
-    if (!strcmp(_weights[i].path, chemin)) { memcpy(w, _weights[i].w, sizeof w); known = true; }
+    if (!strcmp(_weights[i].path, chemin)) { w = _weights[i].w; known = true; }
   bad = !known && chemin[0] && !strcmp(_unweighed, chemin);
   if (bad) _unweighed[0] = 0;                    // said once: asked again, it is read again
   if (!known && !bad) strlcpy(_toWeigh, chemin, sizeof _toWeigh);
@@ -1040,13 +1201,14 @@ static void _adopter(uint8_t m) {
     _notesArmees[m] = true;
     return;
   }
+  eng->fetch = SfzStream::fetch; eng->fetch_host = (void*)(uintptr_t)m;
   sfz16_set_instrument(eng, _instrs[p].inst);   // fast-releases against the old one
   _actif[m] = (int8_t)p;
   _notesArmees[m] = true;
   _gen++;
 }
 
-void adopter() { for (uint8_t m = 0; m < MOTEURS; m++) _adopter(m); }
+void adopter() { SfzStream::sweep(); for (uint8_t m = 0; m < MOTEURS; m++) _adopter(m); }
 
 bool notesArmees(uint8_t m) { return m < MOTEURS && _notesArmees[m]; }
 
@@ -1153,6 +1315,7 @@ bool rendreBloc(uint8_t m, float* g, float* d, uint32_t trames) {
   const uint32_t c0 = ESP.getCycleCount();
   memset(g, 0, trames * sizeof(float));
   memset(d, 0, trames * sizeof(float));
+  SfzStream::manage(m, eng);
   sfz16_render(eng, g, d, trames);
   const uint32_t dc = ESP.getCycleCount() - c0;
   if (voices) ProcessCosts::note(ProcessCosts::PLAY_SFZ, dc / voices, trames);
@@ -1236,7 +1399,8 @@ String memoryJson() {
     j += String("{\"path\":\"") + echapper(_instrs[i].chemin) + "\",\"bytes\":" + String((unsigned)_instrs[i].octets)
        + ",\"leaving\":" + (_instrs[i].libererApres ? "true" : "false")
        + ",\"form\":\"" + (_instrs[i].form == KIT ? "kit" : _instrs[i].form == MONO || _instrs[i].asked ? "mono" : "")
-       + "\",\"why\":\"" + (_instrs[i].form != AS_ASKED ? "no_room" : _instrs[i].asked ? "asked" : "") + "\"}";
+       + "\",\"streamed\":" + (_instrs[i].streamed ? "true" : "false") + ",\"head_ms\":" + String(_instrs[i].headMs)
+       + ",\"why\":\"" + (_instrs[i].form != AS_ASKED || _instrs[i].streamed ? "no_room" : _instrs[i].asked ? "asked" : "") + "\"}";
   }
   return j + "]";
 }
@@ -1247,7 +1411,7 @@ String diagnostic() {
   String j = String("{\"dossier\":\"") + DOSSIER + "\",\"budget\":" + String((unsigned)budget())
            + ",\"octets\":" + String((unsigned)_octets) + ",\"en_memoire\":" + String(_nbPris)
            + ",\"dernier_ms\":" + String((unsigned)_dernierMs) + ",\"cc_recus\":" + String((unsigned)_ccRecus)
-           + ",\"instruments\":[";
+           + ",\"stream\":" + SfzStream::diagnostics() + ",\"instruments\":[";
   bool premier = true;
   for (int i = 0; i < SIMULTANES; i++) {
     if (!_instrs[i].pris) continue;
@@ -1389,9 +1553,9 @@ bool    chargement() {
 }
 int     enMemoire()        { return _nbPris; }
 String  refusalJson() {
-  char path[CHEMIN_MAX]; uint32_t w[FORMS], room;
+  char path[CHEMIN_MAX]; Weights w; uint32_t room;
   portENTER_CRITICAL(&_mux);
-  strlcpy(path, _refusal.path, sizeof path); memcpy(w, _refusal.w, sizeof w); room = _refusal.room;
+  strlcpy(path, _refusal.path, sizeof path); w = _refusal.w; room = _refusal.room;
   portEXIT_CRITICAL(&_mux);
   return "{\"path\":\"" + echapper(path) + "\",\"weights\":" + _weightsText(w) + ",\"room\":" + String((unsigned)room) + "}";
 }
@@ -1413,7 +1577,7 @@ String  demande(uint8_t m) {
 String  chemin(uint8_t m)  { const InstrSfz* i = _jouant(m); return i ? String(i->chemin) : String(""); }
 int     regions(uint8_t m) { const InstrSfz* i = _jouant(m); return i ? i->inst->region_count : 0; }
 int     samples(uint8_t m) { const InstrSfz* i = _jouant(m); return i ? i->inst->sample_count : 0; }
-size_t  octets()           { return _octets; }
+size_t  octets()           { return _octets + SfzStream::ringsBytes(); }
 int     voixActives(uint8_t m) { return (m < MOTEURS && _engs[m]) ? sfz16_active_voices(_engs[m]) : 0; }
 uint32_t generation()   { return _gen; }
 uint32_t notesRecues()  { return _notesRecues; }

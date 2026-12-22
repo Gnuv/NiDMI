@@ -25,6 +25,16 @@ enum class Status { Ok, Stale, IoError };
  * match), and keep it under `name` — replacing any earlier map. SD-card task. False: no map (the
  * reason is on the web console), the sound stays on the FatFs path. */
 bool build(const char* name);
+/* The map of any file of the card ("/sfz/kit/a.wav"), checked the same way, for its caller alone: `release` it.
+ * Nullptr: none, the reason on the web console. SD-card task. */
+Map* mapFile(const char* path);
+/* The same when its first cluster is known (SdSpiDisk::fileStart), without opening it again: a kit opens hundreds.
+ * `check`: compared to what FatFs reads — once is enough for the files of one folder. */
+struct Start { uint32_t cluster, bytes; };
+Map* mapFrom(const char* path, const Start& start, bool check);
+/* The first bytes of a file, at most one cluster; how many were read. */
+size_t readStart(const Start& start, uint8_t* dst, size_t n);
+uint32_t fileBytes(const Map* map);
 /* After a remount: every map again, from the names already known. SD-card task. */
 void rebuildAll();
 

@@ -480,6 +480,12 @@ bool anyActive() {
   return false;
 }
 
+uint32_t askedKbs() {
+  uint32_t n = 0;
+  for (uint8_t i = 0; _streams && i < MAX_STREAMS; i++) if (_streams[i].state == 1) n += 2 * 48 * _streams[i].channels;
+  return n;
+}
+
 bool failedHeads() {
   if (!_heads) return false;
   for (uint8_t i = 0; i < MAX_HEADS; i++)

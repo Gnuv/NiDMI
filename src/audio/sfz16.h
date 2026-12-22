@@ -119,6 +119,7 @@ typedef struct {
                                       by the host as it filled it (sfz16_resample)              */
     uint8_t        smooth;         /* the host lowered its rate: read through 8 points instead of 2, or
                                       the highs it kept would come back mirrored above (MESURES 498) */
+    void          *source;         /* the host's own, for its fetch: where the rest of the sound is */
     char           path[SFZ16_PATH_LEN];
 } sfz16_sample;
 
@@ -329,8 +330,14 @@ typedef struct {
  * sfz16_parse refuses. */
 void sfz16_count(const char *text, size_t len, int *regions, int *samples);
 
+/* The farthest frame of the file a region starts `sample` from (offset, offset_random): what a START of it must cover. */
+uint32_t sfz16_farthest(const sfz16_instrument *inst, int sample);
+
 /* Lays an empty instrument out in `mem` (SFZ16_SIZE(regions, samples) bytes, aligned for a pointer). */
 sfz16_instrument *sfz16_place(void *mem, int regions, int samples, float host_sample_rate);
+
+/* A voice leaves now, in 5 ms: its host cannot bring the rest of its sound. */
+void sfz16_fade(sfz16_voice_state *v, float host_sample_rate);
 
 /* Reset an instrument to empty, its tables where they are. */
 void sfz16_init(sfz16_instrument *inst, float host_sample_rate);

@@ -69,7 +69,8 @@ bool proposer(uint8_t moteur, const char* chemin, String& raison, int8_t fit = -
  * then one line per cue, the kits it holds together — comma lists. What is made of each is decided from it
  * and from budget(), not from the memory free at the time. */
 void planKits(const String& plan);
-/* {path, weights: {stereo, mono, kit}, room}: the last kit refused for room, in bytes. */
+/* {path, weights: {stereo, mono, kit, streamed: {the same, read from the SD as it plays}}, room}: the last kit refused
+ * for room, in bytes. */
 String refusalJson();
 /* What a kit of the SD weighs in each form, and this card's budget — "" while the sd-card task reads its
  * headers (ask again); weights null: it could not be read. */

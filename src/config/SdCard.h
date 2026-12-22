@@ -123,7 +123,7 @@ int    takeRead(uint32_t job, uint8_t*& data, size_t& n, String& path, String& r
  *   abortSoundWrite: the client went away before the last byte — the `.part` is dropped.
  * The SD is not the flash: writing it does not stop the cache, so it does not wait for the silence;
  * it shares the bus with the streams — refused while live (the lock: POST /api/fichier is no gesture). */
-bool   beginSoundWrite(const char* name, size_t total, uint32_t& job, String& reason);
+bool   beginSoundWrite(const char* path, size_t total, uint32_t& job, String& reason);
 bool   pushSoundWrite(uint32_t job, const uint8_t* data, size_t n, String& reason);
 void   abortSoundWrite(uint32_t job);
 String jobStatus();

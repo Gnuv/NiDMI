@@ -11,6 +11,7 @@
 #include "../audio/SampleStore.h"
 #include "../audio/SdStream.h"
 #include "../audio/SfzStore.h"
+#include "../audio/SfzStream.h"
 #include "../audio/SdClusters.h"
 #include "../audio/InstData.h"        // instruments' data (§448)
 #include "../audio/modules/External.h"   // the externals' reserve (§427)
@@ -381,6 +382,7 @@ void _mount() {
   _mounted = true;
   if (_lost) { _lost = false; _remounts = _remounts + 1; NIDMI_WEB_LOG("[SD] carte retrouvee"); }
   SdClusters::rebuildAll();             // the maps built for the previous mount are stale: again, BEFORE the heads are read
+  SfzStream::remounted();               // ... and those of the kits read as they play
   NIDMI_WEB_LOG("[SD] montee : %s, %lu Mo, a %lu MHz (CMD8 : 0x%lX)",
                 SdSpiDisk::type(), (unsigned long)(_capacity / (1024ULL * 1024ULL)),
                 (unsigned long)(_hz / 1000000UL), (unsigned long)SdSpiDisk::cmd8Echo());
@@ -612,6 +614,7 @@ bool _streamWrite(String& reason) {
   }
   if (!ok) { _streamFailed = true; String ignored; SdSpiDisk::writeEnd(false, ignored); return false; }
   if (!SdSpiDisk::writeEnd(true, reason)) { _streamFailed = true; return false; }
+  if (!_soundName[0]) return true;                        // a kit's: _job reads again the kits that hold it
   String why;
   if (!AudioEngine::echantillonArrive(_soundName, why, true)) {
     SampleStore::noteRefused(_soundName, why.c_str());
@@ -635,7 +638,7 @@ void _job() {
   if (_jobIsWrite) {
     heap_caps_free(_jobData);
     _jobData = nullptr;
-    if (!_jobIsStream) _jobReloaded = ok ? SfzStore::refresh(_jobPath) : 0;
+    if (!_jobIsStream || !_soundName[0]) _jobReloaded = ok ? SfzStore::refresh(_jobPath) : 0;
     if (ok && !_jobIsStream && InstData::pathOk(_jobPath)) InstData::refresh(_jobPath);   // a model written again (§448)
     if (ok && !strncmp(_jobPath, "/externals/", 11)) _wantExternals = true;   // the reserve grew (§427)
     /* The card reset under the write (its supply sags under the programming current, MESURES
@@ -664,7 +667,7 @@ void _job() {
 
 void _task(void*) {
   for (;;) {
-    if (_wantRebuild) { _wantRebuild = false; vTaskDelay(pdMS_TO_TICKS(2000)); SdClusters::rebuildAll(); continue; }
+    if (_wantRebuild) { _wantRebuild = false; vTaskDelay(pdMS_TO_TICKS(2000)); SdClusters::rebuildAll(); SfzStream::remounted(); continue; }
     if (_wantVerify)  { _wantVerify  = false; _verify();   continue; }
     if (_wantCheck)   { _wantCheck   = false; _check();    continue; }
     if (_wantUnmount) { _wantUnmount = false; _unmount();  continue; }
@@ -852,7 +855,7 @@ void simulateStale() {
 
 bool verifyMap(const char* name) {
   if (!_declared || !_mounted || !name || !*name || strlen(name) >= sizeof(_verifyName) || _verifyState == 1) return false;
-  if (SdStream::anyActive()) {                           // it reads flat out for a while: not over a playing stream
+  if (SdStream::anyActive() || SfzStream::anyActive()) {                           // it reads flat out for a while: not over a playing stream
     snprintf(_verifyJson, sizeof(_verifyJson), "{\"state\":\"finished\",\"error\":\"des sons de la carte jouent\"}");
     __sync_synchronize();
     _verifyState = 2;
@@ -867,7 +870,7 @@ bool verifyMap(const char* name) {
 
 bool measure(const char* name, uint32_t hz) {
   if (!_declared || !name || !*name || strlen(name) >= sizeof(_measName) || _measState == 1) return false;
-  if (SdStream::anyActive()) {
+  if (SdStream::anyActive() || SfzStream::anyActive()) {
     /* A measure reads the card flat out for 12 s: it would take the bandwidth of the sounds that
      * play. Said, not done. */
     snprintf(_measJson, sizeof(_measJson), "{\"state\":\"finished\",\"error\":\"des sons de la carte jouent : la mesure leur volerait le debit\"}");
@@ -919,16 +922,17 @@ bool requestWrite(const char* path, uint8_t* data, size_t n, uint32_t& job, Stri
   return false;
 }
 
-bool beginSoundWrite(const char* name, size_t total, uint32_t& job, String& reason) {
+bool beginSoundWrite(const char* path, size_t total, uint32_t& job, String& reason) {
   if (!_declared || !_mounted) { reason = "carte SD absente ou perdue"; return false; }
-  if (!name || !total) { reason = "fichier vide"; return false; }
+  if (!path || !total) { reason = "fichier vide"; return false; }
   if (!_ring) _ring = (uint8_t*)heap_caps_malloc(RING_BYTES, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   if (!_ring) { reason = "memoire : pas de tampon d'envoi en PSRAM"; return false; }
-  const String path = String(FOLDER) + "/" + name;
-  if (path.length() >= sizeof _jobPath || strlen(name) >= sizeof _soundName) { reason = "nom trop long"; return false; }
+  const char* name = strrchr(path, '/') + 1;
+  const bool sound = !strncmp(path, FOLDER, strlen(FOLDER));                 // else a kit's
+  if (strlen(path) >= sizeof _jobPath || (sound && strlen(name) >= sizeof _soundName)) { reason = "nom trop long"; return false; }
   if (!_takeSlot(reason)) return false;
-  strlcpy(_jobPath, path.c_str(), sizeof _jobPath);
-  strlcpy(_soundName, name, sizeof _soundName);
+  strlcpy(_jobPath, path, sizeof _jobPath);
+  strlcpy(_soundName, sound ? name : "", sizeof _soundName);
   _jobIsWrite = true;
   _jobIsPeaks = false;
   _jobIsStream = true;

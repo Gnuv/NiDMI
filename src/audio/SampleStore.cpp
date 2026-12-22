@@ -1,3 +1,4 @@
+#include <functional>
 #include "SampleStore.h"
 #include "../config/StorageIndex.h"
 #include "../config/Stockage.h"
@@ -145,41 +146,41 @@ void _retirer(int i) {
 
 /* L'EN-TETE : parcours des chunks jusqu'a « data » ; `f` reste au debut des
  * donnees. Le lecteur ne sait jouer que du PCM 16 bits, mono ou stereo. */
-bool _lireEntete(File& f, uint16_t& canaux, uint32_t& freq, uint32_t& tailleData,
-                 String& raison) {
-  uint8_t e[12];
-  if (f.read(e, 12) != 12 || memcmp(e, "RIFF", 4) || memcmp(e + 8, "WAVE", 4)) {
-    raison = "pas un WAV"; return false;
-  }
+bool _header(uint32_t size, const std::function<bool(uint32_t, uint8_t*, size_t)>& readAt, uint16_t& canaux, uint32_t& freq,
+             uint32_t& tailleData, uint32_t& dataOffset, String& raison) {
+  uint8_t e[24];
+  if (!readAt(0, e, 12) || memcmp(e, "RIFF", 4) || memcmp(e + 8, "WAVE", 4)) { raison = "pas un WAV"; return false; }
   uint16_t bits = 0;
-  canaux = 0; freq = 0; tailleData = 0;
-  while (f.available() >= 8) {
-    uint8_t en[8];
-    if (f.read(en, 8) != 8) break;
-    const uint32_t taille = _le32(en + 4);
-    if (!memcmp(en, "fmt ", 4)) {
-      uint8_t fmt[16];
-      if (f.read(fmt, 16) != 16) break;
-      canaux = _le16(fmt + 2); freq = _le32(fmt + 4); bits = _le16(fmt + 14);
-      if (taille > 16) f.seek(f.position() + (taille - 16));
-    } else if (!memcmp(en, "data", 4)) {
-      tailleData = taille;
-      break;
-    } else {
-      f.seek(f.position() + taille + (taille & 1));
+  canaux = 0; freq = 0; tailleData = 0; dataOffset = 12;
+  while (dataOffset + 8 <= size) {
+    if (!readAt(dataOffset, e, 8)) break;
+    const uint32_t taille = _le32(e + 4);
+    if (!memcmp(e, "data", 4)) { tailleData = taille; dataOffset += 8; break; }
+    if (!memcmp(e, "fmt ", 4)) {
+      if (!readAt(dataOffset + 8, e, 16)) break;
+      canaux = _le16(e + 2); freq = _le32(e + 4); bits = _le16(e + 14);
     }
+    if (taille > size) break;
+    dataOffset += 8 + taille + (taille & 1);
   }
   if (bits != 16 || (canaux != 1 && canaux != 2) || !tailleData) {
     raison = "PCM 16 bits mono ou stereo requis (recu " + String(bits) + " bits, "
              + String(canaux) + " canaux)";
     return false;
   }
-  if ((size_t)f.available() < tailleData) {
+  if (size - dataOffset < tailleData) {
     raison = "fichier tronque : l'en-tete annonce " + String(tailleData)
-             + " o de donnees, il en porte " + String((unsigned)f.available());
+             + " o de donnees, il en porte " + String((unsigned)(size - dataOffset));
     return false;
   }
   return true;
+}
+/* A file is left at its data. */
+bool _lireEntete(File& f, uint16_t& canaux, uint32_t& freq, uint32_t& tailleData, String& raison) {
+  uint32_t at = 0;
+  return _header(f.size(), [&](uint32_t from, uint8_t* d, size_t n) {
+    return (f.position() == from || f.seek(from)) && f.read(d, n) == n;
+  }, canaux, freq, tailleData, at, raison) && (f.position() == at || f.seek(at));
 }
 
 /* Reads ONE file into `dest`, which nobody can see yet. `fromSdCard`: the sound is
@@ -263,6 +264,15 @@ bool estMonte() { return _monte; }
 
 bool wavHeader(File& f, uint16_t& canaux, uint32_t& freq, uint32_t& octetsData, String& raison) {
   return _lireEntete(f, canaux, freq, octetsData, raison);
+}
+
+bool wavHeader(const uint8_t* start, size_t held, uint32_t size, uint16_t& canaux, uint32_t& freq, uint32_t& octetsData,
+               uint32_t& dataOffset, String& raison) {
+  return _header(size, [&](uint32_t from, uint8_t* d, size_t n) {
+    if (from + n > held) return false;
+    memcpy(d, start + from, n);
+    return true;
+  }, canaux, freq, octetsData, dataOffset, raison);
 }
 
 bool monter() {

@@ -505,7 +505,7 @@ bool fsGeometry(FsGeometry& out) {
  * "/samples/x.wav". */
 bool fileStart(const char* path, uint32_t& startCluster, uint32_t& bytes) {
   if (!_ready || _pdrv == 0xFF || !path) return false;
-  char full[128];
+  char full[320];                       // a kit's sample: its folder and its own path
   snprintf(full, sizeof full, "%c:%s", (char)('0' + _pdrv), path);
   FIL* fil = (FIL*)heap_caps_calloc(1, sizeof(FIL), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   if (!fil) return false;

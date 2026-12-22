@@ -14,6 +14,7 @@ String nidmi_sections_json();            // NiDMI.cpp: where the loop spends its
 #include <stdio.h>
 #include "../audio/AudioEngine.h"
 #include "../audio/SfzStore.h"
+#include "../audio/SfzStream.h"
 #include "../audio/Effects.h"       // the effects of the card (§210)
 #include "../audio/Instruments.h"   // its instrument modules (§378)
 #include "../audio/LiveChain.h"     // a live chain that waits for its externals (§467)
@@ -207,6 +208,7 @@ void setupAudioAPI(AsyncWebServer& server) {
         json += "\"inst\":" + String(SfzStore::moteurInstValide(kitIci) ? "true" : "false") + ",";
         json += "\"region0\":" + SfzStore::regionPremiere(kitIci) + ",";
         json += "\"refusal\":" + SfzStore::refusalJson() + ",";
+        json += "\"stream\":" + SfzStream::diagnostics() + ",";
         json += "\"erreur\":\"" + SfzStore::echapper(SfzStore::erreur()) + "\"},";
         /* ITS SECOND KIT (§234), or null: what is the engine's own — its "voix" are its own. */
         const int8_t kit2Ici = AudioEngine::kitDuSlot(ici, 1);

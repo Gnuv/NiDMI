@@ -199,6 +199,7 @@ static int register_sample(sfz16_instrument *inst, const char *path,
     s->codec = SFZ16_PCM;
     s->scale = 0.0f;
     s->smooth = 0;
+    s->source = NULL;
     return inst->sample_count++;
 }
 
@@ -730,6 +731,16 @@ int sfz16_looped(const sfz16_instrument *inst, int sample) {
     return 0;
 }
 
+uint32_t sfz16_farthest(const sfz16_instrument *inst, int sample) {
+    int64_t far = 0;
+    for (int r = 0; r < inst->region_count; r++) {
+        const sfz16_region *reg = &inst->regions[r];
+        const int64_t at = (int64_t)(reg->offset > 0 ? reg->offset : 0) + (reg->offset_random > 0 ? reg->offset_random : 0);
+        if (reg->sample_index == sample && at > far) far = at;
+    }
+    return far < UINT32_MAX ? (uint32_t)far : UINT32_MAX;
+}
+
 sfz16_want sfz16_want_of(const sfz16_instrument *inst, int sample, int level) {
     sfz16_want w = { 0, 16, (uint8_t)(level == SFZ16_MONO || sfz16_wants_mono(inst, sample)) };
     if (level != SFZ16_KIT) return w;
@@ -1079,6 +1090,8 @@ static void voice_release_in(sfz16_voice_state *v, float seconds, float sr) {
     v->env_stage = S16_ENV_RELEASE;
     v->env_inc = -v->env / (seconds * sr);
 }
+
+void sfz16_fade(sfz16_voice_state *v, float host_sample_rate) { voice_release_in(v, 0.005f, host_sample_rate); }
 
 static sfz16_key *find_key(sfz16_engine *eng, uint8_t channel, uint8_t note, int insert) {
     sfz16_key *free_key = NULL;

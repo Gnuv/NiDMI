@@ -310,7 +310,6 @@ template <typename F> void walkSdCard(F voir) {
 
 /* ── LA SD : les kits SFZ (§248) ─────────────────────────────────────────── */
 constexpr size_t SD_SFZ_MAX = 64 * 1024;            // SfzStore's own ceiling for a .sfz text
-constexpr size_t SD_WAV_MAX = 3 * 1024 * 1024;      // a sample; the kits share a 4 MB budget
 constexpr size_t SD_PSRAM_MARGIN = 1024 * 1024;     // PSRAM left free, all blocks together, while a body waits
 
 bool volumeSd(AsyncWebServerRequest* r) {
@@ -332,7 +331,7 @@ bool cheminReserve(const String& c) {
 size_t maxSd(const String& c) {
   String bas = c; bas.toLowerCase();
   if (InstData::pathOk(c.c_str())) return InstData::FILE_MAX;       // a mold's model (§448)
-  return cheminReserve(c) ? EXTERNAL_MAX : bas.endsWith(".wav") ? SD_WAV_MAX : SD_SFZ_MAX;
+  return cheminReserve(c) ? EXTERNAL_MAX : SD_SFZ_MAX;
 }
 bool cheminKit(const String& c, String& raison) {
   if (cheminReserve(c) || InstData::pathOk(c.c_str())) return true;   // the externals' reserve, a mold's model (§448)
@@ -361,6 +360,17 @@ bool cheminSonSd(const String& nom, String& base) {
   else if (nom.indexOf('/') < 0) base = nom;
   else return false;
   return base.indexOf('/') < 0;
+}
+
+/* A WAV for the SD, of /samples or of a kit: `path` gets where it goes. They are never held whole (a kit's sounds are
+ * long since they are read as they play, §500). */
+bool cheminWavSd(const String& nom, String& path) {
+  String base, raison;
+  if (cheminSonSd(nom, base)) { path = String(SdCard::FOLDER) + "/" + base; return true; }
+  String bas = nom; bas.toLowerCase();
+  if (!bas.endsWith(".wav") || !cheminKit(nom, raison)) return false;
+  path = nom;
+  return true;
 }
 
 /* What the body callback knows of a sound being sent to the SD (§432), kept in request->_tempObject
@@ -398,18 +408,20 @@ bool wavJouable(const uint8_t* d, size_t n, String& raison) {
 
 /* ONE PIECE OF A SOUND SENT TO THE SD (§432) — async_tcp. Refuses with a reason kept for the final
  * handler; never keeps more than the header. */
-void envoyerSonSd(AsyncWebServerRequest* request, const String& base, uint8_t* data, size_t len,
+void envoyerSonSd(AsyncWebServerRequest* request, const String& path, uint8_t* data, size_t len,
                   size_t index, size_t total) {
   EnvoiSonSd* e = (EnvoiSonSd*)request->_tempObject;
+  const bool sound = path.startsWith(String(SdCard::FOLDER) + "/");
+  const String base = baseDe(path);
   if (index == 0 && !e) {
     e = (EnvoiSonSd*)heap_caps_calloc(1, sizeof(EnvoiSonSd), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     request->_tempObject = e;
     if (!e) return;                                // 400 at the end
     String raison;
     if (!total) { e->code = 400; raison = "fichier vide"; }
-    else if (!SampleStore::nomValide(base.c_str(), raison)) e->code = 400;
+    else if (sound && !SampleStore::nomValide(base.c_str(), raison)) e->code = 400;
     else if (!SdCard::mounted()) { e->code = 409; raison = "carte SD absente ou perdue"; }
-    else {
+    else if (sound) {
       const int i = SampleStore::find(base.c_str());
       if (i >= 0 && !SampleStore::fromSdCard((uint8_t)i)) {
         e->code = 409;
@@ -432,7 +444,7 @@ void envoyerSonSd(AsyncWebServerRequest* request, const String& base, uint8_t* d
     if (!wavJouable(e->entete, e->tete, raison)) {
       e->code = 422; strlcpy(e->raison, raison.c_str(), sizeof e->raison); return;
     }
-    if (!SdCard::beginSoundWrite(base.c_str(), total, e->job, raison)) {
+    if (!SdCard::beginSoundWrite(path.c_str(), total, e->job, raison)) {
       e->code = 409; strlcpy(e->raison, raison.c_str(), sizeof e->raison); return;
     }
     e->commence = true;
@@ -677,14 +689,14 @@ void setupFichiersAPI(AsyncWebServer& server) {
       const String nom = request->hasParam("nom") ? request->getParam("nom")->value() : String();
       String raison;
       String baseSon;
-      if (volumeSd(request) && cheminSonSd(nom, baseSon)) {
+      if (volumeSd(request) && cheminWavSd(nom, baseSon)) {
         /* A sound for /samples (§432): the body already went to the card, piece by piece. */
         EnvoiSonSd* e = (EnvoiSonSd*)request->_tempObject;
         if (!e) { repondre(request, 400, "corps vide"); return; }
         if (e->code) { repondre(request, e->code, e->raison); return; }
         if (!e->commence || e->recus != request->contentLength()) { repondre(request, 400, "corps incomplet"); return; }
         request->send(202, "application/json", "{\"status\":\"pending\",\"job\":" + String((unsigned long)e->job)
-                      + ",\"chemin\":\"" + String(SdCard::FOLDER) + "/" + baseSon + "\"}");
+                      + ",\"chemin\":\"" + baseSon + "\"}");
         return;
       }
       if (volumeSd(request)) {
@@ -696,7 +708,6 @@ void setupFichiersAPI(AsyncWebServer& server) {
         if (!cheminKit(nom, raison)) { repondre(request, 400, raison); return; }
         if (!n || n > max) { repondre(request, 413, "fichier vide ou trop gros (" + String((unsigned)(max / 1024)) + " Ko au plus)"); return; }
         if (!corps) { repondre(request, 507, "memoire : la carte n'a pas pu garder le fichier"); return; }
-        if (bas.endsWith(".wav") && !wavJouable(corps, n, raison)) { repondre(request, 422, raison); return; }
         request->_tempObject = nullptr;           // the card takes it (freed after the write)
         uint32_t job = 0;
         if (!SdCard::requestWrite(nom.c_str(), corps, n, job, raison)) { repondre(request, 409, raison); return; }
@@ -758,7 +769,7 @@ void setupFichiersAPI(AsyncWebServer& server) {
     [](AsyncWebServerRequest* request, uint8_t* data, size_t len, size_t index, size_t total) {
       const String nom = request->hasParam("nom") ? request->getParam("nom")->value() : String();
       String baseSon;
-      if (volumeSd(request) && cheminSonSd(nom, baseSon)) {
+      if (volumeSd(request) && cheminWavSd(nom, baseSon)) {
         envoyerSonSd(request, baseSon, data, len, index, total);
         return;
       }
