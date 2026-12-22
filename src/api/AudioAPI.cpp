@@ -96,6 +96,8 @@ void setupAudioAPI(AsyncWebServer& server) {
         json += "\"underruns_ecritures\":" + String(m.retardsEcritures) + ",";
         // Les notes que la file vers le son n'a pas prises : 0 attendu (§170).
         json += "\"notes_perdues\":"     + String(AudioEngine::notesPerdues()) + ",";
+        // The cross-fades the guard of core 1 shortened: two cues that cost too much together (§505).
+        json += "\"fades_shortened\":"   + String(AudioEngine::fadesShortened()) + ",";
         json += "\"engine\":"             + String(m.moteur) + ",";
         json += "\"cycles_per_sample\":"  + String(m.cyclesParEch) + ",";
         // 5000 cycles/echantillon disponibles a 240 MHz et 48 kHz (MESURES.md).

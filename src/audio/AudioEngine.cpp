@@ -313,6 +313,7 @@ struct CueSlot {
   volatile uint8_t  req = REQ_NONE;
   volatile float    reqDelayS = 0.0f, reqAttackS = 0.0f, reqSustain = 1.0f, reqReleaseS = 0.0f;
   volatile bool     reqHold = false;        // REQ_LEAVE without a case Release: held, then drained (§272)
+  bool              hurried = false;        // audio task: the guard shortened its Release (_hurryLeaving)
   volatile uint32_t gen = 0;                // bumps when a cue arrives in it (STOP spares a newer one)
   /* Its instruments, written by the cue while the slot is free or just arrived. */
   Clavier           clavier;                // the play-sf keyboard (nom "": none)
@@ -550,6 +551,7 @@ static void _appliquerDemandes() {
       const float del = c.reqDelayS, att = c.reqAttackS, sus = c.reqSustain;
       envFrom(c.env, (del > 0.0f || att > 0.0f) ? 0.0f : sus, del, att, sus);
       c.cut = 1.0f;
+      c.hurried = false;
       c.state = SLOT_CURRENT;
     } else if (r == REQ_LEAVE) {
       if (c.reqHold) envHold(c.env, c.reqReleaseS);
@@ -1488,6 +1490,25 @@ static void _mixClick() {
   if (fabsf(s1) + fabsf(s2) < 1e-4f) { s1 = 0.0f; s2 = 0.0f; }   // over: no denormals left to chew
 }
 
+/* A FADE THE CORE CANNOT CARRY IS SHORTENED (§505): two cues rendered cost their sum, and it is the cue that LEAVES
+ * that gives way — a voice or a reverb taken from the cue that arrives would be missed long after the fade. Its
+ * output falls to silence in FADE_HURRIED_S from where it is, then its slot is drained. True while such a fall is
+ * under way: nothing else is cut meanwhile. */
+constexpr float FADE_HURRIED_S = 0.2f;
+/* The loop's last turn (loopTurned): the sequencer, the web server and the network live below the audio. Busy
+ * blocks and a loop that has not turned for this long: the core is not over, but nobody else gets any of it. */
+constexpr uint32_t LOOP_STARVED_MS = 150;
+volatile uint32_t loopTurnMs = 0, fadesHurried = 0;
+static bool _hurryLeaving() {
+  for (uint8_t s = 0; s < CUE_SLOTS; s++) {
+    CueSlot& c = slots[s];
+    if (c.state != SLOT_LEAVING || c.req != REQ_NONE) continue;
+    if (!c.hurried) { envLeave(c.env, FADE_HURRIED_S); c.hurried = true; fadesHurried = fadesHurried + 1; }
+    return true;
+  }
+  return false;
+}
+
 void boucleAudio(void*) {
   /* 95 % of a block's cycles: 240 MHz, 120 frames at the real rate. */
   const uint32_t budgetBloc = (uint32_t)((uint64_t)getCpuFrequencyMhz() * 1000000ULL * FRAMES
@@ -1557,15 +1578,23 @@ void boucleAudio(void*) {
       static uint64_t debt = 0;
       if (renderCycles > budgetBloc) debt += renderCycles - budgetBloc;
       else debt = debt > budgetBloc - renderCycles ? debt - (budgetBloc - renderCycles) : 0;
+      /* In a cross-fade, the cue that leaves gives way first: an instrument's voice of ITS, then its fade. */
+      const int8_t leaving = slotLeaving;
+      const bool fading = leaving >= 0 && slots[leaving].state == SLOT_LEAVING;
       if (renderCycles > budgetBloc) {
         ++surCharge;
-        if (surCharge >= 4 && Instruments::shed()) surCharge = 0;
+        if (fading) {
+          if (surCharge == 4 && !slots[leaving].hurried) Instruments::shed(leaving);
+          else if (surCharge >= 20) { _hurryLeaving(); surCharge = 0; }
+        }
+        else if (surCharge >= 4 && Instruments::shed()) surCharge = 0;
         else if (surCharge >= 20) { Effects::shed(); surCharge = 0; }
       } else surCharge = 0;
-      if (debt > 20ull * budgetBloc) {
-        if (!Instruments::shed()) Effects::shed();
+      if (debt > (fading ? 2ull : 20ull) * budgetBloc) {
+        if (!_hurryLeaving() && !Instruments::shed()) Effects::shed();
         debt = 0;
       }
+      if (fading && renderCycles > budgetBloc / 95 * 85 && millis() - loopTurnMs > LOOP_STARVED_MS) _hurryLeaving();
     }
     SfzStore::costBlock(cyclesEch * FRAMES);          // what the SFZ blocks cost, kernel and whole (§208)
     _suivreLesListes();                 // le clip qui joue, depuis les voix (§196)
@@ -1927,6 +1956,8 @@ void audioWatch(void*) {
 }  // namespace
 
 void freezeForBench() { freezeAsked = true; }
+void loopTurned() { loopTurnMs = millis(); }
+uint32_t fadesShortened() { return fadesHurried; }
 void loadForBench(uint8_t percent, uint8_t seconds) {
   if (percent > 90) percent = 90;
   if (seconds > 120) seconds = 120;

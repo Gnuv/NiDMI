@@ -2059,6 +2059,7 @@ void nidmi_loop() {
         }
         debutPrecedent = debut;
     }
+    AudioEngine::loopTurned();
     nidmi_section("tete");
     /* TWO PACES (MESURES §473). The loop turns every millisecond for what must fall on time — the cues, the
      * transport, the network MIDI and OSC that come in, the frames to the tabs. The rest — health, announcements,
@@ -2070,6 +2071,8 @@ void nidmi_loop() {
     const bool upkeep = (uint32_t)(millis() - upkeepAt) >= 10;
     if (upkeep) upkeepAt = millis();
     if (upkeep) {
+        { static uint32_t said = 0; const uint32_t n = AudioEngine::fadesShortened();
+          if (n != said) { said = n; NIDMI_WEB_LOG("[audio] fondu raccourci : les deux cues ensemble depassent le processeur"); } }
         Modules::External::retryTick(millis());   // an external waiting for a place the playing cue held (§429)
         AudioEngine::soundsTick(millis());         // a sound a voice still held when it was to be parked or loaded
         LiveChain::tick(millis());                 // a live chain whose externals were loading (§467)

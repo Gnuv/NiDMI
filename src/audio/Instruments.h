@@ -84,7 +84,7 @@ void background();
  * next cue (a new note steals rather than takes it back). Its last voice too: an instrument that does
  * not fit alone is silenced until the next cue (§384) — never the card deaf.
  * False: nothing to cut (the effects are next). */
-bool shed();
+bool shed(int8_t only = -1);              // `only`: of that cue slot, none of the other
 
 /* THE DATA OF AN INSTRUMENT (§448, InstData.h). dataReady: the sd-card task read a file — the posted entries that
  * name it are given it. dataInUse: does a posted (or running) entry hold it? — never freed while one does. Both

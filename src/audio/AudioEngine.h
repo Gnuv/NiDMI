@@ -103,6 +103,9 @@ void validerConfigBoot();
 bool bootFollowsCrash();
 /** BENCH (§247): the audio task stops rendering, as if stuck — the audio watch must restart the board. */
 void freezeForBench();
+/* The loop says it turns (NiDMI.cpp), for the guard of core 1: a fade that starves it is shortened. How many were. */
+void loopTurned();
+uint32_t fadesShortened();
 /* A LOAD FOR THE BENCH: every cue slot that renders takes `percent` of core 1 more, for `seconds` at
  * most (0: off). A cross-fade renders two slots: it costs twice that, whatever the composition — nothing the
  * guard can cut (hardware/bench/cues/ready.py). */
