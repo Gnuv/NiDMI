@@ -26,6 +26,49 @@
  * — the pragma keeps just this file where it was measured. */
 #pragma GCC optimize ("O3")
 
+/* ── 8 products at once ───────────────────────────────────────────────────── */
+
+/* The sum of 8 * n8 products, shifted down: `h` on 16 bytes, `x` anywhere (up to 16 bytes past it are read). The
+ * ESP32-S3 does 8 in one instruction (its manual, 1.8: ACCX holds 40 bits, SRS saturates to 32); elsewhere, the same to
+ * the bit. The compiler knows nothing of the q registers: nothing stays in them from one asm to the next. */
+#ifdef ESP_PLATFORM
+#include "sdkconfig.h"
+#endif
+#if CONFIG_IDF_TARGET_ESP32S3
+#define ALIGNED16 __attribute__((aligned(16)))
+static inline int32_t dot8(const int16_t *x, const int16_t *h) {
+    int32_t y;
+    __asm__ volatile(
+        "ee.ld.128.usar.ip q0, %[x], 16\n ee.vld.128.ip q2, %[h], 0\n ee.vld.128.ip q1, %[x], 0\n ee.zero.accx\n"
+        "ee.src.q q0, q0, q1\n ee.vmulas.s16.accx q0, q2\n ee.srs.accx %[y], %[z], 0\n"
+        : [y] "=r"(y), [x] "+r"(x) : [h] "r"(h), [z] "r"(0), "m"(*(const int16_t (*)[16])x), "m"(*(const int16_t (*)[8])h));
+    return y;
+}
+/* Not inlined: its hardware loop must not meet one of the compiler's. */
+static int32_t __attribute__((noinline)) dot8n(const int16_t *x, const int16_t *h, uint32_t n8, uint32_t down) {
+    int32_t y;
+    __asm__ volatile(
+        "ee.zero.accx\n ee.ld.128.usar.ip q0, %[x], 16\n"
+        "loopnez %[n], 1f\n"
+        "ee.vld.128.ip q1, %[x], 16\n ee.vld.128.ip q2, %[h], 16\n ee.src.q q0, q0, q1\n"
+        "ee.vmulas.s16.accx q0, q2\n ee.orq q0, q1, q1\n"
+        "1: ee.srs.accx %[y], %[d], 0\n"
+        : [y] "=&r"(y), [x] "+r"(x), [h] "+r"(h) : [n] "r"(n8), [d] "r"(down) : "memory");
+    return y;
+}
+#else
+#define ALIGNED16
+static inline int32_t dot8(const int16_t *x, const int16_t *h) {
+    return x[0] * h[0] + x[1] * h[1] + x[2] * h[2] + x[3] * h[3] + x[4] * h[4] + x[5] * h[5] + x[6] * h[6] + x[7] * h[7];
+}
+static int32_t dot8n(const int16_t *x, const int16_t *h, uint32_t n8, uint32_t down) {
+    int64_t y = 0;
+    for (uint32_t k = 0; k < 8 * n8; k++) y += (int32_t)x[k] * h[k];
+    y >>= down;
+    return (int32_t)(y > INT32_MAX ? INT32_MAX : y < INT32_MIN ? INT32_MIN : y);
+}
+#endif
+
 /* ── small string helpers (no allocation) ────────────────────────────────── */
 
 static int s16_strncasecmp(const char *a, const char *b, size_t n) {
@@ -581,11 +624,14 @@ void sfz16_fold(int16_t *mono, const int16_t *stereo, uint32_t frames) {
 /* ── packed samples ───────────────────────────────────────────────────────── */
 
 /* G.711 mu-law, by its formula: no table to read across the caches. */
-static inline int32_t ulaw_decode(uint8_t u) {
+static int32_t ulaw_expand(uint8_t u) {
     u = (uint8_t)~u;
     const int32_t t = ((((int32_t)u & 0x0F) << 3) + 0x84) << ((u >> 4) & 7);
     return (u & 0x80) ? 0x84 - t : t - 0x84;
 }
+/* In a table, in internal RAM on the card (512 B): two are read per frame and per voice. Filled with the engine. */
+static int16_t ulaw_table[256];
+static inline int32_t ulaw_decode(uint8_t u) { return ulaw_table[u]; }
 
 void sfz16_pack_ulaw(uint8_t *out, const int16_t *mono, uint32_t frames) {
     for (uint32_t i = 0; i < frames; i++) {
@@ -746,10 +792,10 @@ int sfz16_resample_ratio(uint32_t from, uint32_t to, uint32_t *up, uint32_t *dow
 }
 
 /* The low-pass, in taps of the source: as steep for the output whatever the ratio. */
-static uint32_t resample_taps(uint32_t up, uint32_t down) { return (56 * down / up + 1) & ~1u; }
+static uint32_t resample_taps(uint32_t up, uint32_t down) { return (56 * down / up + 7) & ~7u; }
 
 size_t sfz16_resample_table(uint32_t up, uint32_t down) {
-    return (size_t)up * resample_taps(up, down) * sizeof(float);
+    return (size_t)up * resample_taps(up, down) * sizeof(int16_t) + 15;     /* read on 16 bytes, wherever it begins */
 }
 
 uint32_t sfz16_resampled(uint32_t frames, uint32_t up, uint32_t down) {
@@ -762,48 +808,58 @@ static float bessel0(float x) {
     return sum;
 }
 
-void sfz16_resample_begin(sfz16_resampler *r, float *table, uint32_t up, uint32_t down, int smooth) {
-    memset(r, 0, sizeof(*r));
+static int16_t *aligned16(const int16_t *p) { return (int16_t *)(((uintptr_t)p + 15) & ~(uintptr_t)15); }
+
+void sfz16_resample_again(sfz16_resampler *r) {
+    r->in = r->out = r->src = r->phase = r->at = 0;
+    memset(r->past, 0, sizeof(r->past));
+}
+
+void sfz16_resample_begin(sfz16_resampler *r, int16_t *table, uint32_t up, uint32_t down, int smooth) {
+    sfz16_resample_again(r);
     r->up = up; r->down = down; r->taps = resample_taps(up, down);
     const int half = (int)r->taps / 2;
     /* of the source's half rate: down 70 dB at the new one */
     const float cut = (smooth ? 0.84f : 0.92f) * (float)up / (float)down;
     const float whole = bessel0(7.0f);
+    r->scale = 15;                                           /* its largest tap is `cut`: all the bits it has room for */
+    while (cut * (float)(2u << r->scale) < 32000.0f) r->scale++;
+    const float one = (float)(1u << r->scale);
+    table = aligned16(table);
     for (uint32_t p = 0; p < up; p++) {                      /* the output frame is p / up after a source frame */
-        float *h = table + (size_t)p * r->taps, sum = 0.0f;
-        for (int k = 0; k < (int)r->taps; k++) {
+        int16_t *h = table + (size_t)p * r->taps;
+        float sum = 0.0f, error = 0.0f;
+        for (int pass = 0; pass < 2; pass++) for (int k = 0; k < (int)r->taps; k++) {
             const float x = (float)(k - half + 1) - (float)p / (float)up, w = x / (float)half;
             const float a = 3.14159265f * x;
-            h[k] = w * w >= 1.0f ? 0.0f
+            const float y = w * w >= 1.0f ? 0.0f
                  : (fabsf(x) < 1e-6f ? cut : sinf(a * cut) / a) * bessel0(7.0f * sqrtf(1.0f - w * w)) / whole;
-            sum += h[k];
+            if (!pass) { sum += y; continue; }
+            const float exact = y / sum * one + error;       /* what rounding took goes to the next: the level is exact */
+            h[k] = (int16_t)lrintf(exact);
+            error = exact - (float)h[k];
         }
-        for (uint32_t k = 0; k < r->taps; k++) h[k] /= sum;
     }
 }
 
-uint32_t sfz16_resample(sfz16_resampler *r, const float *table, int16_t *out, const int16_t *in,
+uint32_t sfz16_resample(sfz16_resampler *r, const int16_t *table, int16_t *out, const int16_t *in,
                         uint32_t frames, uint32_t stride, int last) {
     const uint32_t taps = r->taps, half = taps / 2, all = r->in + frames;
     const uint32_t end = last ? sfz16_resampled(all, r->up, r->down) : 0;
+    const uint32_t step = r->down / r->up, rest = r->down % r->up;
     uint32_t wrote = 0;
+    table = aligned16(table);
     for (uint32_t i = 0; i < frames || (last && r->out < end); i++) {
-        const float x = i < frames ? (float)in[(size_t)i * stride] : 0.0f;
-        const uint32_t at = r->in % taps;
-        r->past[at] = r->past[at + taps] = x;                /* twice: the last `taps` always in one piece */
+        r->past[r->at] = r->past[r->at + taps] = i < frames ? in[(size_t)i * stride] : 0;   /* twice: the last `taps` always in one piece */
+        if (++r->at == taps) r->at = 0;
         r->in++;
-        /* the output frames whose window ends with this one: source frame q + half */
-        for (;;) {
-            if (last && r->out >= end) break;
-            const uint64_t pos = (uint64_t)r->out * r->down;
-            const uint32_t q = (uint32_t)(pos / r->up);
-            if (q + half >= r->in) break;
-            const float *w = r->past + r->in % taps, *h = table + (size_t)(pos % r->up) * taps;
-            float y = 0.0f;
-            for (uint32_t k = 0; k < taps; k++) y += w[k] * h[k];
-            y = y < 0.0f ? y - 0.5f : y + 0.5f;
-            out[(size_t)wrote++ * stride] = (int16_t)(y > 32767.0f ? 32767.0f : y < -32768.0f ? -32768.0f : y);
+        /* the output frames whose window ends with this one: source frame src + half */
+        while (r->src + half < r->in && !(last && r->out >= end)) {
+            const int32_t y = (dot8n(r->past + r->at, table + (size_t)r->phase * taps, taps / 8, r->scale - 7) + 64) >> 7;
+            out[(size_t)wrote++ * stride] = (int16_t)(y > 32767 ? 32767 : y < -32768 ? -32768 : y);
             r->out++;
+            r->src += step; r->phase += rest;
+            if (r->phase >= r->up) { r->phase -= r->up; r->src++; }
         }
     }
     return wrote;
@@ -856,14 +912,15 @@ void sfz16_init(sfz16_instrument *inst, float host_sample_rate) {
     inst->sw_lokey = inst->sw_hikey = inst->sw_current = -1;
 }
 
-/* 8 points for the sounds whose rate was lowered: a Kaiser low-pass at half that rate, 128 phases, the second half
- * read backwards in the first. Q14; computed once, in internal RAM on the card. */
+/* 8 points for the sounds whose rate was lowered: a Kaiser low-pass at half that rate, 128 phases (and the next frame's
+ * first). Q14; computed once, in internal RAM on the card (2 KB). */
 #define SMOOTH_FRAMES 32
 #define SMOOTH_READ   64           /* the frames of the sample a stretch may cross */
-static int16_t smooth_taps[65][8];
-static void smooth_begin(void) {
+static int16_t smooth_taps[129][8] ALIGNED16;
+static void tables_begin(void) {
     if (smooth_taps[0][3]) return;
-    for (int p = 64; p >= 0; p--) {
+    for (int u = 0; u < 256; u++) ulaw_table[u] = (int16_t)ulaw_expand((uint8_t)u);
+    for (int p = 128; p >= 0; p--) {
         float h[8], sum = 0.0f;
         for (int k = 0; k < 8; k++) {
             const float x = (float)(k - 3) - (float)p / 128.0f, w = x / 4.0f, a = 3.14159265f * x;
@@ -880,7 +937,7 @@ void sfz16_engine_init(sfz16_engine *eng, float host_sample_rate) {
 }
 
 void sfz16_set_instrument(sfz16_engine *eng, sfz16_instrument *inst) {
-    smooth_begin();
+    tables_begin();
     /* sounding voices fast-release against the OLD instrument: the caller
      * keeps it alive until they drained (a few ms) */
     for (int i = 0; i < SFZ16_MAX_VOICES; i++) {
@@ -1637,7 +1694,7 @@ static uint32_t read_smooth(sfz16_engine *eng, int voice, sfz16_voice_state *v, 
     if (v->inc_int >= SMOOTH_READ) return 0;                    /* six octaves above its key */
     const uint32_t room = SMOOTH_READ / (v->inc_int + 1);
     const uint32_t m = want < SMOOTH_FRAMES ? (want < room ? want : room) : room < SMOOTH_FRAMES ? room : SMOOTH_FRAMES;
-    int16_t line[2][8 + SMOOTH_READ + 8];
+    int16_t line[2][8 + SMOOTH_READ + 16];
     for (int c = 0; c <= two; c++) memcpy(line[c], v->past[c], sizeof(v->past[c]));
     const uint32_t last = v->ipos + (m - 1) * v->inc_int
                         + (uint32_t)((v->fpos + (uint64_t)(m - 1) * v->inc_frac) >> 32);
@@ -1661,23 +1718,13 @@ static uint32_t read_smooth(sfz16_engine *eng, int voice, sfz16_voice_state *v, 
     for (uint32_t i = 0; i < m; i++) {
         const uint32_t phase = (fpos >> 25) + ((fpos >> 24) & 1);
         const uint32_t k = ipos + 5 - from;                     /* the first of the eight in the line */
-        for (int c = 0; c <= two; c++) {
-            const int16_t *x = line[c] + k;
-            int32_t y;
-            if (phase <= 64) {
-                const int16_t *h = smooth_taps[phase];
-                y = x[0] * h[0] + x[1] * h[1] + x[2] * h[2] + x[3] * h[3] + x[4] * h[4] + x[5] * h[5] + x[6] * h[6] + x[7] * h[7];
-            } else {
-                const int16_t *h = smooth_taps[128 - phase];
-                y = x[0] * h[7] + x[1] * h[6] + x[2] * h[5] + x[3] * h[4] + x[4] * h[3] + x[5] * h[2] + x[6] * h[1] + x[7] * h[0];
-            }
-            out[i + (uint32_t)c * SMOOTH_FRAMES] = (float)y * (1.0f / (32768.0f * 16384.0f));
-        }
+        const int16_t *h = smooth_taps[phase];
+        out[i] = (float)dot8(line[0] + k, h) * (1.0f / (32768.0f * 16384.0f));
+        out[i + SMOOTH_FRAMES] = two ? (float)dot8(line[1] + k, h) * (1.0f / (32768.0f * 16384.0f)) : out[i];
         fpos += v->inc_frac;
         ipos += v->inc_int + (fpos < v->inc_frac ? 1u : 0u);
     }
     for (int c = 0; c <= two; c++) memcpy(v->past[c], line[c] + (v->ahead - from), sizeof(v->past[c]));
-    if (!two) memcpy(out + SMOOTH_FRAMES, out, m * sizeof(*out));
     return m;
 }
 

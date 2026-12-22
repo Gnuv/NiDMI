@@ -383,17 +383,20 @@ uint32_t   sfz16_kept_bytes(sfz16_keep keep, uint32_t frames);
  *   sfz16_resample_begin: `smooth` cuts a little lower, for what 8 points then leave of the mirrored highs.
  *   sfz16_resample: `frames` of one channel, `stride` apart, in as many calls as the host likes, `last` on the
  *     last one; `out` (same stride) may be `in`. Returns the frames written: ceil(all * up / down) in the end. The last call also
- *     writes the 28 frames the low-pass held back: in pieces and in place, leave them room. */
+ *     writes the 32 frames at most the low-pass held back: in pieces and in place, leave them room. */
 #define SFZ16_RS_TAPS 704
 typedef struct {
     uint32_t up, down, taps;
-    uint32_t in, out;              /* frames taken, written; zero both before a sound */
-    float    past[2 * SFZ16_RS_TAPS];
+    uint32_t in, out;              /* frames taken, written                                          */
+    uint32_t src, phase, at;       /* the next one written is phase / up after frame src; where past goes on */
+    uint32_t scale;                /* of the table: 2^scale is 1                                     */
+    int16_t  past[2 * SFZ16_RS_TAPS + 8];
 } sfz16_resampler;
 int      sfz16_resample_ratio(uint32_t from, uint32_t to, uint32_t *up, uint32_t *down);
 size_t   sfz16_resample_table(uint32_t up, uint32_t down);         /* its bytes                       */
-void     sfz16_resample_begin(sfz16_resampler *r, float *table, uint32_t up, uint32_t down, int smooth);
-uint32_t sfz16_resample(sfz16_resampler *r, const float *table, int16_t *out, const int16_t *in,
+void     sfz16_resample_begin(sfz16_resampler *r, int16_t *table, uint32_t up, uint32_t down, int smooth);
+void     sfz16_resample_again(sfz16_resampler *r);                 /* another sound of the same rates */
+uint32_t sfz16_resample(sfz16_resampler *r, const int16_t *table, int16_t *out, const int16_t *in,
                         uint32_t frames, uint32_t stride, int last);
 uint32_t sfz16_resampled(uint32_t frames, uint32_t up, uint32_t down);
 

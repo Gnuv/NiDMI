@@ -135,7 +135,7 @@ static int _sonDe(const char* chemin, const Want& k) {
 
 /* The resampler of the load in progress: its table kept from a sound to the next of the same rates (computing
  * it takes tenths of a second), given back when the kit is in. PSRAM, the sd-card task alone. */
-static struct { sfz16_resampler* rs; float* table; uint32_t up, down; bool smooth; } _resampling = {};
+static struct { sfz16_resampler* rs; int16_t* table; uint32_t up, down; bool smooth; } _resampling = {};
 static void _endResampling() {
   heap_caps_free(_resampling.rs); heap_caps_free(_resampling.table);
   _resampling = {};
@@ -144,15 +144,13 @@ static bool _beginResampling(uint32_t up, uint32_t down, bool smooth) {
   if (_resampling.up != up || _resampling.down != down || _resampling.smooth != smooth) {
     _endResampling();
     _resampling.rs = (sfz16_resampler*)heap_caps_malloc(2 * sizeof(sfz16_resampler), MALLOC_CAP_SPIRAM);
-    _resampling.table = (float*)heap_caps_malloc(sfz16_resample_table(up, down), MALLOC_CAP_SPIRAM);
+    _resampling.table = (int16_t*)heap_caps_malloc(sfz16_resample_table(up, down), MALLOC_CAP_SPIRAM);
     if (!_resampling.rs || !_resampling.table) { _endResampling(); return false; }
     sfz16_resample_begin(&_resampling.rs[0], _resampling.table, up, down, smooth);
     _resampling.up = up; _resampling.down = down; _resampling.smooth = smooth;
   }
-  sfz16_resampler& r = _resampling.rs[0];
-  r.in = r.out = 0;
-  memset(r.past, 0, sizeof r.past);
-  _resampling.rs[1] = r;
+  sfz16_resample_again(&_resampling.rs[0]);
+  _resampling.rs[1] = _resampling.rs[0];
   return true;
 }
 
