@@ -110,7 +110,11 @@ bool ecrireFichier(const char* chemin, const char* data, size_t n) {
   if (!f) return false;
   const size_t e = f.write((const uint8_t*)data, n);
   f.close();
-  if (e != n) { LittleFS.remove(tmp); return false; }
+  /* What LittleFS KEPT, not what was handed over: under 4 KB the C library writes at the close, and a full
+   * partition fails there, unseen. The empty file then replaced the good one, and was said written. */
+  size_t kept = 0;
+  if (e == n) { File r = LittleFS.open(tmp, FILE_READ); if (r) { kept = r.size(); r.close(); } }
+  if (e != n || kept != n) { LittleFS.remove(tmp); return false; }
   if (!LittleFS.rename(tmp, chemin)) return false;
   StorageIndex::fileWritten(chemin, n);
   return true;
