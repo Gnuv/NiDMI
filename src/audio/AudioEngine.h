@@ -158,7 +158,7 @@ uint8_t masqueSlots(Pour pour);
 void controleKits(uint8_t cc, uint8_t valeur, Pour pour, uint8_t group = GROUP_ALL);
 /* The channels of the play-sf keyboard and of the SFZ kits of the cue that plays (0 = all):
  * `kits` holds KITS_PER_SLOT of them, in the cue's order. */
-void fixerCanaux(uint8_t clavier, const uint8_t* kits);
+void fixerCanaux(uint8_t clavier, const uint8_t* kits, int8_t slot = -1);   // -1: the cue that plays
 
 /* ── THE CUE SLOTS (MESURES §212) ────────────────────────────────────────────
  * The cue sequencer (CueStore, loopTask) moves the cues through the two slots; the audio
@@ -281,7 +281,7 @@ int  engine();
 // Lecteur d'échantillons — l'équivalent embarqué de play-sf : l'échantillon vit
 // en PSRAM, il cohabite donc avec le service de l'interface sans le dégrader.
 // Voir SampleStore.
-bool setSampler(const char* nom, String& raison);
+bool setSampler(const char* nom, String& raison, int8_t slot = -1);
 // setEngine() appelle cette fonction en interne quand on quitte le mode
 // échantillon — y compris depuis le chemin des cues.
 void arreterSampler();
@@ -329,7 +329,7 @@ bool declencherEchantillon(const char* nom, bool boucle = false,
  * it at once, without the glide (a curve at the cue's start). */
 uint8_t fixerGainBloc(uint32_t bloc, float gain, int8_t slot = -1, bool instant = false);
 /* Le bloc que le clavier joue en mode MIDI, et son volume. */
-void fixerClavier(uint32_t bloc, float gain);
+void fixerClavier(uint32_t bloc, float gain, int8_t slot = -1);
 /* LES VU-METRES DES PISTES DE L'APP (MESURES §169) : un onglet ecoute-t-il ?
  * (sans lui, les voix ne mesurent rien) ; puis les cretes par bloc depuis la
  * derniere lecture, apres le volume de sortie, remises a zero. Rend le nombre
@@ -436,13 +436,13 @@ uint32_t generationListes();
 /* QUI DECLENCHE. `true` (defaut) : la cue, a la hauteur du fichier — l'original.
  * `false` : le clavier, transpose par la note. Les deux marchent ; c'est le bloc
  * qui tranche, par son interrupteur Cue/MIDI (`oncue` dans la cue). */
-void fixerDeclenchementSurCue(bool surCue);
+void fixerDeclenchementSurCue(bool surCue, int8_t slot = -1);
 bool declenchementSurCue();
 /* THE KEYBOARD'S POLYPHONY (MESURES §219), cue key `keypoly`: at most `n` of its voices sound
  * (1..VOIX_MAX); a note beyond silences its oldest in 5 ms. A voice per note up to the card's
  * eight was the processor's ceiling, and a fast roll on long sounds reached it. */
 constexpr uint8_t KEYBOARD_POLY_DEFAULT = 4;
-void     setKeyboardPoly(uint8_t n);
+void     setKeyboardPoly(uint8_t n, int8_t slot = -1);
 uint8_t  keyboardPoly();
 uint32_t keyboardBlock();             // the block the keyboard of the cue that plays is (0: none)
 const char* samplerNom();

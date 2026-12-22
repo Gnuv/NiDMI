@@ -520,6 +520,8 @@ static inline uint8_t _slotIci() {
   const int8_t s = slotCurrent;
   return (s >= 0 && s < (int8_t)CUE_SLOTS) ? (uint8_t)s : 0;
 }
+/* A slot named, or the cue that plays': a cue sets its own BEFORE it arrives (§505). */
+static inline uint8_t _slotOr(int8_t slot) { return (slot >= 0 && slot < (int8_t)CUE_SLOTS) ? (uint8_t)slot : _slotIci(); }
 
 /* THE SLOT DRAINED (audio task, §212): its output is already silent — its voices stop, its
  * kit's voices too, its effects forget their tail. The loop disarms the rest and frees it. */
@@ -1494,10 +1496,13 @@ static void _mixClick() {
  * that gives way — a voice or a reverb taken from the cue that arrives would be missed long after the fade. Its
  * output falls to silence in FADE_HURRIED_S from where it is, then its slot is drained. True while such a fall is
  * under way: nothing else is cut meanwhile. */
-constexpr float FADE_HURRIED_S = 0.2f;
+constexpr float FADE_HURRIED_S = 0.12f;
 /* The loop's last turn (loopTurned): the sequencer, the web server and the network live below the audio. Busy
  * blocks and a loop that has not turned for this long: the core is not over, but nobody else gets any of it. */
-constexpr uint32_t LOOP_STARVED_MS = 150;
+constexpr uint32_t LOOP_STARVED_MS = 100;
+/* THE RESERVE of a cross-fade: over 88 % of a block for 8 blocks in a row (~45 ms), the fade is shortened — what is
+ * left is for the MIDI, the sequencer and the network, and the sound does not take it. */
+constexpr uint32_t FADE_BUDGET_PCT = 88, FADE_OVER_BLOCKS = 8;
 volatile uint32_t loopTurnMs = 0, fadesHurried = 0;
 static bool _hurryLeaving() {
   for (uint8_t s = 0; s < CUE_SLOTS; s++) {
@@ -1594,7 +1599,10 @@ void boucleAudio(void*) {
         if (!_hurryLeaving() && !Instruments::shed()) Effects::shed();
         debt = 0;
       }
-      if (fading && renderCycles > budgetBloc / 95 * 85 && millis() - loopTurnMs > LOOP_STARVED_MS) _hurryLeaving();
+      static uint32_t overReserve = 0;
+      overReserve = (fading && renderCycles > budgetBloc / 95 * FADE_BUDGET_PCT) ? overReserve + 1 : 0;
+      if (overReserve >= FADE_OVER_BLOCKS
+          || (fading && renderCycles > budgetBloc / 95 * 80 && millis() - loopTurnMs > LOOP_STARVED_MS)) _hurryLeaving();
     }
     SfzStore::costBlock(cyclesEch * FRAMES);          // what the SFZ blocks cost, kernel and whole (§208)
     _suivreLesListes();                 // le clip qui joue, depuis les voix (§196)
@@ -2629,8 +2637,8 @@ String etatSlots() {
   return j + String("],\"current\":") + (int)slotCurrent + ",\"leaving\":" + (int)slotLeaving;
 }
 
-void fixerCanaux(uint8_t clavier, const uint8_t* kits) {
-  CueSlot& c = slots[_slotIci()];
+void fixerCanaux(uint8_t clavier, const uint8_t* kits, int8_t slot) {
+  CueSlot& c = slots[_slotOr(slot)];
   c.clavier.canal = clavier > 16 ? 0 : clavier;
   for (uint8_t k = 0; k < KITS_PER_SLOT; k++) c.kitCanal[k] = kits[k] > 16 ? 0 : kits[k];
 }
@@ -2822,8 +2830,8 @@ uint8_t readPositions(uint32_t* blocks, uint16_t* permille, uint8_t max) {
 
 /* Le bloc que le CLAVIER joue, et son volume : le premier son d'une cue, ou
  * celui d'un apercu. */
-void fixerClavier(uint32_t bloc, float gain) {
-  Clavier& k = slots[_slotIci()].clavier;
+void fixerClavier(uint32_t bloc, float gain, int8_t slot) {
+  Clavier& k = slots[_slotOr(slot)].clavier;
   k.bloc = bloc;
   k.gain = (gain < 0.f) ? 1.0f : _borneGain(gain);
 }
@@ -3319,12 +3327,12 @@ bool headsState(uint32_t bloc, uint8_t& streamed, uint8_t& ready, uint8_t& witho
 uint32_t generationListes() { return genListes; }
 
 /* Qui declenche : la cue (defaut, comportement d'origine) ou le clavier. */
-void fixerDeclenchementSurCue(bool surCue) { slots[_slotIci()].clavier.surCue = surCue; }
+void fixerDeclenchementSurCue(bool surCue, int8_t slot) { slots[_slotOr(slot)].clavier.surCue = surCue; }
 bool declenchementSurCue() { return slots[_slotIci()].clavier.surCue; }
 
 /* The keyboard's polyphony (§219): one byte, written whole, read by the audio task at a note. */
-void setKeyboardPoly(uint8_t n) {
-  slots[_slotIci()].clavier.poly = (n < 1) ? 1 : ((n > VOIX_MAX) ? VOIX_MAX : n);
+void setKeyboardPoly(uint8_t n, int8_t slot) {
+  slots[_slotOr(slot)].clavier.poly = (n < 1) ? 1 : ((n > VOIX_MAX) ? VOIX_MAX : n);
 }
 uint8_t keyboardPoly() { return slots[_slotIci()].clavier.poly; }
 uint32_t keyboardBlock() { return slots[_slotIci()].clavier.bloc; }
@@ -3333,7 +3341,7 @@ uint32_t keyboardBlock() { return slots[_slotIci()].clavier.bloc; }
  * (startWhenReady le lance des qu'il y est).
  * `nom` designe seulement l'echantillon que le CLAVIER jouera ; les cues, elles,
  * nomment le leur a chaque declenchement. */
-bool setSampler(const char* nom, String& raison) {
+bool setSampler(const char* nom, String& raison, int8_t slot) {
   if (!ensureStarted()) { raison = "audio indisponible"; return false; }
   SampleStore::chargerTout();            // la premiere fois ; ensuite, rien a relire
   const int i = (nom && *nom) ? SampleStore::find(nom) : -1;
@@ -3341,7 +3349,7 @@ bool setSampler(const char* nom, String& raison) {
     raison = "echantillon « " + String(nom) + " » absent de storage";
     return false;
   }
-  if (nom) { Clavier& k = slots[_slotIci()].clavier; strncpy(k.nom, nom, sizeof(k.nom) - 1); k.nom[sizeof(k.nom) - 1] = 0; }
+  if (nom) { Clavier& k = slots[_slotOr(slot)].clavier; strncpy(k.nom, nom, sizeof(k.nom) - 1); k.nom[sizeof(k.nom) - 1] = 0; }
   moteurCourant = -2;
   if (i >= 0 && SampleStore::parked((uint8_t)i)) settleSounds();
   return true;
