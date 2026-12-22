@@ -265,6 +265,7 @@ typedef struct {
     uint32_t inc_frac;
 
     uint32_t loop_start, loop_end, play_end;
+    uint32_t laps;                /* how many times it went back to its loop's start */
 
     float    amp;                 /* velocity × volume × vel/key crossfades */
     float    xfcc;                /* CC crossfade gain, ramped per block    */
@@ -379,6 +380,11 @@ typedef struct {
 } sfz16_keep;
 sfz16_want sfz16_want_of(const sfz16_instrument *inst, int sample, int level);
 int        sfz16_looped(const sfz16_instrument *inst, int sample);
+/* The loop of a sound of `frames` frames: 0 none, 1 the same for every region that loops it (`start`, `end`: the frame
+ * read after `end` - 1 is `start`), -1 they differ. */
+int        sfz16_loop_of(const sfz16_instrument *inst, int sample, uint32_t frames, uint32_t *start, uint32_t *end);
+/* Is this voice going round its loop: from its first frame until its key is released. */
+int        sfz16_looping(const sfz16_voice_state *v);
 sfz16_keep sfz16_keep_as(sfz16_want want, int looped, uint8_t channels, uint32_t rate, uint32_t board);
 uint32_t   sfz16_kept_bytes(sfz16_keep keep, uint32_t frames);
 

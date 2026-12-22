@@ -43,6 +43,7 @@ struct SonSfz   { char chemin[5 + CHEMIN_MAX + 1 + 160 + 1]; int16_t* pcm; uint3
                   uint8_t fileCanaux; uint32_t fileFreq, fileTrames;     // the file's own
                   sfz16_keep keep;           // what was made of it
                   uint32_t held;             // frames in memory when it is only its start (0: all of it)
+                  uint32_t tailFrom, tail;   // ... followed in it by this many frames from there: after its loop
                   SfzStream::Source* source; };   // ... and where the rest is, on the card
 struct InstrSfz { char chemin[CHEMIN_MAX]; sfz16_instrument* inst; bool pris;
                   uint32_t libererApres;     // 0: kept; else the free deadline (millis)
@@ -119,27 +120,37 @@ enum Manque { RIEN = 0, PLACE, BUDGET };    // why a load failed, when MORE ROOM
 /* HOW ONE SOUND IS KEPT when its kit is in `form` (§498): as its .sfz says (sfz16_want_of), and brought to the board's
  * rate as it is loaded when the file is FASTER (§496: 48 kHz files on the AMYboard's 44.1) — less memory, and at its
  * own pitch the voice reads it frame by frame, exactly. Not a looped one. */
-struct Want { sfz16_want w; bool looped; uint32_t from; uint16_t headMs; };
+struct Want { sfz16_want w; bool looped; uint32_t from; uint16_t headMs; const sfz16_instrument* inst; int sample; };
 static Want _wantAt(const sfz16_instrument* inst, int sample, int form, uint16_t headMs = 0) {
-  return { sfz16_want_of(inst, sample, form), sfz16_looped(inst, sample) != 0, sfz16_farthest(inst, sample), headMs };
+  return { sfz16_want_of(inst, sample, form), sfz16_looped(inst, sample) != 0, sfz16_farthest(inst, sample), headMs, inst, sample };
 }
 /* THE STARTS KEPT OF A STREAMED KIT (§500): the longest its share of the budget holds. The shortest still outlasts
  * the first read several times over (a chunk: 3.3 ms, 12 at worst seen). A longer one asks less of the card. */
 constexpr int      LENGTHS = 4;
 constexpr uint16_t HEAD_MS[LENGTHS] = { 100, 200, 400, 800 };
-struct Kept { sfz16_keep keep; uint32_t held, bytes; };
-/* Streamed, a sound keeps its file's rate and 16 bits, in mono when its form says so; a looped or short one stays whole. */
+struct Kept { sfz16_keep keep; uint32_t held, tailFrom, tail, bytes; };
+/* Streamed, a sound keeps its file's rate and 16 bits, in mono when its form says so; a short one stays whole. A looped
+ * one (§501) also keeps the first moments of what follows its loop, for the release; a loop that ends early stays in
+ * memory with the start. Whole, when its regions give it different loops. */
 static Kept _keptOf(const Want& k, uint16_t canaux, uint32_t freq, uint32_t trames) {
-  if (k.headMs && !k.looped) {
-    const uint64_t head = (uint64_t)k.from + (uint64_t)freq * k.headMs / 1000;
-    if (trames > head + head / 2) {
+  uint32_t start = 0, end = 0;
+  const int loop = k.headMs && k.looped ? sfz16_loop_of(k.inst, k.sample, trames, &start, &end) : 0;
+  if (k.headMs && loop >= 0) {
+    uint64_t head = (uint64_t)k.from + (uint64_t)freq * k.headMs / 1000;
+    uint32_t tail = 0;
+    if (loop) {
+      const uint32_t release = freq * HEAD_MS[0] / 1000;
+      if (end < head + release) { if (head < (uint64_t)end + release) head = (uint64_t)end + release; }
+      else tail = trames - end < release ? trames - end : release;
+    }
+    if (trames > head + head / 2 + tail) {
       const sfz16_want plain = { 0, 16, k.w.mono };
       const sfz16_keep keep = sfz16_keep_as(plain, 0, (uint8_t)canaux, freq, freq);
-      return { keep, (uint32_t)head, (uint32_t)head * keep.channels * 2u };
+      return { keep, (uint32_t)head, tail ? end : 0, tail, ((uint32_t)head + tail) * keep.channels * 2u };
     }
   }
   const sfz16_keep keep = sfz16_keep_as(k.w, k.looped, (uint8_t)canaux, freq, AudioEngine::SAMPLE_RATE);
-  return { keep, 0, sfz16_kept_bytes(keep, trames) };
+  return { keep, 0, 0, 0, sfz16_kept_bytes(keep, trames) };
 }
 
 /* The sample as this kit wants it: one kept folded or reduced is not that of a kit that fits without. */
@@ -150,7 +161,7 @@ static int _sonDe(const char* chemin, const Want& k) {
     if (!e.pris || strcmp(e.chemin, chemin)) continue;
     const Kept want = _keptOf(k, e.fileCanaux, e.fileFreq, e.fileTrames);
     const sfz16_keep& m = want.keep;
-    if (want.held == e.held && m.codec == e.keep.codec && m.channels == e.keep.channels
+    if (want.held == e.held && want.tail == e.tail && want.tailFrom == e.tailFrom && m.codec == e.keep.codec && m.channels == e.keep.channels
         && m.up == e.keep.up && m.down == e.keep.down) return i;
   }
   return -1;
@@ -329,7 +340,7 @@ static bool _chargerSon(const char* chemin, const Head& head, bool check, const 
   }
   const uint8_t codec = keep.codec, voies = keep.channels;
   const bool resampled = keep.up != keep.down, fold = voies < canaux, remade = fold || resampled || codec != SFZ16_PCM;
-  const size_t octetsData = (made.held ? made.held : trames) * 2 * canaux;
+  const size_t octetsData = (made.held ? made.held + made.tail : trames) * 2 * canaux, start = made.held * 2 * canaux;
   const uint32_t kept = made.bytes;
   int k = -1;
   for (int i = 0; i < _sonsMax; i++) if (!_sons[i].pris) { k = i; break; }
@@ -352,12 +363,14 @@ static bool _chargerSon(const char* chemin, const Head& head, bool check, const 
   size_t lus = 0, ecrits = 0;
   sfz16_ima_state ima = {};
   while (lus < octetsData) {                      // chunked, like SampleStore::_lire
-    const size_t pas = (octetsData - lus < CHUNK) ? octetsData - lus : CHUNK;
+    const size_t stop = lus < start ? start : octetsData;      // its start, then what follows its loop
+    const size_t pas = (stop - lus < CHUNK) ? stop - lus : CHUNK;
+    const uint32_t from = made.held && lus >= start ? made.tailFrom * 2 * canaux + (lus - start) : lus;
     SfzStream::giveWay();                         // a voice short of its sound reads the card first
     const uint32_t t0 = micros();
     uint8_t* to = remade ? (uint8_t*)chunk : pcm + lus;
     SdClusters::Status st;
-    const size_t n = map ? SdClusters::read(map, head.dataOffset + lus, to, pas, st) : f.read(to, pas);
+    const size_t n = map ? SdClusters::read(map, head.dataOffset + from, to, pas, st) : f.read(to, pas);
     if (map) SfzStream::timed(n, micros() - t0);
     if (!n || (remade && n != pas)) break;        // a short read is the end: it is refused below
     if (remade) {
@@ -393,6 +406,8 @@ static bool _chargerSon(const char* chemin, const Head& head, bool check, const 
   strlcpy(_sons[k].chemin, chemin, sizeof(_sons[k].chemin));
   _sons[k].pcm = (int16_t*)pcm; _sons[k].octets = kept;
   _sons[k].trames = sfz16_resampled(trames, keep.up, keep.down);
+  if (made.tail) SfzStream::tail(source, pcm + made.held * voies * 2, made.tailFrom, made.tail);
+  _sons[k].tailFrom = made.tailFrom; _sons[k].tail = made.tail;
   _sons[k].held = made.held; _sons[k].source = source; _sons[k].fileTrames = trames;
   _sons[k].canaux = voies;
   _sons[k].fileCanaux = (uint8_t)canaux; _sons[k].fileFreq = freq;

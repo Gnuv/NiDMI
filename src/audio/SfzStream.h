@@ -9,6 +9,10 @@
 // read is timed), less a margin, against what the voices ask (their channels, their pitch). When a new note does not
 // fit, the QUIETEST voice being read leaves in a fade: the attack always plays.
 //
+// A LOOPED sound (MESURES 501): the reader lays the laps of the loop one after the other in the ring; a loop shorter than
+// the ring is read once, and costs the card nothing more. The key released, the voice goes on past the loop's end at
+// once: the first moments of what follows are in PSRAM too (`tail`), the time to fetch the rest.
+//
 // WHO TOUCHES WHAT:
 //   - the audio task: which voice has which ring, where it is (`consumer`), the requests;
 //   - the reader: `lo`, `hi`, the rings' contents;
@@ -30,6 +34,7 @@ struct Source;                                // where a sound is on the card: i
 /* `path` on the card and its cluster map, its PCM from byte `dataOffset`; read in `channels` (1 for a stereo file:
  * folded). It takes the map. Null: no PSRAM, the map is still the caller's. */
 Source* open(SdClusters::Map* map, const char* path, uint32_t dataOffset, uint32_t frames, uint8_t fileChannels, uint8_t channels);
+void    tail(Source* s, const void* data, uint32_t from, uint32_t frames);   // what follows its loop, kept in memory with its start
 void    close(Source* s);                     // no voice plays it any more
 bool    prepare();                            // the rings and the reader; false: no PSRAM
 void    rest();                               // the last Source is closed: the rings are given back
