@@ -45,12 +45,13 @@
 extern "C" {
 #endif
 
-/* ── Compile-time limits — refusing, not truncating ──────────────────────── */
+/* ── Compile-time limits — refusing, not truncating. The tables take the room a
+ *    kit needs (sfz16_count, SFZ16_SIZE), never these. ───────────────────── */
 #ifndef SFZ16_MAX_REGIONS
-#define SFZ16_MAX_REGIONS   256
+#define SFZ16_MAX_REGIONS   1024
 #endif
 #ifndef SFZ16_MAX_SAMPLES
-#define SFZ16_MAX_SAMPLES   128
+#define SFZ16_MAX_SAMPLES   512
 #endif
 #ifndef SFZ16_MAX_VOICES
 #define SFZ16_MAX_VOICES    32
@@ -110,6 +111,8 @@ typedef struct {
     const int16_t *data;           /* interleaved frames; packed: the bytes sfz16_pack_* wrote */
     uint8_t        codec;          /* sfz16_codec                             */
     uint32_t       frames;
+    uint32_t       held;           /* frames `data` really has when it is only the START of the sound, the
+                                      rest coming through the engine's fetch (MESURES 497); 0 = all of them */
     uint8_t        channels;       /* 1 or 2                                  */
     float          sample_rate;    /* of the file (44100…)                    */
     float          scale;          /* kept frames per frame of the file: 0 or 1 as it is, else resampled
@@ -206,13 +209,19 @@ typedef struct {
     int16_t  sample_index;         /* filled by sfz16_link, -1 until then     */
 } sfz16_region;
 
-/* ── The instrument: regions + sample table (PSRAM on the card) ──────────── */
+/* ── The instrument: regions + sample table (PSRAM on the card) ────────────
+ * One block of SFZ16_SIZE bytes, its tables behind it: sfz16_place lays it out,
+ * freeing the block frees everything. */
 typedef struct {
-    sfz16_region regions[SFZ16_MAX_REGIONS];
-    int          region_count;
+    sfz16_region *regions;
+    int          region_count, region_cap;
 
-    sfz16_sample samples[SFZ16_MAX_SAMPLES];
-    int          sample_count;
+    sfz16_sample *samples;
+    int          sample_count, sample_cap;
+
+    /* Which regions a key can reach: per key, a bit per region, in their order.
+     * A note reads these instead of every region (777 of them in a studio kit). */
+    uint32_t     *key_regions;
 
     uint8_t      seq_counter[128];  /* round-robin, per note                  */
 
@@ -222,6 +231,10 @@ typedef struct {
 
     float        host_sample_rate;  /* engine rate, set from the loader       */
 } sfz16_instrument;
+
+#define SFZ16_KEY_WORDS(regions) (((size_t)(regions) + 31) / 32)
+#define SFZ16_SIZE(regions, samples_) (sizeof(sfz16_instrument) + (size_t)(samples_) * sizeof(sfz16_sample) \
+    + (size_t)(regions) * sizeof(sfz16_region) + 128 * SFZ16_KEY_WORDS(regions) * sizeof(uint32_t))
 
 /* What the parser wants to say beyond ok / refused. */
 typedef struct {
@@ -281,6 +294,16 @@ typedef struct {
     uint8_t channel, note, velocity, pressure;  /* velocity zero marks a free entry */
 } sfz16_key;
 
+/* A SOUND READ AS IT PLAYS (MESURES 497). For a sample whose `held` is short of its `frames`, the engine asks the
+ * host, at each block and each time a window ends, where the frames from `frame` on are. `data` begins with
+ * frame `first` and has `count` of them, in the sample's own codec (0: none there; an IMA window begins with a
+ * block). It holds `frame` AND the next one, unless the sound ends there: a ring repeats its beginning after its
+ * end. `ready`: the first frame
+ * that has NOT come yet, wherever the ones before it are kept. Called from the audio: it never waits. A voice about to
+ * run dry leaves in 5 ms, on the frames it has. */
+typedef struct { const void *data; uint32_t first, count, ready; } sfz16_window;
+typedef void (*sfz16_fetch)(void *host, int voice, const sfz16_sample *s, uint32_t frame, sfz16_window *w);
+
 typedef struct {
     sfz16_instrument *inst;         /* current instrument, NULL = silent       */
     sfz16_voice_state voices[SFZ16_MAX_VOICES];
@@ -292,12 +315,22 @@ typedef struct {
 
     sfz16_key         keys[128];
     uint8_t           channel_pressure[16], slide[16];
+    sfz16_fetch       fetch;         /* NULL: a sound stops where its `held` ends */
+    void             *fetch_host;
+    uint32_t          starved;       /* voices that left for want of data */
     uint32_t          frames;        /* key onset uses this clock / 256 */
 } sfz16_engine;
 
 /* ── Public API ──────────────────────────────────────────────────────────── */
 
-/* Reset an instrument to empty. Call once before sfz16_parse. */
+/* How many regions and samples a text can make at most: what to give SFZ16_SIZE. Over the limits, the limits:
+ * sfz16_parse refuses. */
+void sfz16_count(const char *text, size_t len, int *regions, int *samples);
+
+/* Lays an empty instrument out in `mem` (SFZ16_SIZE(regions, samples) bytes, aligned for a pointer). */
+sfz16_instrument *sfz16_place(void *mem, int regions, int samples, float host_sample_rate);
+
+/* Reset an instrument to empty, its tables where they are. */
 void sfz16_init(sfz16_instrument *inst, float host_sample_rate);
 
 /* Parse SFZ text into regions AND the sample table: every distinct sample

@@ -28,8 +28,8 @@
 namespace SfzStore {
 
 // ── the pool ────────────────────────────────────────────────────────────────
-constexpr int    SONS_MAX   = 64;          // distinct sample files, all instruments
-constexpr int    TEXTE_MAX  = 64 * 1024;   // a .sfz text bigger than this is refused
+constexpr int    SONS_PAS   = 64;          // distinct sample files, all instruments: the table grows by this many
+constexpr int    TEXTE_MAX  = 512 * 1024;  // a .sfz text bigger than this is refused
 constexpr size_t CHUNK      = 16384;       // SD reads yield between chunks
 constexpr uint32_t RETRAIT_MARGIN_MS = 150; // drain margin before PSRAM is freed
 
@@ -48,7 +48,8 @@ struct InstrSfz { char chemin[CHEMIN_MAX]; sfz16_instrument* inst; bool pris;
                   bool     asked;            // folded because its .sfz says width=0
                   Form     form; };          // what the memory made of it
 
-static SonSfz*  _sons = nullptr;            // SONS_MAX entries, in PSRAM: ~19 ko that must not be .bss
+static SonSfz*  _sons = nullptr;            // in PSRAM; only the sd-card task touches it: it may move as it grows
+static int      _sonsMax = 0;
 static InstrSfz _instrs[SIMULTANES];
 static volatile uint32_t _octets = 0;
 static volatile int      _nbPris = 0;       // instruments held (retiring included)
@@ -141,7 +142,7 @@ static uint32_t _bytesKept(uint32_t trames, uint16_t canaux, uint32_t freq, cons
  * nor a reduced one that of a kit that fits without. */
 static int _sonDe(const char* chemin, const Kept& k) {
   if (!_sons) return -1;
-  for (int i = 0; i < SONS_MAX; i++)
+  for (int i = 0; i < _sonsMax; i++)
     if (_sons[i].pris && _sons[i].codec == k.codec && !(k.mono ? _sons[i].canaux == 2 : _sons[i].folded)
         && _sons[i].half == k.half && (k.fileRate ? _sons[i].scale == 1.0f : !_sons[i].fileRate)
         && !strcmp(_sons[i].chemin, chemin)) return i;
@@ -189,7 +190,7 @@ static void _compterPris() {
  * an instrument is freed. */
 static void _nettoyerSonsOrphelins() {
   if (!_sons) return;
-  for (int i = 0; i < SONS_MAX; i++) {
+  for (int i = 0; i < _sonsMax; i++) {
     if (!_sons[i].pris) continue;
     bool employe = false;
     for (int j = 0; j < SIMULTANES && !employe; j++)
@@ -268,11 +269,14 @@ static bool _chargerSon(const char* chemin, const Kept& want, String& raison, Ma
   octetsData = trames * 2 * canaux;
   const uint32_t kept = _bytesKept(trames, canaux, freq, want);
   int k = -1;
-  for (int i = 0; i < SONS_MAX; i++) if (!_sons[i].pris) { k = i; break; }
-  if (k < 0) {                                    // pool full: this kit is too big
-    raison = "trop de samples distincts (" + String(SONS_MAX) + " au plus)";
-    manque = PLACE;
-    f.close(); return false;
+  for (int i = 0; i < _sonsMax; i++) if (!_sons[i].pris) { k = i; break; }
+  if (k < 0) {
+    SonSfz* plus = (SonSfz*)heap_caps_realloc(_sons, (_sonsMax + SONS_PAS) * sizeof(SonSfz), MALLOC_CAP_SPIRAM);
+    if (!plus) { raison = "PSRAM insuffisante"; manque = BUDGET; f.close(); return false; }
+    memset(plus + _sonsMax, 0, SONS_PAS * sizeof(SonSfz));
+    k = _sonsMax;
+    _sons = plus;
+    _sonsMax += SONS_PAS;
   }
   int16_t carry[SFZ16_IMA_FRAMES];                // what is left of an IMA block, for the next chunk
   uint32_t carried = 0;
@@ -360,9 +364,11 @@ static sfz16_instrument* _parser(const char* chemin, String& dossier, String& ra
   f.close();
   texte[lus < taille ? lus : taille] = 0;
 
-  sfz16_instrument* inst = (sfz16_instrument*)heap_caps_calloc(1, sizeof(sfz16_instrument),
-                                                               MALLOC_CAP_SPIRAM);
-  if (!inst) { heap_caps_free(texte); raison = "PSRAM insuffisante"; manque = BUDGET; return nullptr; }
+  int regions, samples;
+  sfz16_count(texte, strlen(texte), &regions, &samples);
+  void* place = heap_caps_calloc(1, SFZ16_SIZE(regions, samples), MALLOC_CAP_SPIRAM);
+  if (!place) { heap_caps_free(texte); raison = "PSRAM insuffisante"; manque = BUDGET; return nullptr; }
+  sfz16_instrument* inst = sfz16_place(place, regions, samples, AudioEngine::SAMPLE_RATE);
 
   sfz16_report rep; char err[160] = "";
   if (sfz16_parse(inst, texte, strlen(texte), &rep, err, sizeof(err)) != 0) {
@@ -392,10 +398,6 @@ static void _noteRefusal(const char* chemin, const size_t w[FORMS], size_t room)
  * lighter form that would (FORMS: none). */
 static int _charger(const char* chemin, Form form, int& next, String& raison, Manque& manque) {
   next = FORMS;
-  if (!_sons) {
-    _sons = (SonSfz*)heap_caps_calloc(SONS_MAX, sizeof(SonSfz), MALLOC_CAP_SPIRAM);
-    if (!_sons) { raison = "PSRAM insuffisante"; manque = BUDGET; return -1; }
-  }
   int j = -1;
   for (int i = 0; i < SIMULTANES; i++)
     if (!_instrs[i].pris) { j = i; break; }
@@ -456,7 +458,7 @@ static int _charger(const char* chemin, Form form, int& next, String& raison, Ma
     return -1;
   }
 
-  uint32_t octets = sizeof(sfz16_instrument);
+  uint32_t octets = SFZ16_SIZE(inst->region_cap, inst->sample_cap);
   for (int i = 0; i < inst->sample_count; i++)
     octets += sfz16_bytes((sfz16_codec)inst->samples[i].codec, inst->samples[i].frames, inst->samples[i].channels);
   strlcpy(_instrs[j].chemin, chemin, sizeof(_instrs[j].chemin));
@@ -1000,7 +1002,7 @@ int refresh(const char* fichier) {
   /* The samples it is: forgotten by name (a new load reads the file again); their PCM goes when
    * no kit holds it. */
   bool sonChange = false;
-  for (int i = 0; i < SONS_MAX; i++) {
+  for (int i = 0; i < _sonsMax; i++) {
     if (!_sons[i].pris || !_sons[i].chemin[0]) continue;
     _normaliser(_sons[i].chemin, vu, sizeof vu);
     if (!strcmp(vu, cible)) { _sons[i].chemin[0] = 0; sonChange = true; }
@@ -1014,7 +1016,7 @@ int refresh(const char* fichier) {
     _normaliser(vu, kit, sizeof kit);
     bool lit = !strcmp(kit, cible);
     for (int k = 0; k < _instrs[j].inst->sample_count && !lit && sonChange; k++)
-      for (int i = 0; i < SONS_MAX && !lit; i++)
+      for (int i = 0; i < _sonsMax && !lit; i++)
         lit = _sons[i].pris && !_sons[i].chemin[0] && _sons[i].pcm == _instrs[j].inst->samples[k].data;
     if (!lit) continue;
     strlcpy(rafraichis[n++], _instrs[j].chemin, CHEMIN_MAX);

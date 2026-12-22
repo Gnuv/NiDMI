@@ -141,15 +141,16 @@ static int register_sample(sfz16_instrument *inst, const char *path,
                            char *err, size_t err_len) {
     int idx = sample_index_of(inst, path);
     if (idx >= 0) return idx;                       /* deduplicated */
-    if (inst->sample_count >= SFZ16_MAX_SAMPLES) {
+    if (inst->sample_count >= inst->sample_cap) {
         snprintf(err, err_len, "trop de samples distincts (%d, max %d)",
-                 inst->sample_count + 1, SFZ16_MAX_SAMPLES);
+                 inst->sample_count + 1, inst->sample_cap);
         return -1;
     }
     sfz16_sample *s = &inst->samples[inst->sample_count];
     s16_strlcpy(s->path, path, SFZ16_PATH_LEN);
     s->data = NULL;                                 /* the host fills it */
     s->frames = 0;
+    s->held = 0;
     s->channels = 0;
     s->sample_rate = 0.0f;
     s->codec = SFZ16_PCM;
@@ -448,9 +449,9 @@ int sfz16_parse(sfz16_instrument *inst, const char *text, size_t len,
                 if (*p == '>') p++;
 
                 if (section == S16_REGION) {
-                    if (inst->region_count >= SFZ16_MAX_REGIONS) {
+                    if (inst->region_count >= inst->region_cap) {
                         snprintf(err, err_len, "trop de regions (%d, max %d)",
-                                 SFZ16_MAX_REGIONS + 1, SFZ16_MAX_REGIONS);
+                                 inst->region_cap + 1, inst->region_cap);
                         return -1;
                     }
                     inst->regions[inst->region_count++] = current;
@@ -524,14 +525,20 @@ int sfz16_parse(sfz16_instrument *inst, const char *text, size_t len,
     }
 
     if (section == S16_REGION) {
-        if (inst->region_count >= SFZ16_MAX_REGIONS) {
+        if (inst->region_count >= inst->region_cap) {
             snprintf(err, err_len, "trop de regions (%d, max %d)",
-                     SFZ16_MAX_REGIONS + 1, SFZ16_MAX_REGIONS);
+                     inst->region_cap + 1, inst->region_cap);
             return -1;
         }
         inst->regions[inst->region_count++] = current;
     }
     if (rep) rep->regions = inst->region_count;
+
+    const size_t words = SFZ16_KEY_WORDS(inst->region_cap);
+    memset(inst->key_regions, 0, 128 * words * sizeof(uint32_t));
+    for (int r = 0; r < inst->region_count; r++)
+        for (int k = inst->regions[r].lokey; k <= inst->regions[r].hikey && k < 128; k++)
+            inst->key_regions[k * words + r / 32] |= 1u << (r % 32);
 
     /* keyswitches: one range per instrument, the union of what regions say;
      * the starting state is the first sw_default met */
@@ -775,8 +782,34 @@ int sfz16_link(sfz16_instrument *inst, char *err, size_t err_len) {
 
 /* ── engine ───────────────────────────────────────────────────────────────── */
 
+void sfz16_count(const char *text, size_t len, int *regions, int *samples) {
+    int r = 0, s = 0;
+    for (size_t i = 0; i + 7 <= len; i++) {
+        if (text[i] == '<' && i + 8 <= len && !memcmp(text + i, "<region>", 8)) r++;
+        else if (text[i] == 's' && !memcmp(text + i, "sample=", 7)) s++;
+    }
+    *regions = r < 1 ? 1 : r > SFZ16_MAX_REGIONS ? SFZ16_MAX_REGIONS : r;
+    *samples = s < 1 ? 1 : s > SFZ16_MAX_SAMPLES ? SFZ16_MAX_SAMPLES : s;
+}
+
+sfz16_instrument *sfz16_place(void *mem, int regions, int samples, float host_sample_rate) {
+    sfz16_instrument *inst = (sfz16_instrument *)mem;
+    inst->samples = (sfz16_sample *)(inst + 1);
+    inst->regions = (sfz16_region *)(inst->samples + samples);
+    inst->key_regions = (uint32_t *)(inst->regions + regions);
+    inst->region_cap = regions;
+    inst->sample_cap = samples;
+    sfz16_init(inst, host_sample_rate);
+    return inst;
+}
+
 void sfz16_init(sfz16_instrument *inst, float host_sample_rate) {
+    const sfz16_instrument was = *inst;
     memset(inst, 0, sizeof(*inst));
+    inst->regions = was.regions; inst->region_cap = was.region_cap;
+    inst->samples = was.samples; inst->sample_cap = was.sample_cap;
+    inst->key_regions = was.key_regions;
+    memset(inst->key_regions, 0, 128 * SFZ16_KEY_WORDS(inst->region_cap) * sizeof(uint32_t));
     inst->host_sample_rate = host_sample_rate > 0 ? host_sample_rate : 48000.0f;
     inst->sw_lokey = inst->sw_hikey = inst->sw_current = -1;
 }
@@ -974,8 +1007,11 @@ static int fire_regions(sfz16_engine *eng, sfz16_instrument *inst, uint8_t note,
                         int release, int others_down, float held_s, float roll,
                         uint8_t channel, uint8_t poly_pressure) {
     int any_fired = 0;
-    for (int r = 0; r < inst->region_count; r++) {
-        const sfz16_region *reg = &inst->regions[r];
+    const int words = (int)SFZ16_KEY_WORDS(inst->region_cap);
+    const uint32_t *reach = inst->key_regions + (size_t)note * words;
+    for (int word = 0; word < words; word++)
+    for (uint32_t bits = reach[word]; bits; bits &= bits - 1) {
+        const sfz16_region *reg = &inst->regions[word * 32 + __builtin_ctz(bits)];
         const uint8_t tr = reg->trigger;
         if (release) {
             if (tr != SFZ16_TRIG_RELEASE && tr != SFZ16_TRIG_RELEASE_KEY) continue;
@@ -1327,32 +1363,35 @@ enum { SRC_MONO = 0, SRC_STEREO, SRC_ULAW, SRC_IMA };   /* what the loop reads *
  * (sfz16_render's switch): the compiler writes one loop per case, with no choice left per sample — the
  * choice made per sample cost the filter most of its price (MESURES §437). */
 static inline __attribute__((always_inline))
-void render_voice(sfz16_voice_state *v, float *out_l, float *out_r, uint32_t n0, uint32_t frames,
-                  float sr, const int FIL, const int SRC) {
+uint32_t render_voice(sfz16_voice_state *v, float *out_l, float *out_r, uint32_t n0, uint32_t frames,
+                      float sr, const void *data, uint32_t stop, const int FIL, const int SRC) {
     const int STEREO = SRC == SRC_STEREO;
     const sfz16_sample *s = v->sample;
     const sfz16_region *reg = v->region;
     const int looping = (reg->loop_mode == SFZ16_LOOP_CONTINUOUS ||
                          reg->loop_mode == SFZ16_LOOP_SUSTAIN);
-    const int16_t *d = s->data;
-    const uint8_t *bytes = (const uint8_t *)s->data;
+    const int16_t *d = (const int16_t *)data;
+    const uint8_t *bytes = (const uint8_t *)data;
     uint32_t next = v->ima_next;
     int32_t ima_a = v->ima_a, ima_b = v->ima_b, ima_step = v->ima_step;
     const uint32_t frames_s = s->frames;
     uint32_t ipos = v->ipos, fpos = v->fpos;
     const uint32_t inc_int = v->inc_int, inc_frac = v->inc_frac;
-    const uint32_t ls = v->loop_start, le = v->loop_end, pe = v->play_end;
+    const uint32_t ls = v->loop_start, le = v->loop_end;
+    /* the frame this stretch stops at: the sound's end, or the last one of its window — one test for both */
+    const uint32_t pe = v->play_end < stop ? v->play_end : stop;
     float xfcc = v->xfcc;
     const float xfcc_inc = v->xfcc_inc;
     const float fa1 = v->fa1, fa2 = v->fa2, fa3 = v->fa3, fk = v->fk;
     float f0 = v->fs[0], f1 = v->fs[1], f2 = v->fs[2], f3 = v->fs[3];
     const int ONE_POLE = FIL == SFZ16_FIL_LPF_1P + 1 || FIL == SFZ16_FIL_HPF_1P + 1;
 
-    for (uint32_t n = n0; n < frames; n++) {
+    uint32_t n = n0;
+    for (; n < frames; n++) {
         env_step16(v, sr);
         if (!v->active) break;
 
-        /* THE sample-data seam (heads + streaming plug here) */
+        /* THE sample-data seam: `data` is where frame 0 would be, whatever part of the sound is there */
         uint32_t i1 = ipos + 1;
         if (i1 >= frames_s) i1 = ipos;
         const int32_t w = (int32_t)(fpos >> 17);       /* 15-bit weight */
@@ -1428,7 +1467,8 @@ void render_voice(sfz16_voice_state *v, float *out_l, float *out_r, uint32_t n0,
         if (looping && v->held && ipos >= le) {
             ipos -= (le - ls);                        /* fraction kept */
         } else if (ipos >= pe) {
-            v->active = 0;
+            if (ipos >= v->play_end) v->active = 0;
+            n++;
             break;
         }
     }
@@ -1439,13 +1479,52 @@ void render_voice(sfz16_voice_state *v, float *out_l, float *out_r, uint32_t n0,
         v->ima_next = next; v->ima_a = (int16_t)ima_a; v->ima_b = (int16_t)ima_b; v->ima_step = (uint8_t)ima_step;
     }
     if (FIL) { v->fs[0] = f0; v->fs[1] = f1; v->fs[2] = f2; v->fs[3] = f3; }
+    return n;
 }
 
 #define S16_RENDER_FIL(F) \
-    case (F) * 4 + SRC_MONO:   render_voice(v, out_l, out_r, n0, frames, sr, (F), SRC_MONO); break; \
-    case (F) * 4 + SRC_STEREO: render_voice(v, out_l, out_r, n0, frames, sr, (F), SRC_STEREO); break; \
-    case (F) * 4 + SRC_ULAW:   render_voice(v, out_l, out_r, n0, frames, sr, (F), SRC_ULAW); break; \
-    case (F) * 4 + SRC_IMA:    render_voice(v, out_l, out_r, n0, frames, sr, (F), SRC_IMA); break;
+    case (F) * 4 + SRC_MONO:   n0 = render_voice(v, out_l, out_r, n0, frames, sr, data, stop, (F), SRC_MONO); break; \
+    case (F) * 4 + SRC_STEREO: n0 = render_voice(v, out_l, out_r, n0, frames, sr, data, stop, (F), SRC_STEREO); break; \
+    case (F) * 4 + SRC_ULAW:   n0 = render_voice(v, out_l, out_r, n0, frames, sr, data, stop, (F), SRC_ULAW); break; \
+    case (F) * 4 + SRC_IMA:    n0 = render_voice(v, out_l, out_r, n0, frames, sr, data, stop, (F), SRC_IMA); break;
+
+/* The bytes before frame `frame` in a codec; an IMA window begins with a block. */
+static size_t bytes_before(const sfz16_sample *s, uint32_t frame) {
+    return s->codec == SFZ16_IMA ? (size_t)(frame / SFZ16_IMA_FRAMES) * SFZ16_IMA_BYTES
+         : s->codec == SFZ16_ULAW ? frame : (size_t)frame * s->channels * 2;
+}
+
+/* Where a streamed voice reads from now: its start in memory, then the host's windows. `data` comes back as the
+ * address frame 0 would have, `stop` as the last frame there (read as the neighbour of the one before). */
+static int stretch(sfz16_engine *eng, int voice, const sfz16_voice_state *v, const void **data, uint32_t *stop) {
+    const sfz16_sample *s = v->sample;
+    if (v->ipos + 1 < s->held) { *stop = s->held - 1; return 1; }
+    sfz16_window w = { NULL, 0, 0, 0 };
+    if (eng->fetch) eng->fetch(eng->fetch_host, voice, s, v->ipos, &w);
+    if (!w.data || !w.count || w.first > v->ipos) return 0;
+    const uint32_t end = w.first + w.count;                      /* the first frame past it */
+    if (end >= s->frames) *stop = UINT32_MAX;                    /* the sound's own end */
+    else if (v->ipos + 1 < end) *stop = end - 1;
+    else return 0;
+    *data = (const void *)((uintptr_t)w.data - bytes_before(s, w.first));
+    return 1;
+}
+
+/* A streamed voice whose frames run out before this block and a fade: it leaves now, on what it has. */
+static void starving(sfz16_engine *eng, int voice, sfz16_voice_state *v, uint32_t frames, float sr) {
+    const sfz16_sample *s = v->sample;
+    sfz16_window w = { NULL, 0, 0, s->held };
+    if (eng->fetch) eng->fetch(eng->fetch_host, voice, s, v->ipos, &w);
+    if (w.ready < s->held) w.ready = s->held;
+    if (w.ready > v->play_end) return;
+    if (v->env_stage == S16_ENV_RELEASE && v->env_inc * 0.005f * sr <= -v->env) return;   /* leaving already */
+    const float step = (float)v->inc_int + (float)v->inc_frac * (1.0f / 4294967296.0f);
+    const float left = w.ready > v->ipos ? (float)(w.ready - v->ipos - 1) : 0.0f;
+    const float fade = 0.005f * sr;
+    if (left >= step * ((float)frames + fade + 2.0f)) return;
+    voice_release_in(v, 0.005f * fminf(1.0f, fmaxf(0.02f, left / (step * fade + 1.0f))), sr);
+    eng->starved++;
+}
 
 void sfz16_render(sfz16_engine *eng, float *out_l, float *out_r, uint32_t frames) {
     const float sr = eng->host_sample_rate;
@@ -1482,6 +1561,12 @@ void sfz16_render(sfz16_engine *eng, float *out_l, float *out_r, uint32_t frames
 
         const int src = s->codec == SFZ16_ULAW ? SRC_ULAW : s->codec == SFZ16_IMA ? SRC_IMA
                       : s->channels == 2 ? SRC_STEREO : SRC_MONO;
+        const int streamed = s->held && s->held < s->frames;
+        if (streamed) starving(eng, vi, v, frames - n0, sr);
+        while (n0 < frames && v->active) {
+        const void *data = s->data;
+        uint32_t stop = UINT32_MAX;
+        if (streamed && !stretch(eng, vi, v, &data, &stop)) { v->active = 0; eng->starved++; break; }
         switch (v->fil * 4 + src) {
             S16_RENDER_FIL(0)
             S16_RENDER_FIL(SFZ16_FIL_LPF_2P + 1)
@@ -1491,6 +1576,7 @@ void sfz16_render(sfz16_engine *eng, float *out_l, float *out_r, uint32_t frames
             S16_RENDER_FIL(SFZ16_FIL_BPF_2P + 1)
             S16_RENDER_FIL(SFZ16_FIL_BRF_2P + 1)
             default: v->active = 0; break;            /* no such filter: never set by the kernel */
+        }
         }
     }
     eng->frames += frames;
