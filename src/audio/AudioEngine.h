@@ -106,7 +106,7 @@ void freezeForBench();
 /* The loop says it turns (NiDMI.cpp), for the guard of core 1: a fade that starves it is shortened. How many were. */
 void loopTurned();
 uint32_t fadesShortened();
-void cueSwitching(bool on);             // the loop is in the 2 ms after a cue's switch, above the audio task
+void cueSwitching(bool on);             // the loop is in the 2-3 ms after a cue's switch: the audio lets it through
 /* A LOAD FOR THE BENCH: every cue slot that renders takes `percent` of core 1 more, for `seconds` at
  * most (0: off). A cross-fade renders two slots: it costs twice that, whatever the composition — nothing the
  * guard can cut (hardware/bench/cues/ready.py). */

@@ -9,8 +9,6 @@
 #include <freertos/FreeRTOS.h>
 
 namespace TaskPriority {
-constexpr UBaseType_t CUE_SWITCH   = 24;   // loopTask, for the 2-3 ms after a cue's switch (§505): at the audio's own level
-                                           // it was not elected again once a lock had made it wait
 constexpr UBaseType_t AUDIO        = 23;   // the audio task (AudioEngine)
 constexpr UBaseType_t USBD         = 22;   // TinyUSB's task: USB MIDI in, the cable's network (pinned by nidmi-core)
 constexpr UBaseType_t USB_MIDI_OUT = 21;   // usbmidi_tx, the USB MIDI output pump (UsbMidiManager)

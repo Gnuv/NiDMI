@@ -20,7 +20,6 @@
 #include <freertos/semphr.h>
 #include "../audio/modules/External.h"   // the armed cue's externals (§431)
 #include "../server/WebDebugConsole.h"
-#include "../config/TaskPriorities.h"
 #include "../diag/Chronos.h"     // le retard des cues minutees, et ce que coute une cue (§172)
 #include <Preferences.h>          // les options du transport (§181)
 #include <esp_timer.h>            // the measured cue counts in microseconds (§329)
@@ -558,22 +557,14 @@ struct CueSteps {
   }
 };
 
-/* THE SWITCH AHEAD OF THE SOUND (§505): from the switch on, two cues are rendered and the loop may wait for the
- * whole fade before it is given the 2 or 3 ms left to do. The sound has ~32 ms of DMA in hand, and the cue that
- * played was alone: it is not late for that. Nothing in there reads the flash or writes on a port. */
-struct AheadOfTheSound {
-  UBaseType_t was = 0;
-  bool up = false;
-  void begin() {
-    TaskStatus_t st;
-    vTaskGetInfo(nullptr, &st, pdFALSE, eRunning);
-    was = st.uxBasePriority;               // its own, not one lent by a lock
-    up = true;
-    vTaskPrioritySet(nullptr, TaskPriority::CUE_SWITCH);
-    AudioEngine::cueSwitching(true);
-  }
-  void end()   { if (up)  { up = false; AudioEngine::cueSwitching(false); vTaskPrioritySet(nullptr, was); } }
-  ~AheadOfTheSound() { end(); }
+/* THE SOUND LETS THE SWITCH THROUGH (§505): from the switch on, two cues are rendered and the loop may wait for the
+ * whole fade before it is given the 2 or 3 ms left to do. The audio task has ~32 ms of DMA in hand and stands
+ * aside, 8 ms at most (AudioEngine::cueSwitching). Not a priority given to the loop: a task lent one by a lock
+ * (MidiTask waiting for the scripts) does not take another before it has given back every lock it holds. */
+struct SoundStandsAside {
+  void begin() { AudioEngine::cueSwitching(true); }
+  void end()   { AudioEngine::cueSwitching(false); }
+  ~SoundStandsAside() { end(); }
 };
 
 void _appliquer(const Cue& c) {
@@ -607,13 +598,13 @@ void _appliquer(const Cue& c) {
   steps.mark("prepared");
   const uint8_t autre = ns ^ 1;
   AudioEngine::HandOver suite;
-  AheadOfTheSound level;
+  SoundStandsAside aside;
   /* THE SWITCH, once everything that names the arriving slot is posted in it. After it: what must see both cues
    * (the lists), what is handed over, and the sounds that start. */
   auto arrive = [&]() __attribute__((noinline)) {
     if (c.paramsScript.length()) g_midiRouter.setParamsScript(c.paramsScript);
     steps.mark("posted");
-    level.begin();
+    aside.begin();
     _changerDeSlot(c, ns, releaseSortant, suite);
     steps.mark("switched");
   };
@@ -830,7 +821,7 @@ void _appliquer(const Cue& c) {
   if (_dureeCourbes > 0.0f) _appliquerAutomation(_courbes, _nCourbes, AudioEngine::slotCourant(), 0.0f, true);
   /* The leaving slot is the one that played, now in its Release; cut, it has no curves to follow. */
   if (_nSortantes && AudioEngine::etatSlot((uint8_t)_slotSortantes) != AudioEngine::SLOT_SORTANT) _nSortantes = 0;
-  level.end();
+  aside.end();
   steps.done();             // the cue is there; the line below may wait for the end of the fade
   Serial.printf("[cues] %d « %s » duree=%.1fs script=%s engine=%d\n",
                 _index, c.nom.c_str(), c.duree,

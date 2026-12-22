@@ -1504,9 +1504,10 @@ constexpr uint32_t LOOP_STARVED_MS = 100;
  * the fade is shortened — what is left is for the MIDI, the sequencer and the network, and the sound does not take it. */
 constexpr uint32_t FADE_BUDGET_PCT = 88, FADE_OVER_BLOCKS = 8;
 volatile uint32_t loopTurnMs = 0, fadesHurried = 0;
-/* The loop is switching cues, above this task: woken by the other core it may be ready and not elected (§161), and an
- * audio over its budget never sleeps. It gives the scheduler the choice at each block. */
-volatile bool switchingCue = false;
+/* The loop is in the few ms after a cue's switch: this task, with ~32 ms of DMA in hand, stands aside for it — for
+ * so many ms at most, whatever the loop does. */
+constexpr uint8_t STAND_ASIDE_MS = 8;
+volatile uint8_t standAsideMs = 0;
 static bool _hurryLeaving() {
   for (uint8_t s = 0; s < CUE_SLOTS; s++) {
     CueSlot& c = slots[s];
@@ -1523,7 +1524,7 @@ void boucleAudio(void*) {
                                          / (srReel ? srReel : SAMPLE_RATE) * 95 / 100);
   for (;;) {
     if (arretDemande) { tacheArretee = true; vTaskDelete(nullptr); }
-    if (switchingCue) taskYIELD();
+    while (standAsideMs) { standAsideMs = standAsideMs - 1; vTaskDelay(1); }   // a cue is being switched
     while (freezeAsked) vTaskDelay(pdMS_TO_TICKS(10));   // bench: stuck, the watch must see it (§247)
     /* LES PLAY LIST PROPOSEES s'adoptent AVANT les notes de ce bloc (§196) :
      * une liste posee puis jouee (l'ecoute de l'inspecteur) trouve la sienne. */
@@ -1966,7 +1967,7 @@ void audioWatch(void*) {
 
 void freezeForBench() { freezeAsked = true; }
 void loopTurned() { loopTurnMs = millis(); }
-void cueSwitching(bool on) { switchingCue = on; }
+void cueSwitching(bool on) { standAsideMs = on ? STAND_ASIDE_MS : 0; }
 uint32_t fadesShortened() { return fadesHurried; }
 void loadForBench(uint8_t percent, uint8_t seconds) {
   if (percent > 90) percent = 90;
