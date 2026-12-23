@@ -1202,7 +1202,9 @@ void rendreSlot(uint8_t s, uint8_t& underruns) {
     for (size_t i = 0; i < FRAMES; i++) { mixL[i] += busL[i]; mixR[i] += busR[i]; }
   }
   Effects::processMix(s, mixL, mixR, FRAMES);
-  if (benchLoadCycles) {                      // the bench's load (loadForBench)
+  /* The bench's load (loadForBench): a CUE's. A free slot rendered for the kit editor's listening takes none — it made
+   * 40 % count 80, and starved the loop and the web server for as long as the load lasted. */
+  if (benchLoadCycles && c.state != SLOT_FREE) {
     if ((int32_t)(millis() - benchLoadUntilMs) >= 0) benchLoadCycles = 0;
     const uint32_t t = ESP.getCycleCount(), want = benchLoadCycles;
     while (ESP.getCycleCount() - t < want) {}
