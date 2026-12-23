@@ -186,6 +186,7 @@ static int voice(void* h) {
 
 int main() {
   void* mem = std::malloc(M.bytes);
+  std::memset(mem, 0xA5, M.bytes);          // a card's PSRAM is not zeros: a module may not count on it
   long before = g_news;
   void* h = M.create(mem, SR, M);
   long createNews = g_news - before;

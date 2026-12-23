@@ -249,7 +249,7 @@ int main() {
   uint32_t used[3];
   long dropped = 0; uint32_t messages = 0;
   for (int k = 0; k < 3; k++) {
-    void* mem = std::calloc(1, Ops::bytes());
+    void* mem = std::calloc(1, Ops::bytes());   // zeros: the least it needs. The benches create it on what a card gives
     void* h = Ops::create(mem, rates[k], M);
     if (!h || Ops::arenaFailed(h)) { std::printf("{\"ok\":false}\n"); return 0; }
     used[k] = Ops::arenaUsed(h);

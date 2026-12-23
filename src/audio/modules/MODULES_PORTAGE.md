@@ -137,7 +137,7 @@ python3 scripts/modules/check-module.py mon-effet --carte <adresse>  # + le coû
 ```
 
 Il vérifie le `module.json`, **sa version pour le navigateur** (ci-dessous), compile le module avec son adaptateur sur l'ordinateur, puis l'exécute :
-aucune allocation dans `compute` ni dans `create`, pas plus de 1 Ko de tableaux statiques, chaque paramètre balayé (par octaves s'il en a) et sauté de borne à borne
+aucune allocation dans `compute` ni dans `create` — à qui la mémoire arrive SALE, comme la PSRAM de la carte —, pas plus de 1 Ko de tableaux statiques, chaque paramètre balayé (par octaves s'il en a) et sauté de borne à borne
 sur du bruit et des impulsions — ni NaN, ni infini, rien au-delà de +36 dB —, le silence qui suit (fini, sans
 dénormaux), `clear()`. **Rouge : corriger et relancer, ne pas livrer.** Les avertissements (`!`) se lisent :
 un état de plus de 32 Ko, des dénormaux.
@@ -236,7 +236,7 @@ attente au plus par `[delay]` ou `[pipe]`, le neuvième est perdu.
 Unités, échelles (`"scale": "log"`), libellés et façade s'écrivent à la main dans `module.json` ; un réimport les garde.
 L'adaptateur est dans `scripts/modules/heavy/` (`HeavyAdapter.h` dit ce qu'il remplace et pourquoi). Son banc, dans le
 dépôt app, le compare au moteur d'origine de Heavy : `bash hardware/bench/heavy/heavy_test.sh` ; dans le navigateur :
-`node hardware/bench/heavy/web.mjs`. Exemples : `pd-echo`, `pd-reed`.
+`node hardware/bench/heavy/web.mjs` ; sur une carte : `python3 hardware/bench/heavy/card.py`. Exemples : `pd-echo`, `pd-reed`.
 
 ## 5. Ce qui n'est pas encore un module
 

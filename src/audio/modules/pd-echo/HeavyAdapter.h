@@ -275,7 +275,7 @@ extern "C" void mq_clearAfter(HvMessageQueue* q, const hv_uint32_t timestamp) {
 namespace {
 float* heavyTable(uint32_t floats) {
   float* b = heavyFilling ? static_cast<float*>(heavyTake(*heavyFilling, floats * sizeof(float), true)) : nullptr;
-  if (b) memset(b, 0, floats * sizeof(float));
+  if (b) memset(b, 0, heavyBlockOf(b)->bytes);                 // its padding too: heavySave reads the whole block
   return b;
 }
 }  // namespace
