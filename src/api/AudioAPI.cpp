@@ -1,3 +1,4 @@
+#include "../midi/MidiRest.h"
 #include "../sync/SharedClock.h"
 #include <esp_timer.h>
 #include "../audio/SdStream.h"
@@ -1651,6 +1652,7 @@ server.on("/api/midi/scripts", HTTP_GET, [lieuDe](AsyncWebServerRequest *request
             nidmi_gigue_mux_reset();
             nidmi_boucle_reset();
             UsbMidiManager::reinitStatsEntree();
+            MidiRest::reset();
             Chronos::razTout();
             request->send(200, "application/json", "{\"reset\":true}");
             return;
@@ -1705,6 +1707,11 @@ server.on("/api/midi/scripts", HTTP_GET, [lieuDe](AsyncWebServerRequest *request
         json += ",\"retenues\":"      + String(eu.retenues);
         json += ",\"file_max\":"      + String((unsigned)eu.fileMax);
         json += ",\"capacite\":"      + String((unsigned)eu.capacite) + "},";
+        /* What the MIDI task left to the others when core 0 was full (MidiRest.h), and the longest IDLE0 was kept out. */
+        MidiRest::Stats mr;
+        MidiRest::stats(mr);
+        json += "\"midi_rest\":{\"rests\":" + String(mr.rests) + ",\"rested_ms\":" + String(mr.restedMs)
+              + ",\"idle_gap_max_ms\":" + String(mr.idleGapMaxMs) + "},";
         /* L'intervalle entre deux tours de la boucle : ce qu'une note USB
          * attendait AVANT le §170, quand la boucle la lisait. */
         const uint32_t nB = g_boucleTours;

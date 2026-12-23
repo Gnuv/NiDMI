@@ -1,3 +1,4 @@
+#include "../midi/MidiRest.h"
 #include "../config/TaskPriorities.h"
 #include "UsbMidiManager.h"
 #include "../server/WebDebugConsole.h"
@@ -458,7 +459,7 @@ void UsbMidiManager::stop() {
 }
 
 /* MidiTask SEULEMENT : voir « L'ENTREE MIDI USB, TRAITEE DES QU'ELLE ARRIVE ».
- * Attend au plus `attente` le premier message, puis traite tout ce qui est la.
+ * Attend au plus `attente` le premier message, puis traite ce qui est la, `budgetUs` au plus.
  *
  * Format d'un paquet USB-MIDI (4 octets) :
  *   header = (cable << 4) | CIN,  CIN 0x8 = note off, 0x9 = note on,
@@ -469,7 +470,7 @@ void UsbMidiManager::stop() {
  * Convention MIDI respectee : un note-on de velocite 0 EST un note-off. Sans
  * ca, les claviers qui n'emettent jamais de 0x8n laissent des notes tenues pour
  * toujours. */
-bool UsbMidiManager::traiterEntree(TickType_t attente) {
+bool UsbMidiManager::traiterEntree(TickType_t attente, uint32_t budgetUs) {
 #if defined(NIDMI_USB_MIDI_SUPPORTED) && NIDMI_USB_MIDI_ENABLED_AT_COMPILE_TIME
     if (s_entree == nullptr) {
         if (attente) vTaskDelay(attente);
@@ -479,6 +480,7 @@ bool UsbMidiManager::traiterEntree(TickType_t attente) {
     bool traite = false, vuUsb = false;
     if (xQueueReceive(s_entree, &e, attente) == pdTRUE) {
         traite = true;
+        const uint32_t debut = (uint32_t)esp_timer_get_time();
         do {
             const uint32_t d = (uint32_t)esp_timer_get_time() - e.t_us;
             s_eMessages++;
@@ -529,7 +531,8 @@ bool UsbMidiManager::traiterEntree(TickType_t attente) {
                     break;   // horloge, SysEx : pas encore route
             }
             Chronos::traitementUsb.noter((uint32_t)esp_timer_get_time() - t0);
-        } while (xQueueReceive(s_entree, &e, 0) == pdTRUE);
+            MidiRest::giveWay();   // more than the scripts can take: late, but the board lives
+        } while ((uint32_t)esp_timer_get_time() - debut < budgetUs && xQueueReceive(s_entree, &e, 0) == pdTRUE);
         /* Un OU par lot : la LED d'activite (§167). Tout ce qui est arrive
          * compte, route ou non — l'horloge d'un sequenceur est une entree. */
         if (vuUsb) Activite::noter(Activite::MIDI_USB);   // the TRS lights its own (DinMidi)
