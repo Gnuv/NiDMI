@@ -140,6 +140,42 @@ void noterChezHote(uint32_t p) {
     }
 }
 
+/* ONLY THE USB TASK WRITES INTO TINYUSB, as for the cable's network (nidmi-core, MESURES §147).
+ *
+ * tu_edpt_stream_write_xfer() reads how many bytes wait, THEN claims the endpoint. The pump called it from its own
+ * task: preempted by usbd in between (the end of the transfer before, midid_xfer_cb), it came back to an endpoint free
+ * again and a FIFO already sent, and armed a transfer of bytes that were no longer there. The controller waits for them
+ * for ever: no USB MIDI leaves until the board restarts, the queue fills and overflows. Seen in every life of a XIAO
+ * that sends (a potentiometer) while it receives a CC every 3 ms, within 50 to 80 s: an endpoint armed for 4 or 8 bytes,
+ * its FIFO empty, no refill asked for. TinyUSB has since put a lock around the two; the library we link is compiled
+ * before it.
+ *
+ * In usbd, nothing comes in between. One message at a time: the pump waits for its answer, and the event queue of
+ * TinyUSB (16, where an interrupt's event is lost when it is full) never holds more than one of ours. */
+struct UsbWrite {
+    uint8_t bytes[4];
+    TaskHandle_t from;
+    bool taken;
+};
+
+void writeFromUsbd(void* param) {
+    UsbWrite* w = static_cast<UsbWrite*>(param);
+    const TaskHandle_t from = w->from;   // once told, the pump may reuse `w`
+    w->taken = tud_midi_packet_write(w->bytes);
+    xTaskNotifyGive(from);
+}
+
+// The pump only. False: TinyUSB has no room yet.
+bool writeThroughUsbd(uint32_t packet) {
+    UsbWrite w;
+    memcpy(w.bytes, &packet, 4);
+    w.from = xTaskGetCurrentTaskHandle();
+    w.taken = false;
+    usbd_defer_func(writeFromUsbd, &w, false);
+    ulTaskNotifyTake(pdTRUE, portMAX_DELAY);   // no timeout: `w` is on this stack
+    return w.taken;
+}
+
 // Remet un paquet a TinyUSB, en attendant la place. Faux si l'hote est absent :
 // le paquet ne part pas, et une reconciliation est due a son retour.
 bool livrer(uint32_t p) {
@@ -152,9 +188,7 @@ bool livrer(uint32_t p) {
             s_aReconcilier = true;
             return false;
         }
-        uint8_t octets[4];
-        memcpy(octets, &p, 4);
-        if (tud_midi_packet_write(octets)) {
+        if (writeThroughUsbd(p)) {
             noterChezHote(p);
             s_envoyes++;
             return true;
@@ -191,8 +225,8 @@ void reconcilier() {
 // l'interruption USB bouclait sans fin sur le coeur 1 jusqu'au chien de garde
 // (pile relevee : handle_ep_irq). Meme regle qu'au §147 : tout ce qui ecrit
 // dans le controleur USB, sur le coeur de son interruption. Priority: just under
-// the audio and usbd (config/TaskPriorities.h, §474) — it only drops four
-// bytes, et dort sur la file ; reveillee toutes les 20 ms seulement quand une
+// the audio and usbd (config/TaskPriorities.h, §474) — it only hands four
+// bytes to usbd (writeThroughUsbd), et dort sur la file ; reveillee toutes les 20 ms seulement quand une
 // reconciliation attend l'hote.
 void pompe(void*) {
     uint32_t p;
