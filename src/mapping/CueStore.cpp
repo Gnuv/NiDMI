@@ -1324,7 +1324,10 @@ void demarrer() {
     Serial.printf("[cues] index %d hors de la liste (%d cues) — ramene a 0\n", _index, total);
     _index = 0;
   }
-  if (!_goTo(_index, true)) { Serial.println("[cues] cue illisible"); return; }
+  /* A jump that waits for its sounds is where the transport goes: PLAY confirms it. Going back to the cue left
+   * forgot it — a goto followed at once by a play, one time out of two. */
+  const int target = (_pending >= 0 && _pending < total) ? _pending : _index;
+  if (!_goTo(target, true)) { Serial.println("[cues] cue illisible"); return; }
   _lecture = true;
   AudioEngine::ouvrirSon();     // PLAY ouvre la porte : c'est le transport qui decide
   /* ET L'HORLOGE DES SCRIPTS. Le sequenceur embarque et le transport de l'app
