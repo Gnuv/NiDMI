@@ -1509,6 +1509,101 @@ bool evaluerSegment(const String& seg, float& courant, Evt& e,
     return true;
 }
 
+/* A SCRIPT ONCE CUT (branch klangwelten). A script was cleaned and cut again at every message, each pipeline copied to
+ * learn that its source did not answer: thirty pipelines in five groups took 10 ms a message, and an aftertouch sends
+ * fifty a second. The cleaned text, where each pipeline and its source are, and the events that source may answer
+ * (evenementsDeSource) are kept, found again by the script's text itself — a script replaced is another text. Under the
+ * scripts' lock, like all that runs here. PSRAM. */
+/* srcEnd: its ':' or its end. channel 0 and number -1: any — what its source filters, read once by the same
+ * lireDeuxFiltres as evaluerSource: a script of twenty polytouch.in read all twenty at each pressure (4 ms). */
+struct CutPipe { uint16_t start, end, srcEnd, mask; int channel, number; };
+struct Cut {
+    uint32_t hash, length, used;                            // of the text as given; the last time it served
+    char*    text;                                          // cleaned
+    uint16_t n;
+    CutPipe  pipe[24];
+};
+constexpr int CUTS = 32;
+
+void* psramOr(size_t n) {
+#ifdef NMS_BANC_HOTE
+    return calloc(1, n);
+#else
+    void* p = heap_caps_calloc(1, n, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    return p ? p : calloc(1, n);
+#endif
+}
+
+String cutOut(const char* text, int from, int to) {
+    char piece[160];
+    String s;
+#ifdef NMS_PIPE_LOST
+    static int turn = 0;
+    if (++turn % NMS_PIPE_LOST == 0) return s;     // bench: a String that found no memory
+#endif
+    if (to <= from) return s;
+    s.reserve(to - from);
+    while (from < to) {
+        const int k = to - from < (int)sizeof piece - 1 ? to - from : (int)sizeof piece - 1;
+        memcpy(piece, text + from, k); piece[k] = 0;
+        s += piece;
+        from += k;
+    }
+    return s;
+}
+
+/* The constant filters of a MIDI source, in evaluerSource's terms: the channel, and for three of them the number. */
+void sourceFilters(const String& seg, int& channel, int& number) {
+    static const char* const BY_CHANNEL[] = { "note.in", "note.on", "note.off", "ccnum.in", "bend.in", "touch.in", "pgm.in" };
+    static const char* const BY_BOTH[] = { "vel.in", "ctl.in", "polytouch.in" };
+    String args; int a, b;
+    channel = 0; number = -1;
+    for (const char* v : BY_CHANNEL) if (verbe(seg, v, args)) { lireDeuxFiltres(args, a, b); channel = a; return; }
+    for (const char* v : BY_BOTH)    if (verbe(seg, v, args)) { lireDeuxFiltres(args, a, b); channel = a; number = b < 0 ? -1 : b; return; }
+}
+
+/* Null: a script too long to be kept (more than 24 pipelines), or no memory — it runs as before. */
+const Cut* cutOf(const char* script) {
+    static Cut* cuts = nullptr;
+    static uint32_t turn = 0;
+    if (!cuts && !(cuts = (Cut*)psramOr(sizeof(Cut) * CUTS))) return nullptr;
+    uint32_t hash = 2166136261u, length = 0;
+    for (const char* p = script; *p; p++, length++) hash = (hash ^ (uint8_t)*p) * 16777619u;
+    Cut* oldest = &cuts[0];
+    turn++;
+    for (int i = 0; i < CUTS; i++) {
+        Cut& c = cuts[i];
+        if (c.text && c.hash == hash && c.length == length) { c.used = turn; return c.n ? &c : nullptr; }
+        if (c.used < oldest->used) oldest = &c;
+    }
+    Cut& c = *oldest;
+    const String s = nettoyer(script);
+    if (c.text) free(c.text);
+    c = Cut();
+    if (s.length() > 60000 || !(c.text = (char*)psramOr(s.length() + 1))) { c.text = nullptr; return nullptr; }
+    memcpy(c.text, s.c_str(), s.length() + 1);
+    c.hash = hash; c.length = length; c.used = turn;
+    int from = 0;
+    while (from <= (int)s.length()) {
+        const int sep = prochainSep(s, from, ';');
+        const int to = sep == -1 ? (int)s.length() : sep;
+        const String pipe = s.substring(from, to);
+        const int src = prochainSep(pipe, 0, ':');
+        String source = pipe.substring(0, src == -1 ? pipe.length() : src);
+        source.trim();
+        if (source.length()) {
+            if (c.n >= 24) { c.n = 0; return nullptr; }                  // kept as « too long »: not cut again
+            CutPipe& p = c.pipe[c.n++];
+            p.start = (uint16_t)from; p.end = (uint16_t)to; p.srcEnd = (uint16_t)(src == -1 ? to : from + src);
+            p.mask = evenementsDeSource(source);
+            sourceFilters(source, p.channel, p.number);
+        }
+        if (sep == -1) break;
+        from = sep + 1;
+    }
+    return c.n ? &c : nullptr;
+}
+
 }  // namespace
 
 int MappingEngine::executer(const char* script, const Evenement& evt,
@@ -1534,7 +1629,8 @@ int MappingEngine::executer(const char* script, const Evenement& evt,
     const bool indice = (evt.type == Evenement::Tick && prochainUtile);
     if (indice) { g_indiceActif = true; g_indiceInstant = evt.instant; g_indiceMin = INT32_MAX; }
 
-    const String s = nettoyer(script);
+    const Cut* cut = cutOf(script);
+    const String s = cut ? String() : nettoyer(script);
     const Famille fEvt = familleEvenement(evt);
 
     /* L'evenement est MUTABLE et PARTAGE par tous les pipelines : makenote()
@@ -1547,13 +1643,21 @@ int MappingEngine::executer(const char* script, const Evenement& evt,
     const uint8_t a0 = evt.a, b0 = evt.b;
 
     int pi = 0, debutPipe = 0;
-    while (debutPipe <= (int)s.length()) {
-        const int finPipe = prochainSep(s, debutPipe, ';');
-        const String pipe = s.substring(debutPipe, (finPipe == -1) ? s.length() : finPipe);
+    while (cut ? pi < cut->n : debutPipe <= (int)s.length()) {
+        /* A source that cannot answer this event: its pipeline is not even read. `e`, not `evt`: makenote() rewrites it. */
+        if (cut) {
+            const CutPipe& p = cut->pipe[pi];
+            if (!(p.mask & masqueDe(e.type)) || (p.channel != 0 && p.channel != (int)e.canal)
+                || (p.number >= 0 && p.number != (int)e.a)) { pi++; continue; }
+        }
+        const int finPipe = cut ? 0 : prochainSep(s, debutPipe, ';');
+        const String pipe = cut ? cutOut(cut->text, cut->pipe[pi].start, cut->pipe[pi].end)
+                                : s.substring(debutPipe, (finPipe == -1) ? s.length() : finPipe);
 
         // Le premier segment est la SOURCE : c'est lui qui decide si le
         // pipeline tourne pour cet evenement.
-        int finSrc = prochainSep(pipe, 0, ':');
+        int finSrc = !cut ? prochainSep(pipe, 0, ':')
+                   : cut->pipe[pi].srcEnd < cut->pipe[pi].end ? cut->pipe[pi].srcEnd - cut->pipe[pi].start : -1;
         String src = pipe.substring(0, (finSrc == -1) ? pipe.length() : finSrc);
         src.trim();
 
@@ -1597,8 +1701,9 @@ int MappingEngine::executer(const char* script, const Evenement& evt,
                 }
             }
             pi++;
-        }
+        } else if (cut) pi++;      // its text did not come (no memory for a String): the next one, never the same again
 
+        if (cut) continue;
         if (finPipe == -1) break;
         debutPipe = finPipe + 1;
     }
