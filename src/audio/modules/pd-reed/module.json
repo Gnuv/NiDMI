@@ -1,0 +1,54 @@
+{
+  "id": "pd-reed",
+  "label": "Pd Reed",
+  "role": "inst",
+  "family": "subtractive",
+  "external": true,
+  "kind": "cpp",
+  "class": "HeavyPdReed",
+  "header": "HeavyPdReed.h",
+  "sources": [
+    "HeavyPdReed.cpp"
+  ],
+  "heavy": {
+    "patch": "pd-reed.pd",
+    "pool": 4
+  },
+  "prefix": "pdrd",
+  "inputs": 0,
+  "outputs": 1,
+  "params": [
+    {
+      "id": "bright",
+      "zone": "bright",
+      "label": "Bright",
+      "min": 1.0,
+      "max": 20.0,
+      "def": 6.0,
+      "step": 0.01
+    },
+    {
+      "id": "release",
+      "zone": "release",
+      "label": "Release",
+      "min": 10.0,
+      "max": 3000.0,
+      "def": 250.0,
+      "step": 1,
+      "unit": "ms",
+      "scale": "log"
+    }
+  ],
+  "voices": {
+    "def": 4,
+    "max": 8
+  },
+  "provenance": {
+    "tool": "heavy",
+    "origin": "own",
+    "license": "proprietary",
+    "author": "NiDMI",
+    "compiler": "hvcc 0.18.0",
+    "runtime": "Heavy (Enzien Audio, Wasted Audio), ISC"
+  }
+}

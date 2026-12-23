@@ -153,7 +153,7 @@ wasm manque, si l'empreinte ne correspond plus au module tel qu'il est, ou si `m
 pas : relancer `build-web.py <id>`, puis commiter `engines/card-modules/` dans le dépôt de l'app. Le dépôt
 app : `NIDMI_APP`, sinon `~/Documents/OSC CRReaM/nidmi`. Le geste unique (`faust.py`) le fait de lui-même
 (le banc en `--skip-web`, la construction, puis `--web-only`). Un module qu'aucun outil ne sait encore
-construire pour le navigateur (Heavy, RNBO) reste donc rouge : c'est voulu, il ne serait pas simulé.
+construire pour le navigateur (RNBO) reste donc rouge : c'est voulu, il ne serait pas simulé.
 
 Vert, le module entre dans une recette (`recettes/*.json` du dépôt app, ou le panneau FIRMWARE) ; la carte le
 mesure en le jouant, et le banc avec `--carte` dit ce qu'il coûte réellement (part du cœur 1 : au-delà de
@@ -209,7 +209,36 @@ d'une voix ~80 ; **`sin()` ~300 par appel** — ring-mod et fm-2op, deux sinus c
 (`os.oscs`). Un sinus par sa phase reste à remplacer par une approximation bon marché. Mesurer un module joué :
 `python3 hardware/bench/dsp/modules-costs.py <id>` (dépôt de l'app, CARTE requise).
 
+## 4 quinquies. Un patch Pure Data, par Heavy (hvcc)
+
+Un patch devient un external et le même module pour le navigateur, en une commande (dépôt app) :
+
+```bash
+python3 scripts/modules/heavy.py mon-patch.pd mon-effet --prefix me --label "Mon effet" --family filter --external mon-effet.external
+python3 scripts/modules/heavy.py --again mon-effet     # après une retouche du .pd du module
+```
+
+`hvcc` est attendu dans `~/Applications/hvcc` (`HVCC=<son python>` sinon). C'est un outil GPL à côté de NiDMI, jamais
+livré avec lui ; le code qu'il tire du patch repose sur un runtime ISC. Ce que le patch doit dire :
+
+- **le son** : `[adc~ 1 2]` et `[dac~ 1 2]`. Un patch à une entrée et une sortie est joué deux fois, une par côté ;
+- **les réglages** : `[r cutoff @hv_param 20 20000 1200]` — minimum, maximum, défaut. Un au moins, 32 au plus ;
+- **un instrument** : aucun `[adc~]`, UNE voix, qui retombe au silence. La note arrive par `[r freq @hv_param 20 20000 440]`,
+  `[r gate @hv_param 0 1 0]` et, facultatif, `[r gain @hv_param 0 1 1]` ; ou par `[notein]` ;
+- **ce qu'il dit aux scripts** : `[s niveau @hv_param 0 1 0]` → `r("<id>.niveau")`, sur la carte seulement (le navigateur ne le
+  dit pas encore) ;
+- **ses abstractions** : à côté du patch, ou dans les dossiers de `--paths`. Elles voyagent avec lui.
+
+Heavy ne connaît pas tout Pure Data (ni `[vline~]`, ni `[fiddle~]`, ni les bibliothèques) : la commande nomme l'objet et sa
+place dans le patch. Autres limites : 1 Mo par module, donc environ 5 s de `[delwrite~]` en tout ; huit messages en
+attente au plus par `[delay]` ou `[pipe]`, le neuvième est perdu.
+
+Unités, échelles (`"scale": "log"`), libellés et façade s'écrivent à la main dans `module.json` ; un réimport les garde.
+L'adaptateur est dans `scripts/modules/heavy/` (`HeavyAdapter.h` dit ce qu'il remplace et pourquoi). Son banc, dans le
+dépôt app, le compare au moteur d'origine de Heavy : `bash hardware/bench/heavy/heavy_test.sh` ; dans le navigateur :
+`node hardware/bench/heavy/web.mjs`. Exemples : `pd-echo`, `pd-reed`.
+
 ## 5. Ce qui n'est pas encore un module
 
 Les instruments d'avant (play-sf, play-list, play-sfz — Plaits est un module, external seulement, §414), les effets à entrée latérale, les modules mono, les
-adaptateurs RNBO, Heavy et Cmajor : à venir (CONSTRUCTEUR_FIRMWARE.md, §8).
+adaptateurs RNBO et Cmajor : à venir (CONSTRUCTEUR_FIRMWARE.md, §8).

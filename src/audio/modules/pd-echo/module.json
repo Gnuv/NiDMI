@@ -1,0 +1,71 @@
+{
+  "id": "pd-echo",
+  "label": "Pd Echo",
+  "role": "fx",
+  "family": "delay",
+  "external": true,
+  "kind": "cpp",
+  "class": "HeavyPdEcho",
+  "header": "HeavyPdEcho.h",
+  "sources": [
+    "HeavyPdEcho.cpp"
+  ],
+  "heavy": {
+    "patch": "pd-echo.pd",
+    "pool": 4
+  },
+  "prefix": "pdec",
+  "inputs": 2,
+  "outputs": 2,
+  "params": [
+    {
+      "id": "time",
+      "zone": "time",
+      "label": "Time",
+      "min": 20.0,
+      "max": 1000.0,
+      "def": 350.0,
+      "step": 1,
+      "unit": "ms"
+    },
+    {
+      "id": "feedback",
+      "zone": "feedback",
+      "label": "Feedback",
+      "min": 0.0,
+      "max": 0.95,
+      "def": 0.45,
+      "step": 0.01
+    },
+    {
+      "id": "tone",
+      "zone": "tone",
+      "label": "Tone",
+      "min": 200.0,
+      "max": 12000.0,
+      "def": 4000.0,
+      "step": 1,
+      "unit": "Hz",
+      "scale": "log"
+    },
+    {
+      "id": "mix",
+      "zone": "mix",
+      "label": "Mix",
+      "min": 0.0,
+      "max": 1.0,
+      "def": 0.35,
+      "step": 0.01
+    }
+  ],
+  "provenance": {
+    "tool": "heavy",
+    "origin": "own",
+    "license": "proprietary",
+    "author": "NiDMI",
+    "compiler": "hvcc 0.18.0",
+    "runtime": "Heavy (Enzien Audio, Wasted Audio), ISC"
+  },
+  "background": true,
+  "web_memory": 917504
+}
