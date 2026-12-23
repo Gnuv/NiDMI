@@ -1737,36 +1737,41 @@ static int rejouerDepuis(const char* script, uint8_t pipeIdx, uint8_t segIdx,
     if (!etats || nEtats <= 0) { etats = g_etats; nEtats = MAX_PIPELINES; }
 
     Evt e = evt;                      // copie MUTABLE : cf. evaluerSegment
+    auto replay = [&](const String& pipe) {
+        Etat& st = etats[(pipeIdx < nEtats) ? pipeIdx : nEtats - 1];
+        const int finSrc = prochainSep(pipe, 0, ':');
+        int debut = (finSrc == -1) ? (int)pipe.length() + 1 : finSrc + 1;
+        uint8_t si = 0;
+        float courant = valeur;
+        Contexte ctx;
+        ctx.script = script; ctx.etats = etats; ctx.nEtats = nEtats; ctx.pipe = pipeIdx;
+        ctx.horsLigne = horsLigne;   // un del() qui en rejoue un autre y reste
+        while (debut <= (int)pipe.length()) {
+            const int fin = prochainSep(pipe, debut, ':');
+            if (si > segIdx) {                 // on ne rejoue que l'AVAL
+                String seg = pipe.substring(debut, (fin == -1) ? pipe.length() : fin);
+                seg.trim();
+                ctx.seg = si;
+                if (seg.length() &&
+                    !evaluerSegment(seg, courant, e, sorties, max, n, st, false, &ctx))
+                    break;
+            }
+            if (fin == -1) break;
+            debut = fin + 1;
+            si++;
+        }
+        return n;
+    };
+    /* A lag() replays its line at every turn: the script is not cut again for each. */
+    if (const Cut* cut = cutOf(script))
+        return pipeIdx < cut->n ? replay(cutOut(cut->text, cut->pipe[pipeIdx].start, cut->pipe[pipeIdx].end)) : 0;
+
     const String s = nettoyer(script);
     int pi = 0, debutPipe = 0;
     while (debutPipe <= (int)s.length()) {
         const int finPipe = prochainSep(s, debutPipe, ';');
         const String pipe = s.substring(debutPipe, (finPipe == -1) ? s.length() : finPipe);
-        if (pi == pipeIdx) {
-            Etat& st = etats[(pi < nEtats) ? pi : nEtats - 1];
-            const int finSrc = prochainSep(pipe, 0, ':');
-            int debut = (finSrc == -1) ? (int)pipe.length() + 1 : finSrc + 1;
-            uint8_t si = 0;
-            float courant = valeur;
-            Contexte ctx;
-            ctx.script = script; ctx.etats = etats; ctx.nEtats = nEtats; ctx.pipe = pipeIdx;
-            ctx.horsLigne = horsLigne;   // un del() qui en rejoue un autre y reste
-            while (debut <= (int)pipe.length()) {
-                const int fin = prochainSep(pipe, debut, ':');
-                String seg = pipe.substring(debut, (fin == -1) ? pipe.length() : fin);
-                seg.trim();
-                if (si > segIdx) {                 // on ne rejoue que l'AVAL
-                    ctx.seg = si;
-                    if (seg.length() &&
-                        !evaluerSegment(seg, courant, e, sorties, max, n, st, false, &ctx))
-                        break;
-                }
-                if (fin == -1) break;
-                debut = fin + 1;
-                si++;
-            }
-            return n;
-        }
+        if (pi == pipeIdx) return replay(pipe);
         if (finPipe == -1) break;
         debutPipe = finPipe + 1;
         pi++;
