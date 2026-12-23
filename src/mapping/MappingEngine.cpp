@@ -1737,7 +1737,10 @@ static int rejouerDepuis(const char* script, uint8_t pipeIdx, uint8_t segIdx,
     if (!etats || nEtats <= 0) { etats = g_etats; nEtats = MAX_PIPELINES; }
 
     Evt e = evt;                      // copie MUTABLE : cf. evaluerSegment
+    /* -1: the line's text did not come (no memory for a String): the caller tries again at the next turn. Forgotten,
+     * it was the note-off of a del() or a makenote(). */
     auto replay = [&](const String& pipe) {
+        if (!pipe.length()) return -1;
         Etat& st = etats[(pipeIdx < nEtats) ? pipeIdx : nEtats - 1];
         const int finSrc = prochainSep(pipe, 0, ':');
         int debut = (finSrc == -1) ? (int)pipe.length() + 1 : finSrc + 1;
@@ -1776,7 +1779,7 @@ static int rejouerDepuis(const char* script, uint8_t pipeIdx, uint8_t segIdx,
         debutPipe = finPipe + 1;
         pi++;
     }
-    return n;
+    return s.length() ? n : -1;
 }
 
 /* Vide la file des DIFFERES en REMPLISSANT une liste. Disponible des deux
@@ -1806,6 +1809,7 @@ int MappingEngine::battreDifferes(uint32_t maintenant, Sortie* sorties, int max,
                 const int k = rejouerDepuis(r.script, r.pipe, r.seg, v, r.evt,
                                             r.etats, r.nEtats, sorties + total,
                                             max - total, horsLigne);
+                if (k < 0) continue;   // its text did not come: the next turn
                 for (int j = total; j < total + k; j++) sorties[j].tag = r.tag;
                 total += k;
             }
@@ -1821,6 +1825,7 @@ int MappingEngine::battreDifferes(uint32_t maintenant, Sortie* sorties, int max,
             const int k = rejouerDepuis(r.script, r.pipe, r.seg, r.valeur, r.evt,
                                         r.etats, r.nEtats, sorties + total, max - total,
                                         horsLigne);
+            if (k < 0) { r.actif = true; continue; }   // nothing was replayed: the next turn, never forgotten
             for (int j = total; j < total + k; j++) sorties[j].tag = tag;
             total += k;
         }
