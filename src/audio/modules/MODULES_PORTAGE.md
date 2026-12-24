@@ -243,7 +243,7 @@ Unités, échelles (`"scale": "log"`), libellés et façade s'écrivent à la ma
 
 L'adaptateur est dans `scripts/modules/heavy/` (`HeavyAdapter.h` dit ce qu'il remplace et pourquoi). Son banc, dans le
 dépôt app, le compare au moteur d'origine de Heavy : `bash hardware/bench/heavy/heavy_test.sh` ; dans le navigateur :
-`node hardware/bench/heavy/web.mjs`, et `midi.mjs` pour les objets MIDI ; sur une carte : `python3 hardware/bench/heavy/card.py`. Exemples : `pd-echo`, `pd-reed`.
+`node hardware/bench/heavy/web.mjs`, et `midi.mjs` pour les objets MIDI ; sur une carte : `python3 hardware/bench/heavy/card.py`, et `midi-card.mjs`. Exemples : `pd-echo`, `pd-reed`.
 
 ## 5. Ce qui n'est pas encore un module
 
