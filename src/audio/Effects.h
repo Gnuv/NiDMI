@@ -68,6 +68,9 @@ void publishBus();
 // ── Audio task ───────────────────────────────────────────────────────────────
 /* At the start of the slot's block: the chain a writer posted is adopted, whole. */
 void beginBlock(uint8_t slot);
+/* One MIDI message as it is (Module.h, midiPacked) for the effects of `group` that hear them; the groups that have one. */
+void message(uint8_t slot, uint8_t group, uint8_t status, uint8_t a, uint8_t b);
+uint32_t midiGroups(uint8_t slot);
 /* The groups (bit g) whose sum goes through effects of their own — the MIX zone's not among
  * them: their instruments are summed apart, then processGroup. */
 uint32_t groupMask(uint8_t slot);

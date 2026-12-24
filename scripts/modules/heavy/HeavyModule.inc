@@ -4,10 +4,17 @@
  *   HEAVY_ARENA    bytes (measured)                HEAVY_COPIES  2: a mono patch, one per side
  *   HEAVY_INS, HEAVY_OUTS, HEAVY_POOL_KB, HEAVY_QUEUE_KB
  *   HEAVY_PARAMS   the receivers' hashes, in the order of module.json; 0: a parameter the patch hears as MIDI
- *   HEAVY_MIDI     as many codes: 0 a setting, 1 the pitch bend, 2 the pressure, 100 + n the CC n, 9 nothing
- *   HEAVY_NOTEIN, HEAVY_CTLIN, HEAVY_BENDIN, HEAVY_TOUCHIN, HEAVY_POLYTOUCHIN   Heavy's MIDI receivers, 0: none
+ *   HEAVY_MIDI     as many codes: 0 a setting, 1 the pitch bend, 2 the pressure, 3 the program, 100 + n the CC n,
+ *                  10 the MIDI messages themselves (Module.h, MIDI_PARAM), 9 nothing
+ *   HEAVY_NOTEIN, HEAVY_CTLIN, HEAVY_BENDIN, HEAVY_TOUCHIN, HEAVY_POLYTOUCHIN, HEAVY_PGMIN, HEAVY_MIDIIN,
+ *   HEAVY_REALTIMEIN                       Heavy's MIDI receivers, 0: none
+ *   HEAVY_NOTEOUT, HEAVY_CTLOUT, HEAVY_BENDOUT, HEAVY_TOUCHOUT, HEAVY_POLYTOUCHOUT, HEAVY_PGMOUT, HEAVY_MIDIOUT
+ *                                          what it sends as MIDI, 0: nothing. With HEAVY_SENDS 1, or none of it is compiled
  *   HEAVY_SLIDE    1: the CC 74 is a voice's slide, 0 to 1
  *   HEAVY_BUS      the hashes of its outputs to the scripts, or 0 */
+#if HEAVY_SENDS
+extern "C" void nidmi_midi_out(int status, int a, int b);     // Module.h: a message out of the card
+#endif
 namespace {
 
 /* Heavy's object, and what only a class derived from it may touch. */
@@ -46,6 +53,13 @@ constexpr int HEAVY_NP = (int)(sizeof(HEAVY_HASH) / sizeof(HEAVY_HASH[0])) - 1;
 constexpr int HEAVY_CODE[] = {HEAVY_MIDI 0};
 constexpr uint32_t HEAVY_BUS_HASH[] = {HEAVY_BUS};
 constexpr int HEAVY_NOTES = 4;                                // events one block can hold; past them, the last one is rewritten
+/* A patch that hears the messages themselves is ONE instance: they wait here, in order, and enter the patch 16 every 128
+ * samples (its input queue is sized for that) — late when there are more, not lost. Full, the last places are for the
+ * note-offs. */
+constexpr bool heavyHas(int code) { for (const int c : HEAVY_CODE) if (c == code) return true; return false; }
+constexpr bool HEAVY_RAW = heavyHas(10);
+constexpr uint32_t HEAVY_WAITING = HEAVY_RAW ? 512 : 1, HEAVY_KEPT = 128, HEAVY_AT_ONCE = 16;
+constexpr int HEAVY_STARTS = 16;                              // MIDI messages its loadbangs may send
 
 struct HeavyState {
   alignas(HeavyCtx) uint8_t object[HEAVY_COPIES][sizeof(HeavyCtx)];
@@ -59,14 +73,77 @@ struct HeavyState {
   int   notes;
   float key;                                                  // the last one struck: what a release names, and a pressure
   float bus[Modules::BUS_MAX];
+  uint32_t waiting[HEAVY_WAITING], waitingIn, waitingOut;     // MIDI messages for the patch, packed (Module.h)
+#if HEAVY_SENDS
+  uint32_t held[16][4];                                       // the notes it has on outside, by channel
+  uint16_t pedals;                                            // the channels where it holds the pedal (CC 64)
+  uint32_t starts[HEAVY_STARTS];                              // what its loadbangs sent: goes out when it plays
+  int      nStarts;
+  bool     making;                                            // create() runs: nothing goes out
+  uint8_t  byteStatus, byteA;                                 // [midiout]: bytes, one by one
+  int8_t   byteCount;                                         // its data bytes waiting
+#endif
   std::atomic<int> phase;                                     // 0 plays, 1 to be wiped, 2 wiped: the audio task takes it back
   alignas(8) uint8_t memory[HEAVY_ARENA];
   HeavyCtx* ctx(int i) { return reinterpret_cast<HeavyCtx*>(object[i]); }
 };
 
+#if HEAVY_SENDS
+/* OUT. What it turns on outside is remembered: its clear() turns it off. */
+void heavyEmit(HeavyState* s, int status, int a, int b) {
+  a = a < 0 ? 0 : a > 127 ? 127 : a;
+  b = b < 0 ? 0 : b > 127 ? 127 : b;
+  if (s->making) { if (s->nStarts < HEAVY_STARTS) s->starts[s->nStarts++] = (uint32_t)(status << 16 | a << 8 | b); return; }
+  const int kind = status & 0xF0, ch = status & 15;
+  const uint32_t bit = 1u << (a & 31);
+  if (kind == 0x90 && b) s->held[ch][a >> 5] |= bit;
+  else if (kind == 0x80 || kind == 0x90) s->held[ch][a >> 5] &= ~bit;
+  else if (kind == 0xB0 && a == 64) s->pedals = (uint16_t)(b >= 64 ? s->pedals | (1u << ch) : s->pedals & ~(1u << ch));
+  nidmi_midi_out(status, a, b);
+}
+void heavyRelease(HeavyState* s) {
+  for (int ch = 0; ch < 16; ch++) {
+    for (int w = 0; w < 4; w++)
+      for (int n = 0; s->held[ch][w]; n++)
+        if (s->held[ch][w] & (1u << n)) heavyEmit(s, 0x80 | ch, w * 32 + n, 0);
+    if (s->pedals & (1u << ch)) heavyEmit(s, 0xB0 | ch, 64, 0);
+  }
+  s->byteStatus = 0;
+  s->byteCount = 0;
+}
+/* A stream of bytes, as a MIDI cable carries it: running status, a real-time byte between two others. No SysEx. */
+void heavyByte(HeavyState* s, int v) {
+  if (v < 0 || v > 255) return;
+  if (v >= 0xF8) { heavyEmit(s, v, 0, 0); return; }
+  if (v >= 0x80) { s->byteStatus = (uint8_t)(v < 0xF0 ? v : 0); s->byteCount = 0; return; }
+  if (!s->byteStatus) return;
+  const int kind = s->byteStatus & 0xF0;
+  if (kind == 0xC0 || kind == 0xD0) { heavyEmit(s, s->byteStatus, v, 0); return; }
+  if (!s->byteCount) { s->byteA = (uint8_t)v; s->byteCount = 1; return; }
+  s->byteCount = 0;
+  heavyEmit(s, s->byteStatus, s->byteA, v);
+}
+void heavySends(HeavyState* s, uint32_t hash, const HvMessage* m) {
+  const int n = (int)msg_getNumElements(m);
+  int v[3] = {0, 0, 0};
+  for (int i = 0; i < 3 && i < n; i++) if (msg_isFloat(m, i)) v[i] = (int)msg_getFloat(m, i);
+  const int c3 = v[2] & 15, c2 = v[1] & 15;                   // the channel, 0 to 15 (past it, Pure Data's ports)
+  if (hash == HEAVY_NOTEOUT) heavyEmit(s, (v[1] > 0 ? 0x90 : 0x80) | c3, v[0], v[1]);
+  else if (hash == HEAVY_CTLOUT) heavyEmit(s, 0xB0 | c3, v[1], v[0]);
+  else if (hash == HEAVY_POLYTOUCHOUT) heavyEmit(s, 0xA0 | c3, v[1], v[0]);
+  else if (hash == HEAVY_PGMOUT) heavyEmit(s, 0xC0 | c2, v[0], 0);
+  else if (hash == HEAVY_TOUCHOUT) heavyEmit(s, 0xD0 | c2, v[0], 0);
+  else if (hash == HEAVY_BENDOUT) { const int b = v[0] < 0 ? 0 : v[0] > 16383 ? 16383 : v[0]; heavyEmit(s, 0xE0 | c2, b & 127, b >> 7); }
+  else if (hash == HEAVY_MIDIOUT) heavyByte(s, v[0]);
+}
+#endif
+
 void heavyHook(HeavyContextInterface* c, const char*, hv_uint32_t hash, const HvMessage* m) {
   HeavyState* s = static_cast<HeavyState*>(c->getUserData());
   if (!s || !hash || !msg_isFloat(m, 0)) return;
+#if HEAVY_SENDS
+  if (c == static_cast<HeavyContextInterface*>(s->ctx(0))) heavySends(s, hash, m);   // a mono effect is two: said once
+#endif
   for (int i = 0; i < (int)(sizeof(HEAVY_BUS_HASH) / sizeof(uint32_t)) && i < Modules::BUS_MAX; i++)
     if (HEAVY_BUS_HASH[i] == hash) s->bus[i] = msg_getFloat(m, 0);
 }
@@ -152,16 +229,44 @@ inline float heavyWhole(float v) { return (float)(int)(v + 0.5f); }
 void heavySendList(HeavyState* s, uint32_t hash, float a, float b) {
   if (hash) for (int i = 0; i < HEAVY_COPIES; i++) s->ctx(i)->sendMessageToReceiverV(hash, 0.0, "fff", (double)a, (double)b, 0.0);
 }
+void heavySendPair(HeavyState* s, uint32_t hash, float a, float b) {
+  if (hash) for (int i = 0; i < HEAVY_COPIES; i++) s->ctx(i)->sendMessageToReceiverV(hash, 0.0, "ff", (double)a, (double)b);
+}
 void heavySendMidi(HeavyState* s, int code, float v) {
   if (code >= 100) heavySendList(s, HEAVY_CTLIN, heavyWhole(HEAVY_SLIDE && code == 174 ? 127.0f * v : v), (float)(code - 100));
   else if (code == 1) {
     const float b = heavyMin(16383.0f, heavyWhole(8192.0f + 8192.0f * v));
-    if (HEAVY_BENDIN) s->ctx(0)->sendMessageToReceiverV(HEAVY_BENDIN, 0.0, "ff", (double)b, 0.0);
+    heavySendPair(s, HEAVY_BENDIN, b, 0.0f);
   } else if (code == 2) {
     const float p = heavyWhole(127.0f * v);
-    if (HEAVY_TOUCHIN) s->ctx(0)->sendMessageToReceiverV(HEAVY_TOUCHIN, 0.0, "ff", (double)p, 0.0);
+    heavySendPair(s, HEAVY_TOUCHIN, p, 0.0f);
     heavySendList(s, HEAVY_POLYTOUCHIN, p, s->key);
-  }
+  } else if (code == 3 && v >= 1.0f) heavySendPair(s, HEAVY_PGMIN, heavyWhole(v) - 1.0f, 0.0f);   // Heavy counts from 0
+}
+/* One message as it came: to the object of its kind, on its channel, and byte by byte to [midiin]. */
+void heavyHear(HeavyState* s, uint32_t m) {
+  const int status = (int)(m >> 16) & 255, a = (int)(m >> 8) & 127, b = (int)m & 127, kind = status & 0xF0;
+  const float ch = (float)(status & 15), fa = (float)a, fb = (float)b;
+  auto list = [&](uint32_t hash, float x, float y) {
+    if (hash) for (int i = 0; i < HEAVY_COPIES; i++) s->ctx(i)->sendMessageToReceiverV(hash, 0.0, "fff", (double)x, (double)y, (double)ch);
+  };
+  if (status >= 0xF8) heavySendPair(s, HEAVY_REALTIMEIN, (float)status, 0.0f);
+  else if (kind == 0x90) list(HEAVY_NOTEIN, fa, fb);
+  else if (kind == 0x80) list(HEAVY_NOTEIN, fa, 0.0f);
+  else if (kind == 0xA0) list(HEAVY_POLYTOUCHIN, fb, fa);
+  else if (kind == 0xB0) list(HEAVY_CTLIN, fb, fa);
+  else if (kind == 0xC0) heavySendPair(s, HEAVY_PGMIN, fa, ch);
+  else if (kind == 0xD0) heavySendPair(s, HEAVY_TOUCHIN, fa, ch);
+  else if (kind == 0xE0) heavySendPair(s, HEAVY_BENDIN, (float)(b << 7 | a), ch);
+  if (!HEAVY_MIDIIN) return;
+  const float port = status < 0xF0 ? ch : 0.0f;
+  heavySendPair(s, HEAVY_MIDIIN, (float)status, port);
+  if (status >= 0xF0) return;
+  heavySendPair(s, HEAVY_MIDIIN, fa, port);
+  if (kind != 0xC0 && kind != 0xD0) heavySendPair(s, HEAVY_MIDIIN, fb, port);
+}
+void heavySendWaiting(HeavyState* s) {
+  for (uint32_t k = 0; k < HEAVY_AT_ONCE && s->waitingOut != s->waitingIn; k++) heavyHear(s, s->waiting[s->waitingOut++ % HEAVY_WAITING]);
 }
 void heavySendSettings(HeavyState* s) {
   for (int i = 0; i < HEAVY_NP; i++)
@@ -211,6 +316,15 @@ void* HEAVY_MODULE::create(void* mem, int sampleRate, const Modules::Module& sel
   s->key = 60.0f;
   s->phase.store(0);
   for (float& b : s->bus) b = 0.0f;
+  s->waitingIn = s->waitingOut = 0;
+#if HEAVY_SENDS
+  memset(s->held, 0, sizeof(s->held));
+  s->pedals = 0;
+  s->nStarts = 0;
+  s->byteStatus = 0;
+  s->byteCount = 0;
+  s->making = true;
+#endif
   for (int i = 0; i < HEAVY_NP; i++) {
     s->first[i] = s->value[i] = i < self.paramCount ? self.params[i].def : 0.0f;
     s->dirty[i] = !HEAVY_CODE[i];                             // MIDI: nothing is heard before a message comes
@@ -235,6 +349,10 @@ void* HEAVY_MODULE::create(void* mem, int sampleRate, const Modules::Module& sel
   // A table that did not fit keeps its first size: said by arenaFailed (the importer), heard as a shorter delay.
   if (!ok) return nullptr;
   for (int i = 0; i < HEAVY_COPIES; i++) s->ctx(i)->emptyPipe();
+#if HEAVY_SENDS
+  s->making = false;
+#endif
+  s->phase.store(2);                                          // it starts at the first compute(), as after a clear
   return heavySave(s) ? s : nullptr;
 }
 bool HEAVY_MODULE::arenaFailed(void* h) { return static_cast<HeavyState*>(h)->arena.failed; }
@@ -249,6 +367,9 @@ void HEAVY_MODULE::compute(void* h, int frames, float** in, float** out) {
   if (phase == 2) {
     for (int i = 0; i < HEAVY_NP; i++) s->dirty[i] = s->value[i] != s->first[i];
     s->phase.store(0, std::memory_order_relaxed);
+#if HEAVY_SENDS
+    for (int i = 0; i < s->nStarts; i++) heavyEmit(s, (int)(s->starts[i] >> 16), (int)(s->starts[i] >> 8) & 255, (int)s->starts[i] & 255);
+#endif
   }
   for (int i = 0; i < HEAVY_COPIES; i++) s->ctx(i)->rebase();
   heavySendSettings(s);
@@ -257,6 +378,7 @@ void HEAVY_MODULE::compute(void* h, int frames, float** in, float** out) {
     const int n = frames - at < 128 ? frames - at : 128;
     float* i2[2] = {nullptr, nullptr};
     float* o2[2] = {out[0] + at, OUTS > 1 ? out[1] + at : nullptr};
+    if (HEAVY_RAW) heavySendWaiting(s);
     if (HEAVY_INS > 0) { i2[0] = in[0] + at; i2[1] = in[1] + at; }
     heavyRun(s, n, i2, o2);
 #if HEAVY_OUTS == 1 && HEAVY_COPIES == 1
@@ -268,6 +390,10 @@ void HEAVY_MODULE::compute(void* h, int frames, float** in, float** out) {
 void HEAVY_MODULE::clear(void* h) {
   HeavyState* s = static_cast<HeavyState*>(h);
   s->notes = 0;
+  s->waitingOut = s->waitingIn;
+#if HEAVY_SENDS
+  heavyRelease(s);
+#endif
   if (s->phase.load(std::memory_order_acquire) != 0) return;  // nothing has sounded since
   if (BACKGROUND) { s->phase.store(1, std::memory_order_release); return; }
   heavyRestore(s);
@@ -281,7 +407,14 @@ void HEAVY_MODULE::idle(void* h) {
 }
 void HEAVY_MODULE::set(void* h, uint8_t i, float v) {
   HeavyState* s = static_cast<HeavyState*>(h);
-  if (i >= HEAVY_NP || (s->value[i] == v && !s->dirty[i])) return;   // an unchanged value is no message
+  if (i >= HEAVY_NP) return;
+  if (HEAVY_CODE[i] == 10) {                                  // one message, each time
+    const uint32_t m = v >= 1.0f ? (uint32_t)v : 0, waits = s->waitingIn - s->waitingOut;
+    const bool off = (m >> 20) == 8 || ((m >> 20) == 9 && !(m & 127));
+    if ((m >> 16) >= 0x80 && waits < (off ? HEAVY_WAITING : HEAVY_WAITING - HEAVY_KEPT)) s->waiting[s->waitingIn++ % HEAVY_WAITING] = m;
+    return;
+  }
+  if (s->value[i] == v && !s->dirty[i]) return;               // an unchanged value is no message
   s->value[i] = v;
   s->dirty[i] = true;
 }

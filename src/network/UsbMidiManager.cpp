@@ -561,8 +561,11 @@ bool UsbMidiManager::traiterEntree(TickType_t attente, uint32_t budgetUs) {
                 case 0xE:    // pitch bend, 14 bits, LSB first (§222)
                     if (onPitchBend) onPitchBend(canal, (int16_t)((((int)o[3] & 0x7F) << 7 | (o[2] & 0x7F)) - 8192));
                     break;
+                case 0xF:    // one byte: the clock, start, continue, stop
+                    if (o[1] >= 0xF8 && onRealtime) onRealtime(o[1]);
+                    break;
                 default:
-                    break;   // horloge, SysEx : pas encore route
+                    break;   // SysEx : pas encore route
             }
             Chronos::traitementUsb.noter((uint32_t)esp_timer_get_time() - t0);
             MidiRest::giveWay();   // more than the scripts can take: late, but the board lives

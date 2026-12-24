@@ -6,6 +6,7 @@
 #include "utils/PinMapper.h"
 #include "midi/MidiRouter.h"
 #include "midi/DinMidi.h"
+#include "midi/ModuleMidi.h"
 #include "hardware/CvIo.h"
 #include "audio/AudioIn.h"
 #include "midi/CcMap.h"
@@ -1867,6 +1868,7 @@ void nidmi_begin() {
 
     // Initialiser MidiRouter (qui initialisera USB MIDI si activé et supporté)
     g_midiRouter.begin();
+    ModuleMidi::begin();
     /* The AMYboard's TRS MIDI (§348): after the USB MIDI input's queue, which it feeds. */
     DinMidi::begin();
     CvIo::begin();                  // the AMYboard's CV jacks (after the I2C bus is open)
@@ -1934,6 +1936,8 @@ void nidmi_begin() {
         [](uint8_t ch, int16_t bend) { g_midiRouter.bendEntrant(ch, bend); },
         [](uint8_t ch, uint8_t p)    { g_midiRouter.touchEntrant(ch, p); },
         [](uint8_t ch, uint8_t pgm)  { g_midiRouter.pgmEntrant(ch, pgm); });
+    /* The clock of another device, to the modules that hear it (a patch's [midirealtimein]): no script does. */
+    serverCore.usbMidi().setRealtimeHook([](uint8_t status) { AudioEngine::realtime(status); });
     /* A del(), a makenote(), a lag() go to the cue branch and the group of the link that set them
        aside (§221). */
     MappingEngine::onTag([](uint8_t tag) { g_midiRouter.emissionDifferee(tag); });
@@ -2117,6 +2121,7 @@ void nidmi_loop() {
     executerRepertoire();           // s("sys.compo")…, avant le transport (§186)
     if (upkeep) TransportNotes::service();   // a learnt note: written, announced (§215)
     executerTransport();            // ce que les scripts ont demandé (s("sys.nextcue")…, §181)
+    ModuleMidi::flush();            // what the modules send as MIDI
     Cues::boucle();                 // avance les cues minutées — la carte tient son propre temps
     nidmi_chrono("cues", tc); tc = nidmi_section("differe");
     if (upkeep) {

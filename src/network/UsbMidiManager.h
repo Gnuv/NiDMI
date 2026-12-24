@@ -42,6 +42,7 @@ public:
     typedef void (*HookNote)(uint8_t, uint8_t, uint8_t);
     typedef void (*HookCC)(uint8_t, uint8_t, uint8_t);
     typedef void (*HookBend)(uint8_t, int16_t);       // (channel, bend -8192..8191)
+    typedef void (*HookByte)(uint8_t);                // a real-time byte: 0xF8 the clock, 0xFA start…
     typedef void (*HookValue)(uint8_t, uint8_t);      // (channel, pressure | program)
 
 private:
@@ -63,6 +64,7 @@ private:
     HookBend  onPitchBend = nullptr;     // the other messages of a controller (§222)
     HookValue onChannelPressure = nullptr;
     HookValue onProgramChange = nullptr;
+    HookByte  onRealtime = nullptr;
     
 public:
     UsbMidiManager();
@@ -107,6 +109,8 @@ public:
     void setOtherInputHooks(HookBend bend, HookValue pressure, HookValue program) {
         onPitchBend = bend; onChannelPressure = pressure; onProgramChange = program;
     }
+
+    void setRealtimeHook(HookByte realtime) { onRealtime = realtime; }
 
     // État de connexion
     bool isConnected() const;

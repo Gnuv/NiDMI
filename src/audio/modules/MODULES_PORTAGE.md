@@ -224,11 +224,17 @@ livré avec lui ; le code qu'il tire du patch repose sur un runtime ISC. Ce que 
 - **le son** : `[adc~ 1 2]` et `[dac~ 1 2]`. Un patch à une entrée et une sortie est joué deux fois, une par côté ;
 - **les réglages du rack** : `[r cutoff @hv_param 20 20000 1200]` — minimum, maximum, défaut ; 32 au plus, contrôleurs MIDI compris ;
 - **un instrument** : aucun `[adc~]`, un `[notein]`, UNE voix, qui retombe au silence (vélocité 0). La carte en joue plusieurs ;
-- **le jeu**, par les objets MIDI de Pure Data, sans numéro de canal (c'est celui de la piste) : dans un instrument, `[notein]`, `[bendin]`
-  (0 à 16383, 8192 au repos), `[touchin]` et `[polytouchin]` (la pression de SA note), `[ctlin 74]` (le glissé de sa voix, MPE) ; partout,
-  `[ctlin 1]` — le numéro écrit dans l'objet. Un contrôleur prend une des 12 lignes de la table CC de la composition. Dans `module.json`, ces
-  entrées sont des paramètres marqués `midi` (et `cc`) : sur la ligne de cue, à leur place, jamais dans le rack. `[noteout]`,
-  `[ctlout]`… ne vont nulle part, `[pgmin]`, `[midiin]` et `[midirealtimein]` ne reçoivent rien : averti ;
+- **le jeu**, par les objets MIDI de Pure Data, TOUTE la liste de Heavy : `[notein]`, `[ctlin]`, `[bendin]` (0 à 16383, 8192 au repos),
+  `[pgmin]` (1 à 128), `[touchin]`, `[polytouchin]`, `[midiin]`, `[midirealtimein]`, et `[noteout]`, `[ctlout]`, `[bendout]` (−8192 à 8191),
+  `[pgmout]`, `[touchout]`, `[polytouchout]`, `[midiout]`. Deux façons d'être joué, déduites du patch :
+  - **par voix** : un instrument qui n'emploie que `[notein]`, `[bendin]`, `[touchin]`, `[polytouchin]`, `[pgmin]` et `[ctlin N]`, sans numéro
+    de canal. La carte en joue une instance par note ; pression, bend et CC 74 sont ceux de SA note. Dans `module.json`, ces entrées sont des
+    paramètres marqués `midi` (et `cc`) : sur la ligne de cue, jamais dans le rack. Un `[ctlin N]` prend une des 12 lignes de la table CC ;
+  - **en une instance**, comme dans Pure Data : tout effet qui a un objet MIDI, et tout instrument qui emploie une sortie, `[midiin]`,
+    `[midirealtimein]`, `[ctlin]` sans numéro, ou un canal (`[notein 3]`). Il tourne toujours et reçoit les MESSAGES EUX-MÊMES (ci-dessous) :
+    ceux de son groupe, après les scripts ; un instrument, ceux du canal de sa piste. Un accord est alors l'affaire du patch ;
+- **ce qu'il envoie** sort par les sorties MIDI de la carte (USB, TRS, RTP, Bluetooth), jamais vers ses propres instruments. Une note ou une
+  pédale laissée est relâchée par la carte quand le bloc s'en va ou au STOP. Pas de SysEx ;
 - **ce qu'il dit aux scripts** : `[s niveau @hv_param 0 1 0]` → `r("<id>.niveau")`, sur la carte seulement (le navigateur ne le
   dit pas encore) ;
 - **ses abstractions** : à côté du patch, ou dans les dossiers de `--paths`. Elles voyagent avec lui.
@@ -240,6 +246,14 @@ attente au plus par `[delay]` ou `[pipe]`, le neuvième est perdu.
 Unités, échelles (`"scale": "log"`), libellés et façade s'écrivent à la main dans `module.json` ; un réimport les garde.
 **Un patch qu'on essaie, on ne le range pas ici** : le moteur « Pure Data » de l'app le compile, le joue et le met à jour à chaque sauvegarde
 (`--dir <dossier>` : le module, son banc et son external, hors de ce dépôt). Un tel patch peut sonner sans rien recevoir : averti, pas refusé.
+
+**Un bang ne refait pas un calcul** (`[+]`, `[*]`…) dans Heavy : lui redonner le nombre par un `[f]`.
+
+**Pour tout module C++ : le MIDI lui-même.** Un paramètre d'id `midi` (`Modules::MIDI_PARAM`, `"midi": true`, 0 à 16777215) reçoit par
+`set()` chaque message que son bloc entend, un par appel, tassé (`status << 16 | a << 8 | b`, `Modules::midiPacked`) ; un instrument qui l'a
+est joué en une instance (`"voices": {"def": 1, "max": 1}`), sans `note()`. `program` est, comme `pressure`, donné à qui le déclare (1 à 128, 0 :
+aucun). `extern "C" void nidmi_midi_out(int status, int a, int b)` (`Imports.cpp`) envoie un message, depuis `compute()` ou `clear()`. Ni
+l'ABI ni la structure du contrat ne changent : les externals déjà construits restent bons ; un external qui ENVOIE du MIDI exige ce firmware.
 
 L'adaptateur est dans `scripts/modules/heavy/` (`HeavyAdapter.h` dit ce qu'il remplace et pourquoi). Son banc, dans le
 dépôt app, le compare au moteur d'origine de Heavy : `bash hardware/bench/heavy/heavy_test.sh` ; dans le navigateur :

@@ -163,6 +163,9 @@ public:
     void sendStart() override;
     void sendStop() override;
     void sendContinue() override;
+    /** One message to the outputs only (USB, TRS, RTP, Bluetooth), not to the card's own instruments: a module's
+     *  (ModuleMidi). Status 0x80-0xEF, or a real-time byte (clock, start, continue, stop). The loop only. */
+    void sendOutside(uint8_t status, uint8_t a, uint8_t b);
 
     void enableRtpMidi(bool enabled);
     void enableOsc(bool enabled);

@@ -231,13 +231,15 @@ void onWsEvent(AsyncWebSocket *server, AsyncWebSocketClient *client, AwsEventTyp
         if (message.startsWith("MIDI:")) {
             int status, a, b;
             if (sscanf(message.c_str() + 5, "%3d,%3d,%3d", &status, &a, &b) != 3 ||
-                status < 0x80 || status >= 0xF0 || a < 0 || a > 127 || b < 0 || b > 127) return;
+                status < 0x80 || (status >= 0xF0 && status < 0xF8) || a < 0 || a > 127 || b < 0 || b > 127) return;
+            if (status >= 0xF8) { AudioEngine::realtime((uint8_t)status); return; }
             const uint8_t c = (uint8_t)((status & 15) + 1);
             switch (status & 0xF0) {
             case 0x80: g_midiRouter.noteEntrante(c, a, b, true); break;
             case 0x90: g_midiRouter.noteEntrante(c, a, b, b == 0); break;
             case 0xA0: g_midiRouter.polytouchEntrant(c, a, b); break;
             case 0xB0: g_midiRouter.ccEntrant(c, a, b); break;
+            case 0xC0: g_midiRouter.pgmEntrant(c, a); break;
             case 0xD0: g_midiRouter.touchEntrant(c, a); break;
             case 0xE0: g_midiRouter.bendEntrant(c, (int16_t)((b << 7 | a) - 8192)); break;
             }

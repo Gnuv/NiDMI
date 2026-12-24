@@ -62,6 +62,8 @@ struct Voice {
   uint32_t age = 0;
 };
 
+constexpr uint8_t EXPRS = 5;      // the parameters the MIDI sets by itself (EXPR_ID)
+
 /* THE PLACE OF ONE INSTRUMENT: its voices' DSP per kind (allocated by a writer, never freed) and
  * what the audio task ran there last (another block starts from silence). */
 struct Unit {
@@ -72,7 +74,7 @@ struct Unit {
   float    gainNow = 0.0f;
   uint32_t clock = 0;
   uint8_t  limit = VOICES_MAX;    // the voices the guard leaves it, until the next cue (§383)
-  int8_t   expr[3] = {-1, -1, -1};  // its module's "pressure", "bend", "slide" parameters, -1 none (§459, §462)
+  int8_t   expr[EXPRS] = {-1, -1, -1, -1, -1};  // its module's "pressure", "bend", "slide", "program", "midi" parameters, -1 none
   float    chanBend[17] = {};       // each channel's last pitch bend, -1..1: a note struck on it starts there
   float    chanSlide[17] = {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1};
 };
@@ -80,10 +82,13 @@ struct Unit {
 /* THE EXPRESSIONS OF A NOTE (§459, §462): parameters a module names "pressure", "bend" and "slide" are set VOICE BY
  * VOICE — the pressure of its note, the pitch bend and the CC 74 of its channel (MPE gives each note its own channel;
  * a keyboard on one channel bends all its notes together). */
-enum Expr : uint8_t { PRESSURE = 0, BEND = 1, SLIDE = 2 };
-const char* const EXPR_ID[3] = {"pressure", "bend", "slide"};
-void exprParamsOf(const Modules::Module* m, int8_t (&e)[3]) {
-  for (uint8_t j = 0; j < 3; j++) {
+enum Expr : uint8_t { PRESSURE = 0, BEND = 1, SLIDE = 2, PROGRAM = 3, MIDI = 4 };
+/* Two more, for every voice alike: "program", the program change heard (1 to 128, 0: none yet), and "midi", THE MESSAGES
+ * THEMSELVES (Module.h, midiPacked): a module that has it is played as ONE instance, always running, that hears all its
+ * block hears — its notes too, never note() — as a patch does in Pure Data. */
+const char* const EXPR_ID[EXPRS] = {"pressure", "bend", "slide", "program", Modules::MIDI_PARAM};
+void exprParamsOf(const Modules::Module* m, int8_t (&e)[EXPRS]) {
+  for (uint8_t j = 0; j < EXPRS; j++) {
     e[j] = -1;
     for (uint8_t k = 0; m && k < m->paramCount; k++) if (!strcmp(m->params[k].id, EXPR_ID[j])) { e[j] = (int8_t)k; break; }
   }
@@ -98,7 +103,15 @@ inline float exprValue(const Entry& x, const Voice& v, uint8_t j, int8_t k) {
 inline void setExpr(const Modules::Module* m, const Unit& un, const Entry& x, const Voice& v, void* d, uint8_t j) {
   if (d && un.expr[j] >= 0) m->set(d, (uint8_t)un.expr[j], exprValue(x, v, j, un.expr[j]));
 }
-inline bool isExpr(const Unit& un, uint8_t k) { return un.expr[0] == (int8_t)k || un.expr[1] == (int8_t)k || un.expr[2] == (int8_t)k; }
+inline bool isExpr(const Unit& un, uint8_t k) {
+  for (const int8_t e : un.expr) if (e == (int8_t)k) return true;
+  return false;
+}
+/* A unit is left: a module that may hold notes outside (Module.h, nidmi_midi_out) lets them go. */
+inline void leave(Unit& un) {
+  const Modules::Module* m = un.expr[MIDI] >= 0 ? moduleOf(un.kind) : nullptr;
+  if (m && un.dsp[un.kind - 1][0]) m->clear(un.dsp[un.kind - 1][0]);
+}
 
 struct Slot {
   Set               posted;
@@ -414,8 +427,10 @@ void beginBlock(uint8_t slot) {
     Unit& un = s->unit[u];
     const Entry& x = s->running.e[u];
     const Modules::Module* m = moduleOf(x.kind);
-    if (!m) { if (un.kind != NONE) silence(un); continue; }
-    if (un.kind != x.kind || un.bloc != x.bloc) {          // another block here: from silence
+    if (!m) { if (un.kind != NONE) { leave(un); silence(un); } continue; }
+    const bool fresh = un.kind != x.kind || un.bloc != x.bloc;
+    if (fresh) {                                           // another block here: from silence
+      if (un.kind != NONE) leave(un);
       for (uint8_t i = 0; i < VOICES_MAX; i++) if (un.dsp[x.kind - 1][i]) m->clear(un.dsp[x.kind - 1][i]);
       silence(un);
       un.kind = x.kind;
@@ -423,9 +438,11 @@ void beginBlock(uint8_t slot) {
       un.gainNow = x.gain;
     }
     exprParamsOf(m, un.expr);
+    if (un.expr[MIDI] >= 0 && un.limit) un.v[0].open = un.v[0].sounding = true;   // it runs, played or not (the guard's cut stays)
     for (uint8_t i = 0; i < x.voices; i++) {
       void* d = un.dsp[x.kind - 1][i];
       if (!d) continue;
+      if (fresh && un.expr[PROGRAM] >= 0) m->set(d, (uint8_t)un.expr[PROGRAM], 0.0f);
       for (uint8_t k = 0; k < m->paramCount; k++) if (!isExpr(un, k)) m->set(d, k, x.p[k]);
       for (uint8_t j = 0; j < 3; j++) setExpr(m, un, x, un.v[i], d, j);   // what each voice's note says is kept
     }
@@ -443,7 +460,7 @@ void note(uint8_t slot, uint8_t group, uint8_t channel, uint8_t n, uint8_t veloc
     const Entry& x = s->running.e[u];
     Unit& un = s->unit[u];
     const Modules::Module* m = moduleOf(x.kind);
-    if (!m || un.kind != x.kind) continue;
+    if (!m || un.kind != x.kind || un.expr[MIDI] >= 0) continue;            // it hears messages (message())
     if (group != AudioEngine::GROUP_ALL && x.group != group) continue;       // another group's (§221)
     if (x.channel && channel && x.channel != channel) continue;               // its track's channel (§210)
     if (velocity == 0) {
@@ -495,7 +512,7 @@ void note(uint8_t slot, uint8_t group, uint8_t channel, uint8_t n, uint8_t veloc
 
 void expression(uint8_t slot, uint8_t group, uint8_t channel, uint8_t n, uint8_t kind, float value) {
   Slot* s = slotOf(slot);
-  if (!s || kind > SLIDE) return;
+  if (!s || kind > PROGRAM) return;
   if (channel > 16) channel = 0;
   for (uint8_t u = 0; u < PER_SLOT; u++) {
     const Entry& x = s->running.e[u];
@@ -508,6 +525,10 @@ void expression(uint8_t slot, uint8_t group, uint8_t channel, uint8_t n, uint8_t
     if (kind == BEND)  { if (channel) un.chanBend[channel] = value;  else for (float& b : un.chanBend) b = value; }
     if (kind == SLIDE) { if (channel) un.chanSlide[channel] = value; else for (float& c : un.chanSlide) c = value; }
     if (un.expr[kind] < 0) continue;
+    if (kind == PROGRAM) {                                               // the block's: its silent voices too
+      for (uint8_t i = 0; i < x.voices; i++) if (void* d = un.dsp[x.kind - 1][i]) m->set(d, (uint8_t)un.expr[PROGRAM], value);
+      continue;
+    }
     for (uint8_t i = 0; i < x.voices; i++) {
       Voice& v = un.v[i];
       if (v.fading || !v.sounding) continue;
@@ -520,6 +541,27 @@ void expression(uint8_t slot, uint8_t group, uint8_t channel, uint8_t n, uint8_t
       setExpr(m, un, x, v, un.dsp[x.kind - 1][i], kind);
     }
   }
+}
+
+void message(uint8_t slot, uint8_t group, uint8_t channel, uint8_t status, uint8_t a, uint8_t b) {
+  Slot* s = slotOf(slot);
+  if (!s) return;
+  for (uint8_t u = 0; u < PER_SLOT; u++) {
+    const Entry& x = s->running.e[u];
+    const Unit& un = s->unit[u];
+    if (un.expr[MIDI] < 0 || un.kind == NONE || un.kind != x.kind) continue;
+    if (group != AudioEngine::GROUP_ALL && x.group != group) continue;
+    if (x.channel && channel && x.channel != channel) continue;
+    const Modules::Module* m = moduleOf(x.kind);
+    if (void* d = m ? un.dsp[x.kind - 1][0] : nullptr) m->set(d, (uint8_t)un.expr[MIDI], Modules::midiPacked(status, a, b));
+  }
+}
+
+bool hearsMidi(uint8_t slot) {
+  const Slot* s = slotOf(slot);
+  if (!s) return false;
+  for (const Unit& un : s->unit) if (un.kind != NONE && un.expr[MIDI] >= 0) return true;
+  return false;
 }
 
 uint32_t bloc(uint8_t slot, uint8_t i) {

@@ -277,6 +277,51 @@ void MidiRouter::sendKeyPressure(uint8_t channel, uint8_t note, uint8_t pressure
     #endif
 }
 
+void MidiRouter::sendOutside(uint8_t status, uint8_t a, uint8_t b) {
+    noterTrafic();
+    const uint8_t ch = (uint8_t)((status & 0x0F) + 1);
+    const int bend = ((int)b << 7 | a) - 8192;
+    const bool usb = usbMidiEnabled && serverCore.usbMidi().isSupported();
+    auto& u = serverCore.usbMidi();
+    switch (status < 0xF0 ? status & 0xF0 : status) {
+        case 0x90: if (b) {
+                       if (rtpEnabled) deposerRtp(RtpNoteOn, ch, a, b);
+                       if (bluetoothEnabled) serverCore.bluetooth().sendNoteOn(ch, a, b);
+                       if (usb) u.sendNoteOn(ch, a, b);
+                       break;
+                   }
+                   [[fallthrough]];
+        case 0x80: if (rtpEnabled) deposerRtp(RtpNoteOff, ch, a, 0);
+                   if (bluetoothEnabled) serverCore.bluetooth().sendNoteOff(ch, a, 0);
+                   if (usb) u.sendNoteOff(ch, a, 0);
+                   break;
+        case 0xA0: if (rtpEnabled) deposerRtp(RtpPoly, ch, a, b);
+                   if (usb) u.sendKeyPressure(ch, a, b);
+                   break;
+        case 0xB0: if (rtpEnabled) deposerRtp(RtpCc, ch, a, b);
+                   if (bluetoothEnabled) serverCore.bluetooth().sendControlChange(ch, a, b);
+                   if (usb) u.sendControlChange(ch, a, b);
+                   break;
+        case 0xC0: if (rtpEnabled) deposerRtp(RtpPgm, ch, a);
+                   if (bluetoothEnabled) serverCore.bluetooth().sendProgramChange(ch, a);
+                   if (usb) u.sendProgramChange(ch, a);
+                   break;
+        case 0xD0: if (rtpEnabled) deposerRtp(RtpTouch, ch, a);
+                   if (usb) u.sendAftertouch(ch, a);
+                   break;
+        case 0xE0: if (rtpEnabled) deposerRtp(RtpBend, ch, 0, 0, (int16_t)bend);
+                   if (bluetoothEnabled) serverCore.bluetooth().sendPitchBend(ch, bend);
+                   if (usb) u.sendPitchBend(ch, bend);
+                   break;
+        case 0xF8: if (rtpEnabled) deposerRtp(RtpHorloge);  if (usb) u.sendClock();    break;
+        case 0xFA: if (rtpEnabled) deposerRtp(RtpStart);    if (usb) u.sendStart();    break;
+        case 0xFB: if (rtpEnabled) deposerRtp(RtpContinue); if (usb) u.sendContinue(); break;
+        case 0xFC: if (rtpEnabled) deposerRtp(RtpStop);     if (usb) u.sendStop();     break;
+        default: return;
+    }
+    DinMidi::send(status, a, b);   // the TRS (§348)
+}
+
 void MidiRouter::sendClock() {
     if (rtpEnabled) {
         deposerRtp(RtpHorloge);
@@ -569,7 +614,7 @@ void MidiRouter::_messageDesGroupes(const Message& m, AudioEngine::Pour seul) {
     }
     /* A CC — out of the chain, or made of the message — goes to its group (learnt CCs, kits);
      * the components see it once. A pressure, a pitch bend and a CC 74 that came out also go to the instrument
-     * modules of its group that read them, voice by voice (§459, §462); a program plays nothing. */
+     * modules of its group that read them, voice by voice (§459, §462); a program, to those that read one. */
     bool composants = true;
     for (uint8_t i = 0; i < nIssues; i++) {
         const Issue& x = issues[i];
@@ -587,6 +632,8 @@ void MidiRouter::_messageDesGroupes(const Message& m, AudioEngine::Pour seul) {
             AudioEngine::touch(x.m.c, x.m.a, x.m.b, x.pour, x.groupe);
         else if (x.passe && x.m.type == MappingEngine::Evenement::Touch)
             AudioEngine::touch(x.m.c, AudioEngine::TOUCH_CHANNEL, x.m.a, x.pour, x.groupe);
+        else if (x.passe && x.m.type == MappingEngine::Evenement::Pgm)
+            AudioEngine::program(x.m.c, x.m.a, x.pour, x.groupe);
     }
 }
 
@@ -638,6 +685,7 @@ void MidiRouter::appliquerCc(uint8_t c, uint8_t n, uint8_t v, AudioEngine::Pour 
     //     pedale de charley au CC4 choisit le son ouvert ou ferme). Un octet
     //     range, rien n'attend, rien ne se perd. Les kits de la cue `pour`, du groupe.
     AudioEngine::controleKits(n, v, pour, groupe);
+    AudioEngine::controller(c, n, v, pour, groupe);   // the modules that hear the messages (Module.h, MIDI_PARAM)
     // 4. Composants : comportement historique, conserve tel quel — une fois.
     if (dela && composants) g_componentManager.handleMidiControlChange(c, n, v);
 }

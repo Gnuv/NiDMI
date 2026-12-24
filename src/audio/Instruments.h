@@ -68,6 +68,10 @@ void note(uint8_t slot, uint8_t group, uint8_t channel, uint8_t note, uint8_t ve
  * A voice remembers the channel its note came on: with MPE, every note has its own; channel 0 reaches them all. The
  * bend and the slide of a channel are kept: a note struck on it later starts with them. */
 void expression(uint8_t slot, uint8_t group, uint8_t channel, uint8_t note, uint8_t kind, float value);
+/* One MIDI message as it is (Module.h, midiPacked) for the modules of `group` that hear them all; channel 0: none
+ * (the clock). hearsMidi: does one run in that slot. */
+void message(uint8_t slot, uint8_t group, uint8_t channel, uint8_t status, uint8_t a, uint8_t b);
+bool hearsMidi(uint8_t slot);
 /* The slot's instrument `i` (0..PER_SLOT-1): its block, 0 if none. */
 uint32_t bloc(uint8_t slot, uint8_t i);
 /* Its voices rendered and ADDED into l/r, glided from gain × e0 by de a sample (its block's

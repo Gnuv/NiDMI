@@ -138,7 +138,7 @@ void IRAM_ATTR sondeTic() {
 // `sorte` CLIP (§196) : jouer le clip `clip` de la play list du bloc `bloc`,
 // demande hors du clavier (l'ecoute de l'inspecteur) — par la meme file, pour
 // que seule la tache audio touche aux voix des listes.
-constexpr uint8_t SORTE_NOTE = 0, SORTE_CLIP = 1;
+constexpr uint8_t SORTE_NOTE = 0, SORTE_CLIP = 1, SORTE_MIDI = 2;   // MIDI: a message as it is, for the modules that hear them all (Module.h, MIDI_PARAM): its status in `clip`, its data in `note` and `velo`
 /* `canal`: the MIDI channel the note came on, 1..16 (0: none said — the test tone,
  * the app's socket). Each instrument listens to ITS track's channel (§210). */
 /* `slots`: the cue slots it is for, a bit each (§212) — resolved when it is deposited. */
@@ -147,7 +147,7 @@ struct Evenement { uint8_t note; uint8_t velo; uint8_t sorte; uint8_t clip; uint
 static inline bool _ecoute(uint8_t veut, uint8_t vient) { return !veut || !vient || veut == vient; }
 /* THE EXPRESSIONS (§459, §462): the last pressure of each note, the last bend and slide of each channel, taken by
  * the audio task at the start of its block. Full (32 at once in one block), one is dropped and counted — never a
- * note. `kind`: Instruments::expression's (0 pressure, 1 bend, 2 slide). */
+ * note. `kind`: Instruments::expression's (0 pressure, 1 bend, 2 slide, 3 program + 1). */
 struct Touch { uint8_t kind, canal, note, slots, group; float value; };
 constexpr uint8_t TOUCHES_MAX = 32;
 static Touch touches[TOUCHES_MAX];
@@ -358,7 +358,7 @@ static void _applyTouches() {
     for (uint8_t s = 0; s < CUE_SLOTS; s++) {
       if (!(touch.slots & (1u << s))) continue;
       Instruments::expression(s, touch.group, touch.canal, touch.note, touch.kind, touch.value);
-      if (touch.kind == 1) continue;
+      if (touch.kind == 1 || touch.kind == 3) continue;
       const CueSlot& c = slots[s];
       for (uint8_t k = 0; k < KITS_PER_SLOT; k++) {
         const int8_t kit = c.kit[k];
@@ -1279,6 +1279,14 @@ void appliquer(const Evenement& e) {
   // Sans play, le clavier ne doit rien produire — regle demandee explicitement.
   // Ouverture par ouvrirSon() (PLAY), fermeture par couperSon() (STOP).
   if (e.sorte == SORTE_CLIP) { _clipDemande(e.bloc, e.clip); return; }   // §196
+  /* the messages themselves, notes included, in the order they came */
+  const uint8_t status = e.sorte == SORTE_MIDI ? e.clip : (uint8_t)((e.velo ? 0x90 : 0x80) | (e.canal ? (e.canal - 1) & 15 : 0));
+  for (uint8_t s = 0; s < CUE_SLOTS; s++)
+    if (e.slots & (1u << s)) {
+      Instruments::message(s, e.group, e.canal, status, e.note, e.velo);
+      Effects::message(s, e.group, status, e.note, e.velo);
+    }
+  if (e.sorte == SORTE_MIDI) return;
   if (lecteurPret()) {
     /* EACH INSTRUMENT ON ITS TRACK'S CHANNEL (§210), as in the browser: the
      * lists (a note picks the clip of each armed list), the instrument modules, the
@@ -2193,12 +2201,33 @@ static void _express(uint8_t kind, uint8_t canal, uint8_t note, float value, Pou
   portEXIT_CRITICAL(&touchMux);
 }
 
+/* A message as it is, by the notes' own queue (never lost, in order) — only when a module of those cues hears them. */
+static void _message(uint8_t status, uint8_t canal, uint8_t a, uint8_t b, Pour pour, uint8_t group) {
+  if (!demarre) return;
+  const uint8_t m = _masque(pour);
+  bool heard = false;
+  for (uint8_t s = 0; s < CUE_SLOTS && !heard; s++) heard = (m & (1u << s)) && (Instruments::hearsMidi(s) || Effects::midiGroups(s));
+  if (!heard) return;
+  if (status < 0xF0) status |= canal ? (canal - 1) & 15 : 0;
+  deposerEvenement(Evenement{a, b, SORTE_MIDI, status, 0, canal, m, group});
+}
+void controller(uint8_t canal, uint8_t cc, uint8_t value, Pour pour, uint8_t group) { _message(0xB0, canal, cc & 127, value & 127, pour, group); }
+void program(uint8_t canal, uint8_t number, Pour pour, uint8_t group) {
+  _express(3, canal, 0, (float)((number & 127) + 1), pour, group);
+  _message(0xC0, canal, number & 127, 0, pour, group);
+}
+void realtime(uint8_t status) { _message(status, 0, 0, 0, Pour::TOUS, GROUP_ALL); }
+
 void touch(uint8_t canal, uint8_t note, uint8_t pressure, Pour pour, uint8_t group) {
   _express(0, canal, note, (float)(pressure & 0x7F) / 127.0f, pour, group);
+  if (note == TOUCH_CHANNEL) _message(0xD0, canal, pressure & 127, 0, pour, group);
+  else                       _message(0xA0, canal, note & 127, pressure & 127, pour, group);
 }
 void bend(uint8_t canal, int bend, Pour pour, uint8_t group) {
   const float b = (float)(bend < -8192 ? -8192 : bend > 8191 ? 8191 : bend) / 8192.0f;
   _express(1, canal, 0, b, pour, group);
+  const uint16_t w = (uint16_t)(b * 8192.0f + 8192.5f);
+  _message(0xE0, canal, w & 127, (w >> 7) & 127, pour, group);
 }
 void slide(uint8_t canal, uint8_t value, Pour pour, uint8_t group) {
   _express(2, canal, 0, (float)(value & 0x7F) / 127.0f, pour, group);
@@ -2223,7 +2252,7 @@ uint32_t instrumentGroups() {
     const CueSlot& c = slots[s];
     if (c.clavier.nom[0]) m |= 1u << _groupOf(c, c.clavier.bloc);
     for (const int8_t kit : c.kit) if (kit >= 0) m |= 1u << _groupOf(c, SfzStore::blocId((uint8_t)kit));
-    m |= Instruments::groups(s);                                        // §378
+    m |= Instruments::groups(s) | Effects::midiGroups(s);               // §378
     if (banques) {
       const Banque& b = banques[banqueActive];
       for (uint8_t li = 0; li < b.n; li++) if (b.listes[li].slot == s) m |= 1u << _groupOf(c, b.listes[li].bloc);

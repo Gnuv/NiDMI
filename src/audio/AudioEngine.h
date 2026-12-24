@@ -144,6 +144,11 @@ void touch(uint8_t canal, uint8_t note, uint8_t pressure, Pour pour = Pour::TOUS
  * MPE, of that note), by the same table: modules that name a "bend" or a "slide" parameter. */
 void bend(uint8_t canal, int bend, Pour pour = Pour::TOUS, uint8_t group = GROUP_ALL);
 void slide(uint8_t canal, uint8_t value, Pour pour = Pour::TOUS, uint8_t group = GROUP_ALL);
+/* The rest of MIDI, for the modules that hear it (Module.h, MIDI_PARAM; a "program" parameter): a controller, a program
+ * change, a real-time byte (0xF8 the clock, 0xFA start…). By the notes' queue, in order; nothing when no module hears. */
+void controller(uint8_t canal, uint8_t cc, uint8_t value, Pour pour = Pour::TOUS, uint8_t group = GROUP_ALL);
+void program(uint8_t canal, uint8_t number, Pour pour = Pour::TOUS, uint8_t group = GROUP_ALL);
+void realtime(uint8_t status);
 /* The group of each instrument block of a cue, in its slot (at most GROUPS_PER_SLOT) — posted
  * before the slot arrives (§238). */
 constexpr uint8_t GROUPS_PER_SLOT = 24;   // §431: eight instrument modules a cue, kits, lists, the keyboard

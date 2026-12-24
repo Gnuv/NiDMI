@@ -96,6 +96,10 @@ extern "C" const void* nidmi_inst_data(uint32_t* bytes) {
   return d;
 }
 
+/* What a module sends as MIDI (Module.h): counted. */
+static long g_sent = 0;
+extern "C" void nidmi_midi_out(int, int, int) { g_sent++; }
+
 static const int N = 128, SR = 48000;
 static float inL[N], inR[N], outL[N], outR[N];
 static unsigned rng = 22222;
@@ -140,6 +144,16 @@ static float at(const Param& p, float f) {
 /* AN INSTRUMENT'S VOICE (§378): notes across the keyboard and the velocities, held then released,
  * every parameter swept and jumped WHILE a note sounds; after the release, does it fall silent? */
 static float hz(int note) { return 440.0f * std::pow(2.0f, (note - 69) / 12.0f); }
+/* A module that hears the messages themselves (Module.h, MIDI_PARAM) is given its notes so. */
+static void play(void* h, float freq, float gate, float gain) {
+  for (int k = 0; k < M.paramCount; k++)
+    if (!std::strcmp(M.params[k].id, MIDI_PARAM)) {
+      const int n = (int)(69.5f + 12.0f * std::log2(freq / 440.0f));
+      M.set(h, k, midiPacked(gate > 0 ? 0x90 : 0x80, (uint8_t)n, gate > 0 ? (uint8_t)(gain * 127.0f) : 0));
+      return;
+    }
+  M.note(h, freq, gate, gain);
+}
 static int voice(void* h) {
   Stat sweep, jumps, tail, cleared, silence;
   const int notes[] = {0, 36, 60, 69, 96, 127};
@@ -148,24 +162,24 @@ static int voice(void* h) {
       for (int j = 0; j < M.paramCount; j++) M.set(h, j, M.params[j].def);
       if (M.paramCount) M.set(h, k, at(M.params[k], step / 8.0f));
       const int n = notes[step % 6];
-      M.note(h, hz(n), 1.0f, step % 2 ? 1.0f : 0.3f);
+      play(h, hz(n), 1.0f, step % 2 ? 1.0f : 0.3f);
       run(h, 40, 2, sweep);
-      M.note(h, hz(n), 0.0f, 0.0f);
+      play(h, hz(n), 0.0f, 0.0f);
       run(h, 40, 2, sweep);
     }
-    M.note(h, hz(60), 1.0f, 1.0f);
+    play(h, hz(60), 1.0f, 1.0f);
     for (int b = 0; b < 200 && M.paramCount; b++) { M.set(h, k, (b & 1) ? M.params[k].hi : M.params[k].lo); run(h, 1, 2, jumps); }
-    M.note(h, hz(60), 0.0f, 0.0f);
+    play(h, hz(60), 0.0f, 0.0f);
     if (M.paramCount) M.set(h, k, M.params[k].def);
   }
   for (int j = 0; j < M.paramCount; j++) M.set(h, j, M.params[j].def);
   for (int r = 0; r < 20; r++) {        // fast notes: retriggers, the last one held
-    M.note(h, hz(48 + r), 1.0f, 1.0f); run(h, 2, 2, tail);
-    M.note(h, hz(48 + r), 0.0f, 0.0f); run(h, 1, 2, tail);
+    play(h, hz(48 + r), 1.0f, 1.0f); run(h, 2, 2, tail);
+    play(h, hz(48 + r), 0.0f, 0.0f); run(h, 1, 2, tail);
   }
-  M.note(h, hz(60), 1.0f, 1.0f);
+  play(h, hz(60), 1.0f, 1.0f);
   run(h, 400, 2, tail);
-  M.note(h, hz(60), 0.0f, 0.0f);
+  play(h, hz(60), 0.0f, 0.0f);
   run(h, 3750, 2, silence);            // 10 s after the release: finite, normal — and silent?
   Stat last;
   run(h, 40, 2, last);

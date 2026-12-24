@@ -49,6 +49,7 @@ struct Unit {
   void*    dsp[KINDS > 0 ? KINDS : 1] = {};
   uint8_t  kind = NONE;
   uint32_t bloc = 0;
+  int8_t   midi = -1;            // the parameter that is given the MIDI messages (Module.h), -1 none
 };
 
 struct Slot {
@@ -346,6 +347,39 @@ bool inOctaves(const char* name) {
   return Modules::findParam(name, mi, i) && Modules::fxAt(mi)->params[i].octaves;
 }
 
+/* The parameter that is given the MIDI messages themselves (Module.h, MIDI_PARAM), -1 none. */
+static int8_t midiParamOf(const Modules::Module* m) {
+  for (uint8_t i = 0; m && i < m->paramCount; i++) if (!strcmp(m->params[i].id, Modules::MIDI_PARAM)) return (int8_t)i;
+  return -1;
+}
+/* A unit is left: a module that may hold notes outside lets them go. */
+static void leave(Unit& u) {
+  const Modules::Module* m = u.kind != NONE && u.midi >= 0 ? moduleOf(u.kind) : nullptr;
+  if (m && hasDsp(u, u.kind)) m->clear(u.dsp[u.kind - 1]);
+}
+
+void message(uint8_t slot, uint8_t group, uint8_t status, uint8_t a, uint8_t b) {
+  Slot* s = slotOf(slot);
+  if (!s) return;
+  for (uint8_t j = 0; j < s->running.n; j++) {
+    const Entry& x = s->running.e[j];
+    Unit& u = s->unit[x.unit];
+    if (u.midi < 0 || u.kind != x.kind || !hasDsp(u, x.kind)) continue;
+    if (group != AudioEngine::GROUP_ALL && x.group != group) continue;     // each group has its own walk (§222), the MIX zone's too
+    if (const Modules::Module* m = moduleOf(x.kind)) m->set(u.dsp[x.kind - 1], (uint8_t)u.midi, Modules::midiPacked(status, a, b));
+  }
+}
+
+uint32_t midiGroups(uint8_t slot) {
+  const Slot* s = slotOf(slot);
+  uint32_t g = 0;
+  for (uint8_t j = 0; s && j < s->running.n; j++) {
+    const Entry& x = s->running.e[j];
+    if (s->unit[x.unit].midi >= 0 && x.group <= AudioEngine::GROUP_MAX) g |= 1u << x.group;
+  }
+  return g;
+}
+
 void beginBlock(uint8_t slot) {
   Slot* s = slotOf(slot);
   if (!s || s->postedSeq == s->runningSeq) return;
@@ -362,14 +396,16 @@ void beginBlock(uint8_t slot) {
     if (!m || !hasDsp(u, x.kind)) continue;
     void* d = u.dsp[x.kind - 1];
     if (u.kind != x.kind || u.bloc != x.bloc) {          // another block here: from silence
+      if (u.kind != x.kind) leave(u);
       m->clear(d);
       u.kind = x.kind;
       u.bloc = x.bloc;
+      u.midi = midiParamOf(m);
     }
-    for (uint8_t i = 0; i < m->paramCount; i++) m->set(d, i, x.p[i]);
+    for (uint8_t i = 0; i < m->paramCount; i++) if ((int8_t)i != u.midi) m->set(d, i, x.p[i]);
   }
   for (uint8_t u = 0; u < PER_SLOT; u++)
-    if (!held[u]) { s->unit[u].kind = NONE; s->unit[u].bloc = 0; }   // a block that comes back starts from silence
+    if (!held[u]) { leave(s->unit[u]); s->unit[u].kind = NONE; s->unit[u].bloc = 0; s->unit[u].midi = -1; }   // a block that comes back starts from silence
 }
 
 uint32_t groupMask(uint8_t slot) {
@@ -408,6 +444,7 @@ void clear(uint8_t slot) {
     for (uint8_t k = 0; k < KINDS; k++) if (u.dsp[k]) if (const Modules::Module* m = Modules::fxAt(k)) m->clear(u.dsp[k]);
     u.kind = NONE;
     u.bloc = 0;
+    u.midi = -1;
   }
 }
 
@@ -439,6 +476,7 @@ void shed() {
       if (cost > worst) { worst = cost; pick = (int8_t)(kind - 1); }
     }
   if (pick < 0) return;                       // nothing of ours to drop: the overload is elsewhere
+  for (Slot& s : slots) for (Unit& u : s.unit) if (u.kind == pick + 1) leave(u);
   dropped = dropped | (1ull << pick);
   Serial.printf("[audio] core 1 over budget: the %s effects dropped until the next cue\n", moduleOf(pick + 1) ? moduleOf(pick + 1)->id : "?");
 }

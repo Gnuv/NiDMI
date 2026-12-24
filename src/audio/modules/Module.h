@@ -84,6 +84,16 @@ struct Module {
   IdleFn       idle;          // its background work on core 0 (§387), null if none
 };
 
+/* MIDI AS IT IS, IN AND OUT — a Pure Data patch with [midiin], [ctlin], [noteout]… (scripts/modules/heavy). Nothing of the
+ * contract changes: IN, a parameter whose id is "midi" (module.json "midi": true, the rack does not show it) is given every
+ * message its block hears, one set() each, in order, between two blocks — status, two data, packed in a whole number a
+ * float holds exactly; 0 is no message. An instrument that has one is played as ONE instance (voices.max 1), always
+ * running, and note() never comes. OUT, the import nidmi_midi_out (Imports.cpp), from compute() and clear(): the message
+ * leaves by the card's MIDI outputs — not to its own instruments, which would play it back to the module. What a module
+ * turned on outside it turns off in its clear(). */
+constexpr const char* MIDI_PARAM = "midi";
+inline float midiPacked(uint8_t status, uint8_t a, uint8_t b) { return (float)(((uint32_t)status << 16) | ((uint32_t)a << 8) | b); }
+
 /* What the card can SAY of itself (talk, MESURES §410): a text by choice, or null. Set by the firmware
  * (src/audio/CardText.cpp, published by the loop: what it returns stays valid while the module reads it);
  * null in the bench, the browser and an external image. */

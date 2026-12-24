@@ -27,6 +27,7 @@ int    __gedf2(double, double);
 int    __unorddf2(double, double);
 void   __cxa_pure_virtual();
 const void* nidmi_inst_data(uint32_t* bytes);   // Instruments.cpp (§448)
+void nidmi_midi_out(int status, int a, int b);   // ModuleMidi.cpp
 }
 
 namespace Modules {
@@ -98,6 +99,7 @@ const Import LIST[] = {
   {"floor", (const void*)static_cast<double (*)(double)>(&floor)},
   {"fmod", (const void*)static_cast<double (*)(double, double)>(&fmod)},
   {"nidmi_inst_data", (const void*)&nidmi_inst_data},   // what an instrument reads: a mold's model (§448)
+  {"nidmi_midi_out", (const void*)&nidmi_midi_out},   // a MIDI message a module sends out of the card (Module.h)
 };
 constexpr uint16_t N = sizeof(LIST) / sizeof(LIST[0]);
 

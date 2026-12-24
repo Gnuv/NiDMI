@@ -233,7 +233,10 @@ void write(const int16_t* interleaved, size_t frames) {
   size_t done = 0;
   while (done < frames) {
     const size_t k = frames - done < CHUNK ? frames - done : CHUNK;
-    for (size_t i = 0; i < k * 2; i++) wide[i] = (int32_t)interleaved[done * 2 + i] << 16;
+    /* NEVER STRICTLY ZERO. The PCM510x mutes itself after 1 024 frames of zeros (its « zero data detect », on by default in
+     * this wiring) and opens again at the first note: a small crack. One step of 24 bits, -138 dB, keeps it open; it
+     * needs both channels at zero. */
+    for (size_t i = 0; i < k * 2; i++) wide[i] = ((int32_t)interleaved[done * 2 + i] << 16) | (1 << 8);
     size_t written = 0;
     i2s_channel_write(tx, wide, k * 2 * sizeof(int32_t), &written, portMAX_DELAY);
     done += k;
