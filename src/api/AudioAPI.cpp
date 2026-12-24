@@ -1,3 +1,4 @@
+#include "../midi/MidiRest.h"
 #include "../sync/SharedClock.h"
 #include <esp_timer.h>
 #include "../audio/SdStream.h"
@@ -96,6 +97,8 @@ void setupAudioAPI(AsyncWebServer& server) {
         json += "\"underruns_ecritures\":" + String(m.retardsEcritures) + ",";
         // Les notes que la file vers le son n'a pas prises : 0 attendu (§170).
         json += "\"notes_perdues\":"     + String(AudioEngine::notesPerdues()) + ",";
+        // The cross-fades the guard of core 1 shortened: two cues that cost too much together (§505).
+        json += "\"fades_shortened\":"   + String(AudioEngine::fadesShortened()) + ",";
         json += "\"engine\":"             + String(m.moteur) + ",";
         json += "\"cycles_per_sample\":"  + String(m.cyclesParEch) + ",";
         // 5000 cycles/echantillon disponibles a 240 MHz et 48 kHz (MESURES.md).
@@ -1649,6 +1652,7 @@ server.on("/api/midi/scripts", HTTP_GET, [lieuDe](AsyncWebServerRequest *request
             nidmi_gigue_mux_reset();
             nidmi_boucle_reset();
             UsbMidiManager::reinitStatsEntree();
+            MidiRest::reset();
             Chronos::razTout();
             request->send(200, "application/json", "{\"reset\":true}");
             return;
@@ -1703,6 +1707,11 @@ server.on("/api/midi/scripts", HTTP_GET, [lieuDe](AsyncWebServerRequest *request
         json += ",\"retenues\":"      + String(eu.retenues);
         json += ",\"file_max\":"      + String((unsigned)eu.fileMax);
         json += ",\"capacite\":"      + String((unsigned)eu.capacite) + "},";
+        /* What the MIDI task left to the others when core 0 was full (MidiRest.h), and the longest IDLE0 was kept out. */
+        MidiRest::Stats mr;
+        MidiRest::stats(mr);
+        json += "\"midi_rest\":{\"rests\":" + String(mr.rests) + ",\"rested_ms\":" + String(mr.restedMs)
+              + ",\"idle_gap_max_ms\":" + String(mr.idleGapMaxMs) + "},";
         /* L'intervalle entre deux tours de la boucle : ce qu'une note USB
          * attendait AVANT le §170, quand la boucle la lisait. */
         const uint32_t nB = g_boucleTours;
@@ -1731,7 +1740,7 @@ server.on("/api/midi/scripts", HTTP_GET, [lieuDe](AsyncWebServerRequest *request
         json += chrono("traitement_usb", Chronos::traitementUsb, false);
         json += chrono("retard_cue", Chronos::retardCue, false);
         json += chrono("application_cue", Chronos::applicationCue, true);
-        json += "}}";
+        json += "},\"last_cue\":\"" + String(Cues::lastApplied()) + "\"}";
         request->send(200, "application/json", json);
     });
 
@@ -1814,6 +1823,15 @@ server.on("/api/midi/scripts", HTTP_GET, [lieuDe](AsyncWebServerRequest *request
                                                             : "{\"status\":\"ok\",\"freeze\":true}");
         if (c == "crash") nidmi_requestCrash();
         else AudioEngine::freezeForBench();
+    });
+
+    /* A LOAD ON DEMAND, for the bench of the cue changes (AudioEngine::loadForBench): POST percent=, seconds=.
+     * Refused when the board is locked (live), like every write. */
+    server.on("/api/diag/load", HTTP_POST, [](AsyncWebServerRequest *request){
+        auto n = [&](const char* k, int d) { return request->hasParam(k, true) ? (int)request->getParam(k, true)->value().toInt() : d; };
+        const int percent = n("percent", 0), seconds = n("seconds", 30);
+        AudioEngine::loadForBench((uint8_t)constrain(percent, 0, 90), (uint8_t)constrain(seconds, 0, 120));
+        request->send(200, "application/json", String("{\"status\":\"ok\",\"percent\":") + constrain(percent, 0, 90) + "}");
     });
 
     /* EXTERNALS (MESURES §395-397). POST with a raw body: load the image

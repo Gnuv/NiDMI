@@ -90,6 +90,9 @@ void  arreter();           // STOP : ferme la porte de silence, decompte a plat
  * se souvenait de l'heure. Un sequenceur, une pause, et c'en est une. */
 void  pauser();
 void  suivant();           // GO   : cue suivante — la premiere apres la derniere si la liste boucle, rien sinon
+/* Where the last cue applied spent its time: "ms/ms of processor: step ms/ms …" (/api/diag/gigue, §505). */
+const char* lastApplied();
+
 /* THE DATED GO (PROPOSITION_HORLOGE.md §6.4): what goto (`index` ≥ 0) or GO (`index` = -1) does, at
  * `dueLocalUs` — the instant the master asked for, in this card's time. Kept by the sequencer, done
  * by its loop on time (to its millisecond), the cue's count rebased on the instant itself. A later

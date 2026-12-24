@@ -1,3 +1,4 @@
+#include "../midi/MidiRest.h"
 #include "../config/TaskPriorities.h"
 #include "UsbMidiManager.h"
 #include "../server/WebDebugConsole.h"
@@ -139,6 +140,42 @@ void noterChezHote(uint32_t p) {
     }
 }
 
+/* ONLY THE USB TASK WRITES INTO TINYUSB, as for the cable's network (nidmi-core, MESURES §147).
+ *
+ * tu_edpt_stream_write_xfer() reads how many bytes wait, THEN claims the endpoint. The pump called it from its own
+ * task: preempted by usbd in between (the end of the transfer before, midid_xfer_cb), it came back to an endpoint free
+ * again and a FIFO already sent, and armed a transfer of bytes that were no longer there. The controller waits for them
+ * for ever: no USB MIDI leaves until the board restarts, the queue fills and overflows. Seen in every life of a XIAO
+ * that sends (a potentiometer) while it receives a CC every 3 ms, within 50 to 80 s: an endpoint armed for 4 or 8 bytes,
+ * its FIFO empty, no refill asked for. TinyUSB has since put a lock around the two; the library we link is compiled
+ * before it.
+ *
+ * In usbd, nothing comes in between. One message at a time: the pump waits for its answer, and the event queue of
+ * TinyUSB (16, where an interrupt's event is lost when it is full) never holds more than one of ours. */
+struct UsbWrite {
+    uint8_t bytes[4];
+    TaskHandle_t from;
+    bool taken;
+};
+
+void writeFromUsbd(void* param) {
+    UsbWrite* w = static_cast<UsbWrite*>(param);
+    const TaskHandle_t from = w->from;   // once told, the pump may reuse `w`
+    w->taken = tud_midi_packet_write(w->bytes);
+    xTaskNotifyGive(from);
+}
+
+// The pump only. False: TinyUSB has no room yet.
+bool writeThroughUsbd(uint32_t packet) {
+    UsbWrite w;
+    memcpy(w.bytes, &packet, 4);
+    w.from = xTaskGetCurrentTaskHandle();
+    w.taken = false;
+    usbd_defer_func(writeFromUsbd, &w, false);
+    ulTaskNotifyTake(pdTRUE, portMAX_DELAY);   // no timeout: `w` is on this stack
+    return w.taken;
+}
+
 // Remet un paquet a TinyUSB, en attendant la place. Faux si l'hote est absent :
 // le paquet ne part pas, et une reconciliation est due a son retour.
 bool livrer(uint32_t p) {
@@ -151,9 +188,7 @@ bool livrer(uint32_t p) {
             s_aReconcilier = true;
             return false;
         }
-        uint8_t octets[4];
-        memcpy(octets, &p, 4);
-        if (tud_midi_packet_write(octets)) {
+        if (writeThroughUsbd(p)) {
             noterChezHote(p);
             s_envoyes++;
             return true;
@@ -190,8 +225,8 @@ void reconcilier() {
 // l'interruption USB bouclait sans fin sur le coeur 1 jusqu'au chien de garde
 // (pile relevee : handle_ep_irq). Meme regle qu'au §147 : tout ce qui ecrit
 // dans le controleur USB, sur le coeur de son interruption. Priority: just under
-// the audio and usbd (config/TaskPriorities.h, §474) — it only drops four
-// bytes, et dort sur la file ; reveillee toutes les 20 ms seulement quand une
+// the audio and usbd (config/TaskPriorities.h, §474) — it only hands four
+// bytes to usbd (writeThroughUsbd), et dort sur la file ; reveillee toutes les 20 ms seulement quand une
 // reconciliation attend l'hote.
 void pompe(void*) {
     uint32_t p;
@@ -458,7 +493,7 @@ void UsbMidiManager::stop() {
 }
 
 /* MidiTask SEULEMENT : voir « L'ENTREE MIDI USB, TRAITEE DES QU'ELLE ARRIVE ».
- * Attend au plus `attente` le premier message, puis traite tout ce qui est la.
+ * Attend au plus `attente` le premier message, puis traite ce qui est la, `budgetUs` au plus.
  *
  * Format d'un paquet USB-MIDI (4 octets) :
  *   header = (cable << 4) | CIN,  CIN 0x8 = note off, 0x9 = note on,
@@ -469,7 +504,7 @@ void UsbMidiManager::stop() {
  * Convention MIDI respectee : un note-on de velocite 0 EST un note-off. Sans
  * ca, les claviers qui n'emettent jamais de 0x8n laissent des notes tenues pour
  * toujours. */
-bool UsbMidiManager::traiterEntree(TickType_t attente) {
+bool UsbMidiManager::traiterEntree(TickType_t attente, uint32_t budgetUs) {
 #if defined(NIDMI_USB_MIDI_SUPPORTED) && NIDMI_USB_MIDI_ENABLED_AT_COMPILE_TIME
     if (s_entree == nullptr) {
         if (attente) vTaskDelay(attente);
@@ -479,6 +514,7 @@ bool UsbMidiManager::traiterEntree(TickType_t attente) {
     bool traite = false, vuUsb = false;
     if (xQueueReceive(s_entree, &e, attente) == pdTRUE) {
         traite = true;
+        const uint32_t debut = (uint32_t)esp_timer_get_time();
         do {
             const uint32_t d = (uint32_t)esp_timer_get_time() - e.t_us;
             s_eMessages++;
@@ -529,7 +565,8 @@ bool UsbMidiManager::traiterEntree(TickType_t attente) {
                     break;   // horloge, SysEx : pas encore route
             }
             Chronos::traitementUsb.noter((uint32_t)esp_timer_get_time() - t0);
-        } while (xQueueReceive(s_entree, &e, 0) == pdTRUE);
+            MidiRest::giveWay();   // more than the scripts can take: late, but the board lives
+        } while ((uint32_t)esp_timer_get_time() - debut < budgetUs && xQueueReceive(s_entree, &e, 0) == pdTRUE);
         /* Un OU par lot : la LED d'activite (§167). Tout ce qui est arrive
          * compte, route ou non — l'horloge d'un sequenceur est une entree. */
         if (vuUsb) Activite::noter(Activite::MIDI_USB);   // the TRS lights its own (DinMidi)

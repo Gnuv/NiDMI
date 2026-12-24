@@ -1,7 +1,5 @@
 #include "../server/ServerCore.h"
 #include "../diag/HeapTrough.h"
-#include "ui_index.h"
-#include "ui_bundle.h"
 #include "WebApp.h"
 #include "../utils/PinMapper.h"
 #include "../api/APICommon.h"
@@ -647,29 +645,6 @@ void setupWebAPI(AsyncWebServer& server, AsyncWebSocket& ws) {
             return;
         }
         _sertArchiveApp(request, request->url());
-    });
-
-    // L'UI historique de Patrice reste joignable — filet et comparaison.
-    server.on("/patrice", HTTP_GET, [](AsyncWebServerRequest *request){
-        size_t htmlLen = strlen_P(INDEX_HTML);
-        AsyncWebServerResponse *response = request->beginResponse("text/html; charset=utf-8", htmlLen,
-            [htmlLen](uint8_t *buffer, size_t maxLen, size_t index) -> size_t {
-                size_t toWrite = (htmlLen - index < maxLen) ? (htmlLen - index) : maxLen;
-                if (toWrite > 0) {
-                    memcpy_P(buffer, INDEX_HTML + index, toWrite);
-                }
-                return toWrite;
-            });
-        response->addHeader("Connection", "close");
-        request->send(response);
-    });
-    
-    // Bundle JavaScript compressé en gzip (route /bundle)
-    server.on("/bundle", HTTP_GET, [](AsyncWebServerRequest *request){
-        const char *type = "text/javascript";
-        AsyncWebServerResponse *response = request->beginResponse_P(200, type, BUNDLE, BUNDLE_LEN);
-        response->addHeader("Content-Encoding", "gzip");
-        request->send(response);
     });
 
     // WebSocket

@@ -1,3 +1,4 @@
+#include "../midi/MidiRest.h"
 #include "../config/Occupations.h"
 #include "complex/ComplexHandlerRegistry.h"
 #include "complex/ComplexHandler.h"
@@ -180,6 +181,7 @@ void ComponentManager::begin(MidiSender* sender) {
     
     // Tâche MIDI sur Core 0 (avec MuxTask). loop()/serveur = Core 1 → éviter de charger Core 1 pour que le serveur ne plante pas avec 7+ pins touch.
     const BaseType_t midiTaskCore = 0;
+    MidiRest::begin();
     const uint32_t midiTaskStackBytes = 8192;  // Stack pour traitement composants
     BaseType_t result;
 #if defined(configSUPPORT_STATIC_ALLOCATION) && (configSUPPORT_STATIC_ALLOCATION == 1)
@@ -954,13 +956,23 @@ void ComponentManager::midiTaskLoop() {
         const TickType_t prochainTour = xLastWakeTime + xFrequency;
         const TickType_t maintenant = xTaskGetTickCount();
         if ((int32_t)(prochainTour - maintenant) > 0) {
-            serverCore.usbMidi().traiterEntree(prochainTour - maintenant);
+            const TickType_t reste = prochainTour - maintenant;
+            serverCore.usbMidi().traiterEntree(reste, (uint32_t)reste * portTICK_PERIOD_MS * 1000u);
             continue;   // un message, ou l'heure du tour : on re-evalue
         }
         /* More than a whole turn late: the missed turns are dropped, not caught up. Caught up without a
          * sleep, they starved everything below on core 0 (the SD readers, then IDLE0: the watchdog). */
         xLastWakeTime = ((int32_t)(maintenant - prochainTour) > (int32_t)(prochainTour - xLastWakeTime)) ? maintenant : prochainTour;
-        serverCore.usbMidi().traiterEntree(0);   // ce qui vient d'arriver passe avant le tour
+        /* Within the turn the messages have 5 ms in all: while they keep coming, the sensors and the scripts'
+         * clock still have their turn, and the messages the time between two turns. */
+        uint32_t midiDansLeTour = 0;
+        auto laisserPasser = [&midiDansLeTour]() {
+            if (midiDansLeTour >= 5000) return;
+            const uint32_t t = micros();
+            serverCore.usbMidi().traiterEntree(0, 5000 - midiDansLeTour);
+            midiDansLeTour += micros() - t;
+        };
+        laisserPasser();   // ce qui vient d'arriver passe avant le tour
 
         /* L'ecart a la periode visee. `precedent == 0` = premier tour, ou reprise
          * apres pause : on ne mesure rien, on amorce. */
@@ -997,24 +1009,26 @@ void ComponentManager::midiTaskLoop() {
          * broches — jusqu'a ~3,7 ms sous charge. Il passe desormais entre deux
          * etapes, et avant chaque broche : il n'attend plus que l'etape en
          * cours. Les chronos des etapes n'en comptent pas le temps. */
-        UsbMidiManager& usb = serverCore.usbMidi();
         uint32_t tEtape = micros();
         g_midiRouter.battreHorloge(millis());
         Chronos::horloge.noter(micros() - tEtape);
-        usb.traiterEntree(0);
+        MidiRest::giveWay();
+        laisserPasser();
         tEtape = micros();
         /* Et la file des differes — del(), makenote()... — une seule fois pour
          * TOUS les scripts : broches comprises, qui n'ont pas d'horloge a elles. */
         MappingEngine::battreDifferes(millis(), &g_midiRouter);
         g_midiRouter.appliquerCcEmis();   // a link's deferred CC: its group's (§225)
         Chronos::differes.noter(micros() - tEtape);
-        usb.traiterEntree(0);
+        MidiRest::giveWay();
+        laisserPasser();
         tEtape = micros();
 
         // Envoyer les mises à jour MIDI des multiplexeurs
         mux_manager.sendMidiUpdates(midi_sender);
         Chronos::mux.noter(micros() - tEtape);
-        usb.traiterEntree(0);
+        MidiRest::giveWay();
+        laisserPasser();
         tEtape = micros();
         uint32_t tMidiEntreBroches = 0;   // soustrait du chrono des composants
         
@@ -1039,7 +1053,7 @@ void ComponentManager::midiTaskLoop() {
                 /* Avant chaque broche, le MIDI arrive pendant la precedente. */
                 if (processed) {
                     const uint32_t tm = micros();
-                    usb.traiterEntree(0);
+                    laisserPasser();
                     tMidiEntreBroches += micros() - tm;
                 }
                 
@@ -1243,6 +1257,7 @@ void ComponentManager::midiTaskLoop() {
             next_component_index = index;
         }
         Chronos::composants.noter(micros() - tEtape - tMidiEntreBroches);
+        MidiRest::giveWay();   // a turn longer than its period comes back at once: the pins' scripts too
         // La periode suivante s'attend EN TETE de boucle, sur la file d'entree.
     }
 }

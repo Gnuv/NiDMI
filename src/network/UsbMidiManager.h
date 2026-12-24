@@ -75,8 +75,10 @@ public:
     /* L'ENTREE, traitee par MidiTask des qu'elle arrive (MESURES §170) :
      * attend au plus `attente` le premier message, traite tout ce qui est la,
      * rend vrai si elle a traite quelque chose. Voir « L'ENTREE MIDI USB,
-     * TRAITEE DES QU'ELLE ARRIVE » dans le .cpp. */
-    bool traiterEntree(TickType_t attente);
+     * TRAITEE DES QU'ELLE ARRIVE » dans le .cpp.
+     * `budgetUs`: past it, what is left stays in the queue, in its order, for the next call — messages that
+     * keep coming must not hold the task's turn, the sensors' and the scripts' clock. One message at least. */
+    bool traiterEntree(TickType_t attente, uint32_t budgetUs = UINT32_MAX);
     /* The TRS input (DinMidi, §348): a USB-MIDI packet of cable 1 into the same queue, from its
      * own task. False while only the USB's reserve is left: the caller waits, it drops nothing. */
     static bool injectFromDin(uint32_t paquet);

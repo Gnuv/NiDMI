@@ -403,24 +403,6 @@ sync_files() {
     echo "   📁 Destination: $ARDUINO_LIB_DIR"
     echo "   🌐 Langue: $LANG_CODE"
     
-    # Vérifier si jq est installé (nécessaire pour les traductions)
-    if [ "$LANG_CODE" != "fr" ] && ! command -v jq &> /dev/null; then
-        echo "   ⚠️  jq non trouvé, impossible d'utiliser la langue $LANG_CODE"
-        echo "   📝 Installation: brew install jq (macOS) ou sudo apt-get install jq (Linux)"
-        echo "   📝 Utilisation du français par défaut"
-        export LANG_CODE="fr"
-    fi
-    
-    # Minifier l'UI avant la synchronisation
-    if [ -f "$REPO_DIR/scripts/build_html_simple.sh" ]; then
-        echo "   🗜️  Minification de l'UI..."
-        cd "$REPO_DIR"
-        ./scripts/build_html_simple.sh
-        echo "   ✅ UI minifiée"
-    else
-        echo "   ⚠️  Script de minification non trouvé, synchronisation sans minification"
-    fi
-
     # Générer l'en-tête de version (gravé dans le firmware, exposé par /api/status).
     # Version = git describe (ou date si hors git) ; variante = selon le flag USB-MIDI courant.
     _fw_ver=$(cd "$REPO_DIR" && git describe --tags --always --dirty 2>/dev/null || date +%Y%m%d-%H%M%S)

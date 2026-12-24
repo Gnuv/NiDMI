@@ -413,7 +413,9 @@ static String _kitsAvecArmee() {
 }
 /* What the armed cue needs, prepared while this one plays — its externals (in the storage task), its
  * kits (in the SD card's), the heads of its play lists marked « Précharger ». Never waits. */
+static bool _armedDue = false;     // a cue has just been applied: to do at the loop's next turn (§505)
 static void _prepareArmed() {
+  _armedDue = false;
   const int a = _armedIndex();
   _prepared[0] = _index; _prepared[1] = a; _prepared[2] = _pending;
   Modules::External::prepare();
@@ -497,18 +499,25 @@ static uint8_t _blockEnvs(const Cue& c, AudioEngine::BlockEnvSpec* out) {
   return n;
 }
 
-/* THE CUE ARRIVES (§211-212): in the other slot, emptied first; the one that played leaves —
+/* PREPARED FIRST, THEN SWITCHED (§505): what can be done while the cue that plays is alone — the slot emptied,
+ * its routing, its effects and instruments, its scripts — is done before the switch. From the switch on, two
+ * cues are rendered, and the loop may be left with 1 % of the core: 20 ms of work took 3 s there.
+ * THE CUE ARRIVES (§211-212): in the other slot, emptied first; the one that played leaves —
  * in its case Release, or in its blocks' (§272) — its scripts becoming the leaving branch, or is
  * cut. Its Delay, Attack and Sustain shape the new slot's output, its blocks' envelopes their
  * own. WHAT GOES ON passes to it at the switch itself, its
  * groups and effects posted just before (§238): the rest of the cue — its scripts first — takes
  * tens of ms, and a slot being cut is silent in 10, then stops what it still holds. `suite` says
- * what was handed over. Returns the new slot. */
-static uint8_t _changerDeSlot(const Cue& c, float releaseSortant, AudioEngine::HandOver& suite) {
-  const int8_t avant = AudioEngine::slotCourant();
-  const uint8_t nouveau = (avant == 0) ? 1 : 0;
+ * what was handed over. `_prepareSlot` returns the slot it will take. */
+static uint8_t _prepareSlot(const Cue& c) {
+  const uint8_t nouveau = (AudioEngine::slotCourant() == 0) ? 1 : 0;
   _viderSlot(nouveau);
   if (c.engine == -2) _routerSlot(nouveau, c.params);
+  g_midiRouter.prepareBranch(c.script, _valeurDe(c.params, "sgrp"));
+  return nouveau;
+}
+static void __attribute__((noinline)) _changerDeSlot(const Cue& c, uint8_t nouveau, float releaseSortant, AudioEngine::HandOver& suite) {
+  const int8_t avant = AudioEngine::slotCourant();
   const bool joue = avant >= 0 && AudioEngine::etatSlot((uint8_t)avant) == AudioEngine::SLOT_COURANT;
   suite = joue ? _continued((uint8_t)avant, c) : AudioEngine::HandOver{};
   AudioEngine::BlockEnvSpec envs[AudioEngine::BLOCK_ENVS];
@@ -519,17 +528,47 @@ static uint8_t _changerDeSlot(const Cue& c, float releaseSortant, AudioEngine::H
                            _valeurDe(c.params, "cattack").toFloat() / 1000.0f,
                            _valeurDe(c.params, "csustain").length() ? _valeurDe(c.params, "csustain").toFloat() : 1.0f,
                            envs, nEnvs, c.duree);
-  if (joue && AudioEngine::etatSlot((uint8_t)avant) == AudioEngine::SLOT_SORTANT) {
-    g_midiRouter.ouvrirSortie();
-    _slotScriptsSortants = avant;
-  } else {
-    g_midiRouter.fermerSortie();
-    _slotScriptsSortants = -1;
-  }
-  return nouveau;
+  const bool leaving = joue && AudioEngine::etatSlot((uint8_t)avant) == AudioEngine::SLOT_SORTANT;
+  g_midiRouter.placeBranch(leaving);
+  _slotScriptsSortants = leaving ? avant : -1;
 }
 
+/* WHERE A CUE SPENT ITS TIME, the last one applied: each step, and the processor the loop really had (§505). */
+char lastSteps[200] = "";            // "ms/ms of processor: step ms/ms …", /api/diag/gigue
+uint32_t ownRunTime() {
+  TaskStatus_t st;
+  vTaskGetInfo(nullptr, &st, pdFALSE, eRunning);
+  return (uint32_t)st.ulRunTimeCounter;
+}
+struct CueSteps {
+  uint32_t t0 = micros(), last = t0, cpu0 = ownRunTime(), cpu = cpu0;
+  char line[160] = "";
+  void mark(const char* step) {
+    const uint32_t t = micros(), c = ownRunTime();
+    const size_t n = strlen(line);
+    snprintf(line + n, sizeof line - n, " %s %lu/%lu", step, (unsigned long)((t - last) / 1000), (unsigned long)((c - cpu) / 1000));
+    last = t; cpu = c;
+  }
+  void done() {
+    Chronos::applicationCue.noter(micros() - t0);
+    const uint32_t d = (micros() - t0) / 1000;
+    snprintf(lastSteps, sizeof lastSteps, "%lu/%lu:%s", (unsigned long)d, (unsigned long)((ownRunTime() - cpu0) / 1000), line);
+    if (d > 150) NIDMI_WEB_LOG("[cues] applied in %s", lastSteps);
+  }
+};
+
+/* THE SOUND LETS THE SWITCH THROUGH (§505): from the switch on, two cues are rendered and the loop may wait for the
+ * whole fade before it is given the 2 or 3 ms left to do. The audio task has ~32 ms of DMA in hand and stands
+ * aside, 12 ms at most (AudioEngine::cueSwitching). Not a priority given to the loop: a task lent one by a lock
+ * (MidiTask waiting for the scripts) does not take another before it has given back every lock it holds. */
+struct SoundStandsAside {
+  void begin() { AudioEngine::cueSwitching(true); }
+  void end()   { AudioEngine::cueSwitching(false); }
+  ~SoundStandsAside() { end(); }
+};
+
 void _appliquer(const Cue& c) {
+  CueSteps steps;
   /* Les courbes d'abord : analysees ICI, a l'activation, jamais dans la boucle.
    * Une cue sans automation en vide la table — sinon la courbe de la cue
    * precedente continuerait de tirer les parametres, exactement le comportement
@@ -554,60 +593,22 @@ void _appliquer(const Cue& c) {
     _kitsCue = _kitsAvecArmee();   // and the armed cue's, read while this one plays (§431)
     if (_kitsCue.length() || SfzStore::enMemoire()) SfzStore::entretenir(_kitsCue);
   }
-  AudioEngine::HandOver suite;
-  const uint8_t ns = _changerDeSlot(c, releaseSortant, suite);
+  steps.mark("kits");
+  const uint8_t ns = _prepareSlot(c);
+  steps.mark("prepared");
   const uint8_t autre = ns ^ 1;
-  const uint8_t etatAutre = AudioEngine::etatSlot(autre);
-  /* 1. LES SCRIPTS .nms d'abord : ils transforment le MIDI, donc ils doivent
-   *    etre en place avant que la moindre note n'arrive.
-   *
-   *    UNE CUE EN PORTE PLUSIEURS, un par maillon de la chaine, separes par des
-   *    virgules — la position DIT le maillon, et une position vide le libere.
-   *    Elle n'en portait qu'UN, charge dans l'emplacement 0 par le defaut de
-   *    `chargerScriptNomme` : une composition a plusieurs pistes map jouait donc
-   *    dans le navigateur et pas sur la carte, et la cue ecrasait au passage le
-   *    premier maillon de la chaine — celui qui est cense tourner tout le temps.
-   *
-   *    Les maillons qu'aucun script n'occupe sont VIDES, pas laisses tels
-   *    quels : sinon le script de la cue precedente continuerait de transformer
-   *    les evenements, exactement le comportement fantome corrige ailleurs. */
-  {
-    const uint8_t n = g_midiRouter.nEmplacements();
-    /* LES MAILLONS DE LA ZONE MAIN SONT HORS DE PORTEE D'UNE CUE. Ils tournent
-     * tout le temps, quelle que soit la cue — donc ni chargement ni vidage ici.
-     * Les positions de la liste restent ABSOLUES : ce qu'une cue ecrit pour un
-     * maillon permanent est simplement ignore, et le format ne depend pas de la
-     * frontiere. */
-    const uint8_t perm = g_midiRouter.nMaillonsPermanents();
-    int debut = 0;
-    for (uint8_t e = 0; e < n; e++) {
-      String nom;
-      if (debut >= 0 && debut <= (int)c.script.length()) {
-        const int virgule = c.script.indexOf(',', debut);
-        nom   = (virgule < 0) ? c.script.substring(debut) : c.script.substring(debut, virgule);
-        debut = (virgule < 0) ? -1 : virgule + 1;
-      }
-      nom.trim();
-      if (e < perm) continue;          // zone MAIN : la cue passe son chemin
-      g_midiRouter.chargerScriptNomme(nom.c_str(), false, e);
-    }
-    /* THE GROUP OF EVERY LINK (§221), by position like the scripts, MAIN included: a link's
-     * notes go to its group's instruments only. Absent: every link in group 0. `i` (§280): a
-     * link of the INPUT zone — walked once before the groups, its output to every group. */
-    uint8_t groupes[MidiRouter::PLAFOND_SCRIPTS_MAP] = {0};
-    const String sgrp = _valeurDe(c.params, "sgrp");
-    uint8_t ng = 0;
-    for (int d = 0; d < (int)sgrp.length() && ng < MidiRouter::PLAFOND_SCRIPTS_MAP;) {
-      const int v = sgrp.indexOf(',', d);
-      String jeton = sgrp.substring(d, v < 0 ? sgrp.length() : v); jeton.trim();
-      groupes[ng++] = (jeton == "i") ? AudioEngine::GROUP_INPUT
-                                     : (uint8_t)constrain(jeton.toInt(), 0, AudioEngine::GROUP_MAX);
-      if (v < 0) break;
-      d = v + 1;
-    }
-    g_midiRouter.setLinkGroups(groupes, ng);
-  }
-  if (c.paramsScript.length()) g_midiRouter.setParamsScript(c.paramsScript);
+  AudioEngine::HandOver suite;
+  SoundStandsAside aside;
+  /* THE SWITCH, once everything that names the arriving slot is posted in it. After it: what must see both cues
+   * (the lists), what is handed over, and the sounds that start. */
+  auto arrive = [&]() __attribute__((noinline)) {
+    if (c.paramsScript.length()) g_midiRouter.setParamsScript(c.paramsScript);
+    steps.mark("posted");
+    aside.begin();
+    _changerDeSlot(c, ns, releaseSortant, suite);
+    steps.mark("switched");
+  };
+  auto leavingSlot = [&]() -> int8_t { return AudioEngine::etatSlot(autre) == AudioEngine::SLOT_SORTANT ? (int8_t)autre : (int8_t)-1; };
 
   /* 2 bis. L'ECHANTILLON. `engine = -2` veut dire « lecteur d'echantillons » —
    * l'equivalent embarque de play-sf. Le fichier voyage dans les params, sous
@@ -638,6 +639,11 @@ void _appliquer(const Cue& c) {
     String ainBloc, ainGain, ainSrc;
     /* Module instruments (`inst=`, §378): they play only once the audio runs (§404). */
     bool instruments = false;
+    float volume = -1.0f;    // the output's: given at the switch
+    struct Start { int at, end; bool boucle; float gain; uint32_t bloc; };
+    constexpr uint8_t STARTS_MAX = 16;                          // twice the voices of the card's player
+    Start starts[STARTS_MAX];                                   // the sounds that start with the cue, in `noms`
+    uint8_t nStarts = 0;
     bool surCue = true;      // defaut : le comportement d'origine de play-sf
     uint8_t polyClavier = AudioEngine::KEYBOARD_POLY_DEFAULT;   // the keyboard's polyphony (§219)
     String polysSfz;                                            // each kit's, 0 = every voice (§220)
@@ -665,7 +671,7 @@ void _appliquer(const Cue& c) {
         else if (cle == "aingain") { ainGain = kv.substring(eq + 1); ainGain.trim(); }
         else if (cle == "ainsrc")  { ainSrc  = kv.substring(eq + 1); ainSrc.trim(); }
         else if (cle == "oncue")  surCue = (kv.substring(eq + 1).toFloat() >= 0.5f);
-        else if (cle == "volume") AudioEngine::setVolume(kv.substring(eq + 1).toFloat());
+        else if (cle == "volume") volume = kv.substring(eq + 1).toFloat();
       }
       debut = fin + 1;
     }
@@ -673,13 +679,13 @@ void _appliquer(const Cue& c) {
     /* CE QUE LA CUE PRECEDENTE TENAIT n'est plus coupe ici (§211-212) : elle joue dans SON
      * emplacement, dans son Release, ou se tait en 10 ms (_changerDeSlot). Cette cue arme le
      * sien — ns —, ou les reglages ci-dessous (clavier, canaux) s'appliquent. */
-    AudioEngine::fixerDeclenchementSurCue(surCue);
+    AudioEngine::fixerDeclenchementSurCue(surCue, (int8_t)ns);
     /* LES PLAY LIST de la cue : `liste=…` et ses champs (AudioEngine.h). */
     const bool listes = _valeurDe(c.params, "liste").length() > 0;
     uint8_t canauxKits[AudioEngine::KITS_PER_SLOT];             // each kit's, by position (§234)
     for (uint8_t i = 0; i < AudioEngine::KITS_PER_SLOT; i++) canauxKits[i] = (uint8_t)_field(canalSfz, i).toInt();
-    AudioEngine::fixerCanaux((uint8_t)canalClavier.toInt(), canauxKits);
-    AudioEngine::setKeyboardPoly(polyClavier);
+    AudioEngine::fixerCanaux((uint8_t)canalClavier.toInt(), canauxKits, (int8_t)ns);
+    AudioEngine::setKeyboardPoly(polyClavier, (int8_t)ns);
     /* THE AUDIO INPUT of the cue (AudioIn.h): a block plays it, or none (0). Without the input
      * open (the option off, or not the AMYboard) it is armed all the same and adds nothing. */
     AudioEngine::setSlotInput(ns, (uint32_t)ainBloc.toInt(), ainGain.length() ? ainGain.toFloat() : 1.0f,
@@ -698,7 +704,7 @@ void _appliquer(const Cue& c) {
        * n'a que des play list arme le lecteur sans clavier. */
       const String premier = _premierSon(noms);
       String raison;
-      if (!AudioEngine::setSampler(premier.c_str(), raison))
+      if (!AudioEngine::setSampler(premier.c_str(), raison, (int8_t)ns))
         Serial.printf("[cues] lecteur non arme : %s\n", raison.c_str());
 
       int dn = 0, db = 0, dg = 0, dk = 0, rang = 0;
@@ -737,14 +743,12 @@ void _appliquer(const Cue& c) {
         }
         /* Le clavier joue le PREMIER son (setSampler ci-dessus) : il prend
          * aussi son bloc et son volume. */
-        if (rang == 0) AudioEngine::fixerClavier(bloc, dernierGain);
+        if (rang == 0) AudioEngine::fixerClavier(bloc, dernierGain, (int8_t)ns);
 
         /* EN MODE CLAVIER on ne declenche pas : arriver sur la cue ARME et
          * attend la premiere touche — sinon le bloc partirait tout seul. */
-        if (nom.length() && surCue) {
-          if (!AudioEngine::startWhenReady(nom.c_str(), derniereBoucle, dernierGain, bloc, (int8_t)ns))
-            Serial.printf("[cues] echantillon « %s » absent de la carte\n", nom.c_str());
-        }
+        if (nom.length() && surCue && nStarts < STARTS_MAX)
+          starts[nStarts++] = Start{dn, fn, derniereBoucle, dernierGain, bloc};
         dn = fn + 1; rang++;
       }
       if (rang) Serial.printf("[cues] %d echantillon(s) %s\n", rang,
@@ -753,14 +757,23 @@ void _appliquer(const Cue& c) {
     /* Apres le lecteur : ses clips se cherchent dans le magasin qu'il a
        charge. Une cue sans liste les retire (une banque vide). */
     /* Its lists in its slot; those of the cue in its Release stay in theirs (§212). */
-    AudioEngine::poserListes(c.params, (int8_t)ns,
-                             etatAutre == AudioEngine::SLOT_SORTANT ? (int8_t)autre : (int8_t)-1);
+    arrive();
+    if (volume >= 0.0f) AudioEngine::setVolume(volume);
+    for (uint8_t i = 0; i < nStarts; i++) {
+      const Start& s = starts[i];
+      String nom = noms.substring(s.at, s.end); nom.trim();
+      if (!AudioEngine::startWhenReady(nom.c_str(), s.boucle, s.gain, s.bloc, (int8_t)ns))
+        Serial.printf("[cues] echantillon « %s » absent de la carte\n", nom.c_str());
+    }
+    steps.mark("sampler");
+    AudioEngine::poserListes(c.params, (int8_t)ns, leavingSlot());
     /* L'INSTRUMENT SFZ DE LA CUE (§207-208) : la cue DEPOSE son voeu et passe
        son chemin. La lecture du kit est le travail de la tache sd-card (environ
        une seconde par Mo : ni la boucle ni async_tcp n'attendent la SD), puis la
        tache audio l'adopte ; en attendant, l'ancien instrument garde le clavier.
        Une cue sans sfz= tait celui qui jouait. Puis l'entretien : un instrument
        qu'AUCUNE cue ne nomme plus se decharge (decision du 6 octobre). */
+    steps.mark("lists");
     /* TWO KITS AT MOST (§234), by position in sfz=, sfzbloc=, sfzgain=, sfzch=, sfzpoly=. Each its
      * engine: the leaving cue's if it plays the same kit for the same block (handed over at the
      * switch with its ringing voices, §238), else one no slot holds (§212). Which block asked for
@@ -794,19 +807,22 @@ void _appliquer(const Cue& c) {
   if (c.engine != -2) {
     /* A cue without sound: its slot stays empty — what played falls in its Release in its own,
      * or was cut (_changerDeSlot, §211-212). Its lists, there, stay playable. */
-    AudioEngine::poserListes(String(), (int8_t)ns,
-                             etatAutre == AudioEngine::SLOT_SORTANT ? (int8_t)autre : (int8_t)-1);
+    arrive();
+    AudioEngine::poserListes(String(), (int8_t)ns, leavingSlot());
   }
 
   /* THE ARMED CUE, PREPARED (§431) — on EVERY cue, a silent one too: its externals, its kits (above),
    * and the heads of its play lists marked « Précharger ». */
-  _prepareArmed();
+  steps.mark("kit asked");
+  _armedDue = true;       // at the loop's next turn: nothing of this cue waits for it
 
   /* THE CURVES AT t = 0 (§274), once the cue's voices, kits and effects are there: they began at
    * the cue's own values until the loop's first tick, 20 ms later. */
   if (_dureeCourbes > 0.0f) _appliquerAutomation(_courbes, _nCourbes, AudioEngine::slotCourant(), 0.0f, true);
   /* The leaving slot is the one that played, now in its Release; cut, it has no curves to follow. */
   if (_nSortantes && AudioEngine::etatSlot((uint8_t)_slotSortantes) != AudioEngine::SLOT_SORTANT) _nSortantes = 0;
+  aside.end();
+  steps.done();             // the cue is there; the line below may wait for the end of the fade
   Serial.printf("[cues] %d « %s » duree=%.1fs script=%s engine=%d\n",
                 _index, c.nom.c_str(), c.duree,
                 c.script.length() ? c.script.c_str() : "(aucun)", c.engine);
@@ -1218,9 +1234,7 @@ static bool _allerMaintenant(int index, const Cue& c) {
   _meterT0Us = esp_timer_get_time();
   _beatSeen = -1; _clockSent = 0; _goHeld = -1;
   _enPause = false;          // changer de cue annule une pause en cours
-  const uint32_t t0 = micros();
   _appliquer(c);
-  Chronos::applicationCue.noter(micros() - t0);
   AudioEngine::soundsCueArrived();
   _noteForm(index + 1);      // after its scripts are loaded: cue() of the cue's own scripts hears it
   _annoncer();
@@ -1310,7 +1324,10 @@ void demarrer() {
     Serial.printf("[cues] index %d hors de la liste (%d cues) — ramene a 0\n", _index, total);
     _index = 0;
   }
-  if (!_goTo(_index, true)) { Serial.println("[cues] cue illisible"); return; }
+  /* A jump that waits for its sounds is where the transport goes: PLAY confirms it. Going back to the cue left
+   * forgot it — a goto followed at once by a play, one time out of two. */
+  const int target = (_pending >= 0 && _pending < total) ? _pending : _index;
+  if (!_goTo(target, true)) { Serial.println("[cues] cue illisible"); return; }
   _lecture = true;
   AudioEngine::ouvrirSon();     // PLAY ouvre la porte : c'est le transport qui decide
   /* ET L'HORLOGE DES SCRIPTS. Le sequenceur embarque et le transport de l'app
@@ -1485,6 +1502,8 @@ static void _serveMeter() {
   }
 }
 
+const char* lastApplied() { return lastSteps; }
+
 bool gotoAt(int index, bool play, int64_t dueLocalUs) {
   VerrouSeq verrou;
   if (index >= nombre() || index < -1) return false;
@@ -1512,6 +1531,7 @@ void boucle() {
   VerrouSeq verrou;
   _publishGrid();
   _serveDated();
+  if (_armedDue) _prepareArmed();
   _servirReleases();
   /* A JUMP THAT WAITS (§431): gone once its externals and its sounds are there, or after PENDING_MAX_MS. */
   if (_pending >= 0) {
