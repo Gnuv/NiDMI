@@ -27,7 +27,7 @@ LICENSES = {"proprietary", "mit", "bsd-2-clause", "bsd-3-clause", "isc", "zlib",
 # The pictures the app's grid knows how to draw (js/ui/block-view.js), and the parameters each reads.
 PICTURES = {"lowpass": ("f", "q"), "decay": ("decay", "damp", "wet")}
 # What the card declares of a module (GET /api/audio/modules): module.json without the build's fields.
-BUILD_ONLY = {"kind", "source", "class", "header", "sources", "stmlib", "needs", "background", "heavy", "web_memory"}
+BUILD_ONLY = {"kind", "source", "class", "header", "sources", "stmlib", "needs", "background", "heavy", "faust", "web_memory"}
 # A C++ module may carry sources of its own ("sources": globs in its folder, compiled with it) and use
 # the stmlib of Mutable Instruments ("stmlib": true) — the firmware's own copy, src/stmlib/ (it was the
 # PlaitsDSP library's until Plaits left the firmware, §414), built with -DTEST (its portable C:

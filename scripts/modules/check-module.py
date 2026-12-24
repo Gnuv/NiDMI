@@ -376,6 +376,8 @@ def main():
             f.write(src)
         extra = ml.sources(m, folder)
         inc = ["-I", folder, "-I", ml.STMLIB_ROOT, "-DTEST"] if m.get("stmlib") else []   # its own tree too
+        if o.dir and m.get("kind") == "faust":      # its class names the architecture from the firmware's folders, two up
+            inc += ["-I", os.path.join(ml.MODULES_DIR, ml.module_ids()[0])]
         cc = subprocess.run(["c++", "-std=c++17", "-O2", "-Wall", "-Wno-unused-function", "-I", root, "-I", ml.MODULES_DIR]
                             + inc + ["-o", exe, cpp] + extra, capture_output=True, text=True)
         if cc.returncode:
@@ -407,7 +409,7 @@ def main():
         res["bytes"] = r["bytes"]
         # 1 MB: Beads' buffers are its hardware's, 768 KB (§415); the PSRAM is shared with kits and streams.
         if r["bytes"] > 1024 * 1024:
-            E.append("%d octets : plus de 1 Mo de PSRAM pour un module" % r["bytes"])
+            E.append("%d octets : plus de 1 Mo de PSRAM pour un module (ses délais et ses tables ; Faust arrondit un délai à la puissance de deux au-dessus)" % r["bytes"])
         elif r["bytes"] > 32 * 1024:
             W.append("%d octets : au-delà de 32 Ko, l'état ne tient plus dans le cache de la carte (la leçon de freeverb, §209)" % r["bytes"])
         for phase, label in (("sweep", "balayage des paramètres"), ("jumps", "sauts min <-> max")):

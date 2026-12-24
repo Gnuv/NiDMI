@@ -51,6 +51,13 @@ Règles pour un `.dsp` qui tient sur la carte :
   d'état (Simper / Zavalishin) ;
 - les défauts des curseurs sont ceux que l'app proposera.
 
+**Le `.dsp` de l'usager** (`import-faust.py --user --dir`, le moteur « Faust… » de l'app) n'a pas à connaître ces
+règles : l'import l'adapte, sans toucher au fichier. Une entrée ou une sortie mono est doublée (deux au plus de
+chaque) ; un programme sans entrée s'ajoute à ce qui entre (`"generator": true`) ; sans aucun curseur, il reçoit un
+`level` ; `os.osc` lit une table de 2 048 points interpolée, dans l'état du module (`nidmi-lib/`) ;
+`declare options "[nvoices:N]"` donne le nombre de voix. Ce qu'il ajoute est dans `nidmi-module.dsp`. Il refuse en
+le disant : plus de 1 Mo d'état, plus de 32 réglages, deux curseurs du même nom, un import hors du dossier du fichier.
+
 ## 2. Le C++ à la main (`"kind": "cpp"`)
 
 Pour du code qui n'est pas du Faust (Airwindows, STK, une réécriture d'après une spécification) : une classe
