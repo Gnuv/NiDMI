@@ -222,9 +222,13 @@ python3 scripts/modules/heavy.py --again mon-effet     # après une retouche du 
 livré avec lui ; le code qu'il tire du patch repose sur un runtime ISC. Ce que le patch doit dire :
 
 - **le son** : `[adc~ 1 2]` et `[dac~ 1 2]`. Un patch à une entrée et une sortie est joué deux fois, une par côté ;
-- **les réglages** : `[r cutoff @hv_param 20 20000 1200]` — minimum, maximum, défaut. Un au moins, 32 au plus ;
-- **un instrument** : aucun `[adc~]`, UNE voix, qui retombe au silence. La note arrive par `[r freq @hv_param 20 20000 440]`,
-  `[r gate @hv_param 0 1 0]` et, facultatif, `[r gain @hv_param 0 1 1]` ; ou par `[notein]` ;
+- **les réglages du rack** : `[r cutoff @hv_param 20 20000 1200]` — minimum, maximum, défaut ; 32 au plus, contrôleurs MIDI compris ;
+- **un instrument** : aucun `[adc~]`, un `[notein]`, UNE voix, qui retombe au silence (vélocité 0). La carte en joue plusieurs ;
+- **le jeu**, par les objets MIDI de Pure Data, sans numéro de canal (c'est celui de la piste) : dans un instrument, `[notein]`, `[bendin]`
+  (0 à 16383, 8192 au repos), `[touchin]` et `[polytouchin]` (la pression de SA note), `[ctlin 74]` (le glissé de sa voix, MPE) ; partout,
+  `[ctlin 1]` — le numéro écrit dans l'objet. Un contrôleur prend une des 12 lignes de la table CC de la composition. Dans `module.json`, ces
+  entrées sont des paramètres marqués `midi` (et `cc`) : sur la ligne de cue, à leur place, jamais dans le rack. `[noteout]`,
+  `[ctlout]`… ne vont nulle part, `[pgmin]`, `[midiin]` et `[midirealtimein]` ne reçoivent rien : averti ;
 - **ce qu'il dit aux scripts** : `[s niveau @hv_param 0 1 0]` → `r("<id>.niveau")`, sur la carte seulement (le navigateur ne le
   dit pas encore) ;
 - **ses abstractions** : à côté du patch, ou dans les dossiers de `--paths`. Elles voyagent avec lui.
@@ -239,7 +243,7 @@ Unités, échelles (`"scale": "log"`), libellés et façade s'écrivent à la ma
 
 L'adaptateur est dans `scripts/modules/heavy/` (`HeavyAdapter.h` dit ce qu'il remplace et pourquoi). Son banc, dans le
 dépôt app, le compare au moteur d'origine de Heavy : `bash hardware/bench/heavy/heavy_test.sh` ; dans le navigateur :
-`node hardware/bench/heavy/web.mjs` ; sur une carte : `python3 hardware/bench/heavy/card.py`. Exemples : `pd-echo`, `pd-reed`.
+`node hardware/bench/heavy/web.mjs`, et `midi.mjs` pour les objets MIDI ; sur une carte : `python3 hardware/bench/heavy/card.py`. Exemples : `pd-echo`, `pd-reed`.
 
 ## 5. Ce qui n'est pas encore un module
 

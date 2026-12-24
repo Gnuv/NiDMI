@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """A Pure Data patch becomes a module of the card, through Heavy (hvcc) — nothing else to write. An effect
-([adc~] … [dac~]) or an INSTRUMENT: one voice, no [adc~], whose note comes by [r freq @hv_param …],
-[r gate @hv_param …] and, optional, [r gain @hv_param …] — the names of the Faust convention — or by [notein].
+([adc~] … [dac~]) or an INSTRUMENT: one voice, no [adc~], played by [notein]. It is played by Pure Data's own MIDI
+objects — [notein], [bendin], [touchin], [polytouchin], [ctlin 1] — and SET by its receivers, below: what the rack shows.
 
     python3 scripts/modules/import-heavy.py <patch.pd> <id> [--prefix ec] [--label "Echo"] [--family delay]
             [--license mit] [--author "…"] [--voices 4] [--paths <folder of abstractions>…] [--pool 4]
@@ -36,7 +36,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ADAPTER = os.path.join(HERE, "heavy")
 HVCC = os.environ.get("HVCC", os.path.expanduser("~/Applications/hvcc/bin/python"))
 REPLACED = {"HvMessagePool.c", "HvMessageQueue.c", "HvTable.c"}   # the adapter's own (HeavyAdapter.h says why)
-NOTEIN = "__hv_notein"
+MIDI_IN = {o: "__hv_" + o for o in ("notein", "ctlin", "bendin", "touchin", "polytouchin")}   # Heavy's receivers
+CHANNEL_AT = {"notein": 1, "ctlin": 2, "bendin": 1, "touchin": 1, "polytouchin": 1}          # which argument is a channel
+MIDI_DEAF = ("pgmin", "midiin", "midirealtimein")                                            # nothing comes by them
+MIDI_OUT = ("noteout", "ctlout", "bendout", "touchout", "polytouchout", "pgmout", "midiout")  # what they send goes nowhere
 MEMORY_MAX = 1024 * 1024        # check-module.py's limit for one module
 WIPE_IN_CLEAR = 8 * 1024        # past this many bytes of delay lines, the background wipes them
 WEB_ROOM = 700 * 1024           # what build-web.py's 1 MB leaves a module
@@ -59,6 +62,48 @@ class Refused(Exception):
     pass
 
 
+def midi_of(files, role, res):
+    """What the patch hears of MIDI besides its notes: [(parameter of module.json, its code in the adapter)]. They are
+    parameters the rack does not show (\"midi\"): the card sets \"bend\", \"pressure\" and \"slide\" voice by voice (MESURES
+    §459, §462), the app sends the CC \"cc\" of each to it."""
+    found, ccs = set(), set()
+    for f in files:
+        for words, _, _ in boxes(f):
+            o, args = words[0], words[1:]
+            if o in MIDI_DEAF:
+                res["warnings"].append("[%s] ne reçoit rien ici" % o)
+            elif o in MIDI_OUT:
+                res["warnings"].append("[%s] : ce qu'il envoie ne sort pas. Pour le dire aux scripts : [s nom @hv_param]" % o)
+            if o not in MIDI_IN:
+                continue
+            at = CHANNEL_AT[o] - 1
+            if len(args) > at and re.match(r"^\d+$", args[at]) and args[at] not in ("0", "1"):
+                raise Refused("[%s] (%s) : sans numéro de canal, c'est la piste qui le choisit" % (" ".join(words), where(files, o)))
+            if o == "ctlin":
+                n = args[0] if args else ""
+                if re.match(r"^\d+$", n) and int(n) <= 127:
+                    ccs.add(int(n))
+                elif "$" in n:
+                    res["warnings"].append("[ctlin %s] : seul un numéro écrit en clair est reçu" % n)
+                else:
+                    raise Refused("[%s] (%s) : écrire le numéro du contrôleur, [ctlin 1]" % (" ".join(words), where(files, o)))
+            elif role == "fx":
+                res["warnings"].append("[%s] ne reçoit rien dans un effet : seul un instrument est joué" % o)
+            else:
+                found.add(o)
+    out = []
+    if "bendin" in found:
+        out.append(({"id": "bend", "label": "Bend", "min": -1, "max": 1, "def": 0, "step": 0.01}, 1))
+    if found & {"touchin", "polytouchin"}:
+        out.append(({"id": "pressure", "label": "Pression", "min": 0, "max": 1, "def": 0, "step": 0.01}, 2))
+    for n in sorted(ccs):
+        if n == 74 and role == "inst":       # the slide of a voice: its channel's (MPE)
+            out.append(({"id": "slide", "label": "CC 74", "min": 0, "max": 1, "def": 0, "step": 0.01}, 174))
+        else:
+            out.append(({"id": "cc%d" % n, "label": "CC %d" % n, "min": 0, "max": 127, "def": 0, "step": 1, "cc": n}, 100 + n))
+    return out
+
+
 # ── the patch, read as text: where its objects are, the abstractions it uses ──
 
 def boxes(path):
@@ -77,11 +122,13 @@ def boxes(path):
 
 def abstractions(patch, paths):
     """The .pd files a patch uses, and theirs: {name: path}. Looked for beside the patch, then in `paths`."""
+    lib = os.path.join(os.path.dirname(HVCC), "..", "lib", "python*", "site-packages", "hvcc", "interpreters", "pd2hv", "libs", "pd", "*.pd")
+    own = {os.path.basename(f)[:-3] for f in glob.glob(lib)}      # an object of Pure Data is never a file beside the patch
     found, todo = {}, [patch]
     while todo:
         for words, _, _ in boxes(todo.pop()):
             name = words[0]
-            if name in found or not re.match(r"^[A-Za-z0-9_~+\-./]+$", name):
+            if name in found or name in own or not re.match(r"^[A-Za-z0-9_~+\-./]+$", name):
                 continue
             for d in [os.path.dirname(patch)] + paths:
                 p = os.path.join(d, name + ".pd")
@@ -217,10 +264,13 @@ SOURCE = """/* GENERATED by scripts/modules/import-heavy.py from {patch}: do not
 #define HEAVY_POOL_KB  {pool}
 #define HEAVY_QUEUE_KB {queue}
 #define HEAVY_PARAMS   {params}
-#define HEAVY_FREQ     {freq}
-#define HEAVY_GATE     {gate}
-#define HEAVY_GAIN     {gain}
+#define HEAVY_MIDI     {midi}
+#define HEAVY_SLIDE    {slide}
 #define HEAVY_NOTEIN   {notein}
+#define HEAVY_CTLIN    {ctlin}
+#define HEAVY_BENDIN   {bendin}
+#define HEAVY_TOUCHIN  {touchin}
+#define HEAVY_POLYTOUCHIN {polytouchin}
 #define HEAVY_BUS      {bus}
 #include "HeavyModule.inc"
 """
@@ -368,15 +418,16 @@ def make(o, mid, res, work):
     ins, outs = ir["signal"]["numInputBuffers"], ir["signal"]["numOutputBuffers"]
     receivers = ir["control"]["receivers"]
     settings = {r["display"]: r for r in receivers.values() if r.get("extern") == "param"}
-    note = {z: settings[z]["hash"] for z in ml.VOICE_ZONES if z in settings}
-    notein = receivers.get(NOTEIN, {}).get("hash")
-    role = "inst" if ins == 0 and ({"freq", "gate"} <= set(note) or notein) else "fx"
+    heard = {o: receivers.get(r, {}).get("hash") or "0" for o, r in MIDI_IN.items()}
+    role = "inst" if ins == 0 and heard["notein"] != "0" else "fx"
+    if role == "fx" and ins == 0 and {"freq", "gate"} <= set(settings):
+        raise Refused("[r freq @hv_param] et [r gate @hv_param] : la note arrive par [notein], les @hv_param sont les réglages du rack")
     if not outs:
         raise Refused("le patch ne sort rien : un [dac~] relié")
     if ins > 2 or outs > 2:
         raise Refused("le patch a %d entrées et %d sorties : deux au plus, [adc~ 1 2] et [dac~ 1 2]" % (ins, outs))
     if role == "fx" and ins == 0:
-        res["warnings"].append("sans [adc~] ni note ([r freq @hv_param …] et [r gate @hv_param …], ou [notein]) : un effet "
+        res["warnings"].append("sans [adc~] ni [notein] : un effet "
                                "qui sonne seul (un générateur)")
     for r in receivers.values():
         if r.get("extern") == "event":
@@ -384,16 +435,18 @@ def make(o, mid, res, work):
 
     # Its settings, in the order of the patch — or, imported again, the module's own: it is the cue's.
     order = [w[1] for f in files for w, _, _ in boxes(f) if len(w) > 1 and w[0] in ("r", "receive")]
-    names = [n for n in sorted(settings, key=lambda n: order.index(n) if n in order else len(order))
-             if not (role == "inst" and n in ml.VOICE_ZONES)]
-    kept = {p.get("zone") or p["id"]: p for p in old.get("params", [])}
+    names = sorted(settings, key=lambda n: order.index(n) if n in order else len(order))
+    midi = midi_of(files, role, res)
+    taken = {p["id"] for p, _ in midi} | (set(ml.VOICE_ZONES) if role == "inst" else set()) | {"volume"}
+    kept = {p.get("zone") or p["id"]: p for p in old.get("params", []) if not p.get("midi")}
     before = list(kept)
     names.sort(key=lambda n: before.index(n) if n in before else len(before))
     params = []
     for n in names:
         at, was = settings[n]["attributes"], kept.get(n, {})
         kind = at.get("type", "float")
-        p = {"id": was.get("id") or param_id(n), "zone": n, "label": was.get("label") or label_of(n),
+        pid = param_id(n)
+        p = {"id": was.get("id") or ("p_" + pid if pid in taken else pid), "zone": n, "label": was.get("label") or label_of(n),
              "min": at["min"], "max": at["max"], "def": at["default"],
              "step": was.get("step") or (1 if kind in ("bool", "int") else 0.01 if at["max"] - at["min"] <= 100 else 1)}
         for k in ("unit", "scale", "options"):
@@ -402,13 +455,14 @@ def make(o, mid, res, work):
         if kind == "bool" and "options" not in p and (p["min"], p["max"]) == (0, 1):
             p["options"] = ["Non", "Oui"]
         params.append(p)
-    if not params:
-        raise Refused("aucun réglage : il en faut un au moins, [r nom @hv_param min max défaut]")
+    if not params and not midi:              # the contract asks for one parameter: one that nobody sees nor hears
+        midi = [({"id": "none", "label": "-", "min": 0, "max": 1, "def": 0, "step": 1}, 9)]
+    params += [{**p, "midi": True} for p, _ in midi]
 
     # What it says to the scripts: [s name @hv_param min max].
     sends = {}
     for x in ir["objects"].values():
-        if x["type"] == "__send" and x["args"].get("extern") == "param":
+        if x["type"] == "__send" and x["args"].get("extern") == "param" and not x["args"]["name"].startswith("__hv_"):
             sends[x["args"]["name"]] = x["args"]
     kept_bus = {b.get("zone") or b["id"]: b for b in old.get("bus", [])}
     bus = []
@@ -475,9 +529,8 @@ def make(o, mid, res, work):
         with open(os.path.join(new, cls + ".cpp"), "w", encoding="utf-8") as f:
             f.write(SOURCE.format(patch=name, cls=cls, name=hv, copies=copies, ins=ins, outs=outs, pool=pool, queue=queue,
                                   includes="\n".join('#include "heavy/%s"' % s for s in sources),
-                                  params=" ".join(settings[n]["hash"] + "u," for n in names),
-                                  freq=note.get("freq", "0"), gate=note.get("gate", "0"), gain=note.get("gain", "0"),
-                                  notein=(notein if not {"freq", "gate"} <= set(note) else None) or "0",
+                                  params=" ".join([settings[n]["hash"] + "u," for n in names] + ["0u,"] * len(midi)),
+                                  midi=" ".join(["0,"] * len(names) + ["%d," % c for _, c in midi]), slide=int(role == "inst"), **heard,
                                   bus=", ".join(sends[b["zone"]]["hash"] + "u" for b in bus) or "0u"))
 
     write()
@@ -514,8 +567,8 @@ def make(o, mid, res, work):
                 os.remove(link)
             os.symlink(os.path.join(ml.MODULES_DIR, h), link)
     shutil.copytree(new, folder)
-    res["params"] = len(params)
-    print("  %s : %s, %d réglage(s), %d Ko de mémoire" % (folder, "un instrument" if role == "inst" else "un effet", len(params),
+    res["params"] = len(names)
+    print("  %s : %s, %d réglage(s), %d Ko de mémoire" % (folder, "un instrument" if role == "inst" else "un effet", len(names),
                                                           (bytes_ + 1023) // 1024))
 
 

@@ -8,9 +8,9 @@ struct HeavyPdReed {
 #ifdef HEAVY_PROBE
   static constexpr uint32_t ARENA = 16u << 20, BYTES = ARENA + (1u << 20);
 #elif defined(__EMSCRIPTEN__)
-  static constexpr uint32_t ARENA = 12000u, BYTES = 12544u;   // a browser may run at 96 kHz
+  static constexpr uint32_t ARENA = 12088u, BYTES = 12728u;   // a browser may run at 96 kHz
 #else
-  static constexpr uint32_t ARENA = 12000u, BYTES = 12544u;           // measured at 48 kHz
+  static constexpr uint32_t ARENA = 12088u, BYTES = 12728u;           // measured at 48 kHz
 #endif
   static constexpr uint32_t bytes() { return BYTES; }
   static void* create(void* mem, int sampleRate, const Modules::Module& self);

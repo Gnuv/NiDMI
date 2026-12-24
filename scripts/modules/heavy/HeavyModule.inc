@@ -3,8 +3,10 @@
  *   HEAVY_MODULE   the class of module.json        HEAVY_CLASS   Heavy's (Heavy_<name>)
  *   HEAVY_ARENA    bytes (measured)                HEAVY_COPIES  2: a mono patch, one per side
  *   HEAVY_INS, HEAVY_OUTS, HEAVY_POOL_KB, HEAVY_QUEUE_KB
- *   HEAVY_PARAMS   the receivers' hashes, in the order of module.json
- *   HEAVY_FREQ, HEAVY_GATE, HEAVY_GAIN, HEAVY_NOTEIN   the note's receivers, 0: none
+ *   HEAVY_PARAMS   the receivers' hashes, in the order of module.json; 0: a parameter the patch hears as MIDI
+ *   HEAVY_MIDI     as many codes: 0 a setting, 1 the pitch bend, 2 the pressure, 100 + n the CC n, 9 nothing
+ *   HEAVY_NOTEIN, HEAVY_CTLIN, HEAVY_BENDIN, HEAVY_TOUCHIN, HEAVY_POLYTOUCHIN   Heavy's MIDI receivers, 0: none
+ *   HEAVY_SLIDE    1: the CC 74 is a voice's slide, 0 to 1
  *   HEAVY_BUS      the hashes of its outputs to the scripts, or 0 */
 namespace {
 
@@ -41,6 +43,7 @@ struct HeavyCtx : HEAVY_CLASS {
 
 constexpr uint32_t HEAVY_HASH[] = {HEAVY_PARAMS 0u};
 constexpr int HEAVY_NP = (int)(sizeof(HEAVY_HASH) / sizeof(HEAVY_HASH[0])) - 1;
+constexpr int HEAVY_CODE[] = {HEAVY_MIDI 0};
 constexpr uint32_t HEAVY_BUS_HASH[] = {HEAVY_BUS};
 constexpr int HEAVY_NOTES = 4;                                // events one block can hold; past them, the last one is rewritten
 
@@ -54,6 +57,7 @@ struct HeavyState {
   bool  dirty[HEAVY_NP + 1];
   struct { float freq, gate, gain; } note[HEAVY_NOTES];
   int   notes;
+  float key;                                                  // the last one struck: what a release names, and a pressure
   float bus[Modules::BUS_MAX];
   std::atomic<int> phase;                                     // 0 plays, 1 to be wiped, 2 wiped: the audio task takes it back
   alignas(8) uint8_t memory[HEAVY_ARENA];
@@ -142,21 +146,39 @@ void heavyRun(HeavyState* s, int n, float** in, float** out) {
 #endif
 }
 
+/* MIDI AS PURE DATA HEARS IT: whole numbers, the lists of Heavy's [notein], [ctlin], [bendin] (0 to 16383, 8192 at
+ * rest), [touchin] and [polytouchin]. The channel is 0, « 1 » in the patch: the card has chosen the voice already. */
+inline float heavyWhole(float v) { return (float)(int)(v + 0.5f); }
+void heavySendList(HeavyState* s, uint32_t hash, float a, float b) {
+  if (hash) for (int i = 0; i < HEAVY_COPIES; i++) s->ctx(i)->sendMessageToReceiverV(hash, 0.0, "fff", (double)a, (double)b, 0.0);
+}
+void heavySendMidi(HeavyState* s, int code, float v) {
+  if (code >= 100) heavySendList(s, HEAVY_CTLIN, heavyWhole(HEAVY_SLIDE && code == 174 ? 127.0f * v : v), (float)(code - 100));
+  else if (code == 1) {
+    const float b = heavyMin(16383.0f, heavyWhole(8192.0f + 8192.0f * v));
+    if (HEAVY_BENDIN) s->ctx(0)->sendMessageToReceiverV(HEAVY_BENDIN, 0.0, "ff", (double)b, 0.0);
+  } else if (code == 2) {
+    const float p = heavyWhole(127.0f * v);
+    if (HEAVY_TOUCHIN) s->ctx(0)->sendMessageToReceiverV(HEAVY_TOUCHIN, 0.0, "ff", (double)p, 0.0);
+    heavySendList(s, HEAVY_POLYTOUCHIN, p, s->key);
+  }
+}
 void heavySendSettings(HeavyState* s) {
   for (int i = 0; i < HEAVY_NP; i++)
-    if (s->dirty[i]) { s->dirty[i] = false; heavySend(s, HEAVY_HASH[i], s->value[i]); }
+    if (s->dirty[i]) {
+      s->dirty[i] = false;
+      if (HEAVY_CODE[i]) heavySendMidi(s, HEAVY_CODE[i], s->value[i]);
+      else heavySend(s, HEAVY_HASH[i], s->value[i]);
+    }
 }
 void heavySendNotes(HeavyState* s) {
   for (int k = 0; k < s->notes; k++) {
     const auto& e = s->note[k];
-    heavySend(s, HEAVY_GAIN, e.gain);                         // the gate last: what the note is, is known when it opens
-    heavySend(s, HEAVY_FREQ, e.freq);
-    heavySend(s, HEAVY_GATE, e.gate);
-#if HEAVY_NOTEIN
-    const float key = 69.0f + 12.0f * log2f((e.freq > 1.0f ? e.freq : 1.0f) / 440.0f);
-    const float vel = e.gate > 0.0f ? heavyMax(1.0f, 127.0f * e.gain) : 0.0f;
-    s->ctx(0)->sendMessageToReceiverV(HEAVY_NOTEIN, 0.0, "fff", (double)key, (double)vel, 1.0);
-#endif
+    if (e.gate > 0.0f) {
+      const float key = 69.0f + 12.0f * log2f((e.freq > 1.0f ? e.freq : 1.0f) / 440.0f), whole = heavyWhole(key);
+      s->key = fabsf(key - whole) < 0.01f ? whole : key;      // a note of the keyboard; else what lies between two
+    }
+    heavySendList(s, HEAVY_NOTEIN, s->key, e.gate > 0.0f ? heavyMax(1.0f, heavyWhole(127.0f * e.gain)) : 0.0f);
   }
   s->notes = 0;
 }
@@ -186,9 +208,13 @@ void* HEAVY_MODULE::create(void* mem, int sampleRate, const Modules::Module& sel
   HeavyState* s = new (mem) HeavyState;
   s->arena = {s->memory, HEAVY_ARENA, 0, false};
   s->notes = 0;
+  s->key = 60.0f;
   s->phase.store(0);
   for (float& b : s->bus) b = 0.0f;
-  for (int i = 0; i < HEAVY_NP; i++) { s->first[i] = s->value[i] = i < self.paramCount ? self.params[i].def : 0.0f; s->dirty[i] = true; }
+  for (int i = 0; i < HEAVY_NP; i++) {
+    s->first[i] = s->value[i] = i < self.paramCount ? self.params[i].def : 0.0f;
+    s->dirty[i] = !HEAVY_CODE[i];                             // MIDI: nothing is heard before a message comes
+  }
   heavyFilling = &s->arena;
   for (int i = 0; i < HEAVY_COPIES; i++) {
     HeavyCtx* c = new (s->object[i]) HeavyCtx((double)sampleRate);

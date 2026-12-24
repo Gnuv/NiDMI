@@ -53,21 +53,31 @@ extern "C" {
 
 Heavy_pd_reed::Heavy_pd_reed(double sampleRate, int poolKb, int inQueueKb, int outQueueKb)
     : HeavyContext(sampleRate, poolKb, inQueueKb, outQueueKb) {
-  numBytes += sPhasor_k_init(&sPhasor_XMaw6qZT, 0.0f, sampleRate);
-  numBytes += sRPole_init(&sRPole_oKf8rx5s);
-  numBytes += sRPole_init(&sRPole_Mf2h5M9G);
-  numBytes += sLine_init(&sLine_CwtIzvYU);
-  numBytes += cVar_init_f(&cVar_Ll3fZJZ2, 1000.0f);
-  numBytes += cBinop_init(&cBinop_vToq9NTp, 0.0f); // __mul
-  numBytes += sVarf_init(&sVarf_z5sbkm2u, 0.0f, 0.0f, false);
-  numBytes += sVarf_init(&sVarf_Yc0saNQa, 0.0f, 0.0f, false);
-  numBytes += cVar_init_f(&cVar_uCzuzee6, 1000.0f);
-  numBytes += cBinop_init(&cBinop_LynCTqvF, 0.0f); // __mul
-  numBytes += sVarf_init(&sVarf_kqFbYP7A, 0.0f, 0.0f, false);
-  numBytes += sVarf_init(&sVarf_KUWYdFRz, 0.0f, 0.0f, false);
-  numBytes += cVar_init_f(&cVar_bOMp1qnl, 250.0f);
-  numBytes += cBinop_init(&cBinop_fzOSrMtn, 0.0f); // __mul
-  numBytes += cBinop_init(&cBinop_ppdL7YLl, 0.0f); // __mul
+  numBytes += sPhasor_k_init(&sPhasor_bl0qx2iL, 0.0f, sampleRate);
+  numBytes += sRPole_init(&sRPole_1HA7VTtS);
+  numBytes += sRPole_init(&sRPole_iVrR02mQ);
+  numBytes += sLine_init(&sLine_IuAtuwru);
+  numBytes += cBinop_init(&cBinop_ZPxztDMv, 1.0f); // __pow
+  numBytes += cSlice_init(&cSlice_Ki6hlXA8, 2, 1);
+  numBytes += cSlice_init(&cSlice_UNdZgIRr, 1, 1);
+  numBytes += cSlice_init(&cSlice_TgnqeOKH, 0, 1);
+  numBytes += cVar_init_f(&cVar_07qc18Re, 0.0f);
+  numBytes += cIf_init(&cIf_1lG3BbLx, false);
+  numBytes += cIf_init(&cIf_mMF355pB, false);
+  numBytes += cIf_init(&cIf_CRxI68mZ, false);
+  numBytes += cIf_init(&cIf_EUe01qAm, false);
+  numBytes += cIf_init(&cIf_ezN4GYLL, false);
+  numBytes += cBinop_init(&cBinop_tSSPaIh0, 0.0f); // __eq
+  numBytes += cVar_init_f(&cVar_uG5P6C7R, 1000.0f);
+  numBytes += cBinop_init(&cBinop_YnRPf3yh, 0.0f); // __mul
+  numBytes += sVarf_init(&sVarf_q1RCY3Z2, 0.0f, 0.0f, false);
+  numBytes += sVarf_init(&sVarf_aRyLBzv3, 0.0f, 0.0f, false);
+  numBytes += cVar_init_f(&cVar_qFkDGcrG, 1000.0f);
+  numBytes += cBinop_init(&cBinop_lV4LSCIj, 0.0f); // __mul
+  numBytes += sVarf_init(&sVarf_lgozoFCy, 0.0f, 0.0f, false);
+  numBytes += sVarf_init(&sVarf_ppdL7YLl, 0.0f, 0.0f, false);
+  numBytes += cVar_init_f(&cVar_ftc3ydUq, 250.0f);
+  numBytes += cBinop_init(&cBinop_UbgqjEX8, 0.0f); // __mul
   
   // schedule a message to trigger all loadbangs via the __hv_init receiver
   scheduleMessageForReceiver(0xCE5CC65B, msg_initWithBang(HV_MESSAGE_ON_STACK(1), 0));
@@ -84,27 +94,19 @@ HvTable *Heavy_pd_reed::getTableForHash(hv_uint32_t tableHash) {
 void Heavy_pd_reed::scheduleMessageForReceiver(hv_uint32_t receiverHash, HvMessage *m) {
   switch (receiverHash) {
     case 0xCE5CC65B: { // __hv_init
-      mq_addMessageByTimestamp(&mq, m, 0, &cReceive_ftc3ydUq_sendMessage);
+      mq_addMessageByTimestamp(&mq, m, 0, &cReceive_73rzfRKN_sendMessage);
+      break;
+    }
+    case 0x67E37CA3: { // __hv_notein
+      mq_addMessageByTimestamp(&mq, m, 0, &cReceive_UHEKAI7z_sendMessage);
       break;
     }
     case 0xC91054E7: { // bright
-      mq_addMessageByTimestamp(&mq, m, 0, &cReceive_i5zWT54C_sendMessage);
-      break;
-    }
-    case 0x345FC008: { // freq
-      mq_addMessageByTimestamp(&mq, m, 0, &cReceive_d6n2B2cd_sendMessage);
-      break;
-    }
-    case 0x811CC33F: { // gain
-      mq_addMessageByTimestamp(&mq, m, 0, &cReceive_guciIcCQ_sendMessage);
-      break;
-    }
-    case 0x9C9D219F: { // gate
-      mq_addMessageByTimestamp(&mq, m, 0, &cReceive_Of60GEGx_sendMessage);
+      mq_addMessageByTimestamp(&mq, m, 0, &cReceive_t5oOtJid_sendMessage);
       break;
     }
     case 0x34A8D635: { // release
-      mq_addMessageByTimestamp(&mq, m, 0, &cReceive_bVHrfqZu_sendMessage);
+      mq_addMessageByTimestamp(&mq, m, 0, &cReceive_MGhlpn5B_sendMessage);
       break;
     }
     default: return;
@@ -124,33 +126,6 @@ int Heavy_pd_reed::getParameterInfo(int index, HvParameterInfo *info) {
         break;
       }
       case 1: {
-        info->name = "freq";
-        info->hash = 0x345FC008;
-        info->type = HvParameterType::HV_PARAM_TYPE_PARAMETER_IN;
-        info->minVal = 20.0f;
-        info->maxVal = 8000.0f;
-        info->defaultVal = 220.0f;
-        break;
-      }
-      case 2: {
-        info->name = "gain";
-        info->hash = 0x811CC33F;
-        info->type = HvParameterType::HV_PARAM_TYPE_PARAMETER_IN;
-        info->minVal = 0.0f;
-        info->maxVal = 1.0f;
-        info->defaultVal = 0.5f;
-        break;
-      }
-      case 3: {
-        info->name = "gate";
-        info->hash = 0x9C9D219F;
-        info->type = HvParameterType::HV_PARAM_TYPE_PARAMETER_IN;
-        info->minVal = 0.0f;
-        info->maxVal = 1.0f;
-        info->defaultVal = 0.0f;
-        break;
-      }
-      case 4: {
         info->name = "release";
         info->hash = 0x34A8D635;
         info->type = HvParameterType::HV_PARAM_TYPE_PARAMETER_IN;
@@ -170,7 +145,7 @@ int Heavy_pd_reed::getParameterInfo(int index, HvParameterInfo *info) {
       }
     }
   }
-  return 5;
+  return 2;
 }
 
 
@@ -180,108 +155,294 @@ int Heavy_pd_reed::getParameterInfo(int index, HvParameterInfo *info) {
  */
 
 
-void Heavy_pd_reed::cBinop_Hnp4vree_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *m) {
-  cBinop_k_onMessage(_c, NULL, HV_BINOP_MAX, 40.0f, 0, m, &cBinop_S16HQxDG_sendMessage);
+void Heavy_pd_reed::cBinop_y047f7LZ_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *m) {
+  cCast_onMessage(_c, HV_CAST_FLOAT, 0, m, &cCast_DZhEwjAj_sendMessage);
+  cCast_onMessage(_c, HV_CAST_FLOAT, 0, m, &cCast_xOV2EXvy_sendMessage);
 }
 
-void Heavy_pd_reed::cBinop_S16HQxDG_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *m) {
-  cVar_onMessage(_c, &Context(_c)->cVar_Ll3fZJZ2, 0, m, &cVar_Ll3fZJZ2_sendMessage);
-  cVar_onMessage(_c, &Context(_c)->cVar_uCzuzee6, 0, m, &cVar_uCzuzee6_sendMessage);
+void Heavy_pd_reed::cBinop_didHFK2q_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *m) {
+  cBinop_k_onMessage(_c, NULL, HV_BINOP_DIVIDE, 12.0f, 0, m, &cBinop_YpSKVvx8_sendMessage);
 }
 
-void Heavy_pd_reed::cVar_Ll3fZJZ2_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *m) {
-  cBinop_onMessage(_c, &Context(_c)->cBinop_vToq9NTp, HV_BINOP_MULTIPLY, 0, m, &cBinop_vToq9NTp_sendMessage);
+void Heavy_pd_reed::cBinop_YpSKVvx8_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *m) {
+  cBinop_onMessage(_c, &Context(_c)->cBinop_ZPxztDMv, HV_BINOP_POW, 1, m, &cBinop_ZPxztDMv_sendMessage);
+  cMsg_IGkbjqRo_sendMessage(_c, 0, m);
 }
 
-void Heavy_pd_reed::cMsg_0JrwNVoz_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *const n) {
+void Heavy_pd_reed::cBinop_ZPxztDMv_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *m) {
+  cBinop_k_onMessage(_c, NULL, HV_BINOP_MULTIPLY, 440.0f, 0, m, &cBinop_y047f7LZ_sendMessage);
+}
+
+void Heavy_pd_reed::cMsg_IGkbjqRo_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *const n) {
+  HvMessage *m = nullptr;
+  m = HV_MESSAGE_ON_STACK(1);
+  msg_init(m, 1, msg_getTimestamp(n));
+  msg_setFloat(m, 0, 2.0f);
+  cBinop_onMessage(_c, &Context(_c)->cBinop_ZPxztDMv, HV_BINOP_POW, 0, m, &cBinop_ZPxztDMv_sendMessage);
+}
+
+void Heavy_pd_reed::cSlice_Ki6hlXA8_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *m) {
+  switch (letIn) {
+    case 0: {
+      cBinop_k_onMessage(_c, NULL, HV_BINOP_ADD, 1.0f, 0, m, &cBinop_aVIXyG4F_sendMessage);
+      break;
+    }
+    case 1: {
+      break;
+    }
+    default: return;
+  }
+}
+
+void Heavy_pd_reed::cSlice_UNdZgIRr_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *m) {
+  switch (letIn) {
+    case 0: {
+      cIf_onMessage(_c, &Context(_c)->cIf_EUe01qAm, 0, m, &cIf_EUe01qAm_sendMessage);
+      cIf_onMessage(_c, &Context(_c)->cIf_mMF355pB, 0, m, &cIf_mMF355pB_sendMessage);
+      break;
+    }
+    case 1: {
+      break;
+    }
+    default: return;
+  }
+}
+
+void Heavy_pd_reed::cSlice_TgnqeOKH_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *m) {
+  switch (letIn) {
+    case 0: {
+      cIf_onMessage(_c, &Context(_c)->cIf_ezN4GYLL, 0, m, &cIf_ezN4GYLL_sendMessage);
+      cIf_onMessage(_c, &Context(_c)->cIf_CRxI68mZ, 0, m, &cIf_CRxI68mZ_sendMessage);
+      break;
+    }
+    case 1: {
+      break;
+    }
+    default: return;
+  }
+}
+
+void Heavy_pd_reed::cVar_07qc18Re_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *m) {
+  cBinop_k_onMessage(_c, NULL, HV_BINOP_GREATER_THAN, 0.0f, 0, m, &cBinop_52FTZso5_sendMessage);
+  cIf_onMessage(_c, &Context(_c)->cIf_1lG3BbLx, 0, m, &cIf_1lG3BbLx_sendMessage);
+}
+
+void Heavy_pd_reed::cUnop_jcU9kCTG_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *m) {
+  cBinop_k_onMessage(_c, NULL, HV_BINOP_EQ, 0.0f, 0, m, &cBinop_Bcw2Dam9_sendMessage);
+  cBinop_onMessage(_c, &Context(_c)->cBinop_tSSPaIh0, HV_BINOP_EQ, 1, m, &cBinop_tSSPaIh0_sendMessage);
+}
+
+void Heavy_pd_reed::cUnop_RBI1oOZS_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *m) {
+  cBinop_k_onMessage(_c, NULL, HV_BINOP_EQ, 0.0f, 0, m, &cBinop_Bcw2Dam9_sendMessage);
+  cBinop_onMessage(_c, &Context(_c)->cBinop_tSSPaIh0, HV_BINOP_EQ, 1, m, &cBinop_tSSPaIh0_sendMessage);
+}
+
+void Heavy_pd_reed::cIf_1lG3BbLx_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *m) {
+  switch (letIn) {
+    case 0: {
+      cUnop_onMessage(_c, HV_UNOP_CEIL, m, &cUnop_RBI1oOZS_sendMessage);
+      break;
+    }
+    case 1: {
+      cUnop_onMessage(_c, HV_UNOP_FLOOR, m, &cUnop_jcU9kCTG_sendMessage);
+      break;
+    }
+    default: return;
+  }
+}
+
+void Heavy_pd_reed::cBinop_52FTZso5_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *m) {
+  cIf_onMessage(_c, &Context(_c)->cIf_1lG3BbLx, 1, m, &cIf_1lG3BbLx_sendMessage);
+}
+
+void Heavy_pd_reed::cIf_mMF355pB_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *m) {
+  switch (letIn) {
+    case 0: {
+      break;
+    }
+    case 1: {
+      cBinop_k_onMessage(_c, NULL, HV_BINOP_DIVIDE, 127.0f, 0, m, &cBinop_UgtuprHd_sendMessage);
+      break;
+    }
+    default: return;
+  }
+}
+
+void Heavy_pd_reed::cIf_CRxI68mZ_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *m) {
+  switch (letIn) {
+    case 0: {
+      break;
+    }
+    case 1: {
+      cBinop_k_onMessage(_c, NULL, HV_BINOP_SUBTRACT, 69.0f, 0, m, &cBinop_didHFK2q_sendMessage);
+      break;
+    }
+    default: return;
+  }
+}
+
+void Heavy_pd_reed::cIf_EUe01qAm_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *m) {
+  switch (letIn) {
+    case 0: {
+      break;
+    }
+    case 1: {
+      cBinop_k_onMessage(_c, NULL, HV_BINOP_DIVIDE, 127.0f, 0, m, &cBinop_UgtuprHd_sendMessage);
+      break;
+    }
+    default: return;
+  }
+}
+
+void Heavy_pd_reed::cIf_ezN4GYLL_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *m) {
+  switch (letIn) {
+    case 0: {
+      break;
+    }
+    case 1: {
+      cBinop_k_onMessage(_c, NULL, HV_BINOP_SUBTRACT, 69.0f, 0, m, &cBinop_didHFK2q_sendMessage);
+      break;
+    }
+    default: return;
+  }
+}
+
+void Heavy_pd_reed::cBinop_aVIXyG4F_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *m) {
+  cBinop_onMessage(_c, &Context(_c)->cBinop_tSSPaIh0, HV_BINOP_EQ, 0, m, &cBinop_tSSPaIh0_sendMessage);
+  cBinop_k_onMessage(_c, NULL, HV_BINOP_MAX, 1.0f, 0, m, &cBinop_KcxAzs7Q_sendMessage);
+}
+
+void Heavy_pd_reed::cBinop_Bcw2Dam9_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *m) {
+  cCast_onMessage(_c, HV_CAST_FLOAT, 0, m, &cCast_CtiGCLiJ_sendMessage);
+  cCast_onMessage(_c, HV_CAST_FLOAT, 0, m, &cCast_79HAMOLt_sendMessage);
+}
+
+void Heavy_pd_reed::cBinop_tSSPaIh0_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *m) {
+  cCast_onMessage(_c, HV_CAST_FLOAT, 0, m, &cCast_KJsHAI80_sendMessage);
+  cCast_onMessage(_c, HV_CAST_FLOAT, 0, m, &cCast_tG4VuXIP_sendMessage);
+}
+
+void Heavy_pd_reed::cCast_tG4VuXIP_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *m) {
+  cIf_onMessage(_c, &Context(_c)->cIf_ezN4GYLL, 1, m, &cIf_ezN4GYLL_sendMessage);
+}
+
+void Heavy_pd_reed::cCast_KJsHAI80_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *m) {
+  cIf_onMessage(_c, &Context(_c)->cIf_mMF355pB, 1, m, &cIf_mMF355pB_sendMessage);
+}
+
+void Heavy_pd_reed::cCast_79HAMOLt_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *m) {
+  cIf_onMessage(_c, &Context(_c)->cIf_CRxI68mZ, 1, m, &cIf_CRxI68mZ_sendMessage);
+}
+
+void Heavy_pd_reed::cCast_CtiGCLiJ_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *m) {
+  cIf_onMessage(_c, &Context(_c)->cIf_EUe01qAm, 1, m, &cIf_EUe01qAm_sendMessage);
+}
+
+void Heavy_pd_reed::cBinop_KcxAzs7Q_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *m) {
+}
+
+void Heavy_pd_reed::cBinop_gzPUl1af_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *m) {
+  cBinop_k_onMessage(_c, NULL, HV_BINOP_MAX, 40.0f, 0, m, &cBinop_BN9dJnIB_sendMessage);
+}
+
+void Heavy_pd_reed::cBinop_BN9dJnIB_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *m) {
+  cVar_onMessage(_c, &Context(_c)->cVar_uG5P6C7R, 0, m, &cVar_uG5P6C7R_sendMessage);
+  cVar_onMessage(_c, &Context(_c)->cVar_qFkDGcrG, 0, m, &cVar_qFkDGcrG_sendMessage);
+}
+
+void Heavy_pd_reed::cVar_uG5P6C7R_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *m) {
+  cBinop_onMessage(_c, &Context(_c)->cBinop_YnRPf3yh, HV_BINOP_MULTIPLY, 0, m, &cBinop_YnRPf3yh_sendMessage);
+}
+
+void Heavy_pd_reed::cMsg_RA1QVhqR_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *const n) {
   HvMessage *m = nullptr;
   m = HV_MESSAGE_ON_STACK(1);
   msg_init(m, 1, msg_getTimestamp(n));
   msg_setSymbol(m, 0, "samplerate");
-  cSystem_onMessage(_c, NULL, 0, m, &cSystem_JzlEYq3N_sendMessage);
+  cSystem_onMessage(_c, NULL, 0, m, &cSystem_rlEZYT2d_sendMessage);
 }
 
-void Heavy_pd_reed::cSystem_JzlEYq3N_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *m) {
-  cMsg_u7B7WpYr_sendMessage(_c, 0, m);
+void Heavy_pd_reed::cSystem_rlEZYT2d_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *m) {
+  cMsg_hM2EgjyN_sendMessage(_c, 0, m);
 }
 
-void Heavy_pd_reed::cBinop_vToq9NTp_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *m) {
-  cBinop_k_onMessage(_c, NULL, HV_BINOP_MIN, 1.0f, 0, m, &cBinop_CxtWzphT_sendMessage);
+void Heavy_pd_reed::cBinop_YnRPf3yh_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *m) {
+  cBinop_k_onMessage(_c, NULL, HV_BINOP_MIN, 1.0f, 0, m, &cBinop_3FgaWUQw_sendMessage);
 }
 
-void Heavy_pd_reed::cBinop_2Qb253Nz_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *m) {
-  cBinop_onMessage(_c, &Context(_c)->cBinop_vToq9NTp, HV_BINOP_MULTIPLY, 1, m, &cBinop_vToq9NTp_sendMessage);
+void Heavy_pd_reed::cBinop_QCsRGF5z_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *m) {
+  cBinop_onMessage(_c, &Context(_c)->cBinop_YnRPf3yh, HV_BINOP_MULTIPLY, 1, m, &cBinop_YnRPf3yh_sendMessage);
 }
 
-void Heavy_pd_reed::cMsg_u7B7WpYr_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *const n) {
+void Heavy_pd_reed::cMsg_hM2EgjyN_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *const n) {
   HvMessage *m = nullptr;
   m = HV_MESSAGE_ON_STACK(2);
   msg_init(m, 2, msg_getTimestamp(n));
   msg_setFloat(m, 0, 6.28319f);
   msg_setElementToFrom(m, 1, n, 0);
-  cBinop_k_onMessage(_c, NULL, HV_BINOP_DIVIDE, 0.0f, 0, m, &cBinop_2Qb253Nz_sendMessage);
+  cBinop_k_onMessage(_c, NULL, HV_BINOP_DIVIDE, 0.0f, 0, m, &cBinop_QCsRGF5z_sendMessage);
 }
 
-void Heavy_pd_reed::cBinop_CxtWzphT_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *m) {
-  cBinop_k_onMessage(_c, NULL, HV_BINOP_MAX, 0.0f, 0, m, &cBinop_nTRtegoz_sendMessage);
+void Heavy_pd_reed::cBinop_3FgaWUQw_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *m) {
+  cBinop_k_onMessage(_c, NULL, HV_BINOP_MAX, 0.0f, 0, m, &cBinop_749TrdIO_sendMessage);
 }
 
-void Heavy_pd_reed::cBinop_nTRtegoz_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *m) {
-  cBinop_k_onMessage(_c, NULL, HV_BINOP_SUBTRACT, 1.0f, 0, m, &cBinop_uF7g9lcd_sendMessage);
-  sVarf_onMessage(_c, &Context(_c)->sVarf_Yc0saNQa, m);
+void Heavy_pd_reed::cBinop_749TrdIO_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *m) {
+  cBinop_k_onMessage(_c, NULL, HV_BINOP_SUBTRACT, 1.0f, 0, m, &cBinop_CtW51goG_sendMessage);
+  sVarf_onMessage(_c, &Context(_c)->sVarf_aRyLBzv3, m);
 }
 
-void Heavy_pd_reed::cBinop_uF7g9lcd_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *m) {
-  sVarf_onMessage(_c, &Context(_c)->sVarf_z5sbkm2u, m);
+void Heavy_pd_reed::cBinop_CtW51goG_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *m) {
+  sVarf_onMessage(_c, &Context(_c)->sVarf_q1RCY3Z2, m);
 }
 
-void Heavy_pd_reed::cVar_uCzuzee6_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *m) {
-  cBinop_onMessage(_c, &Context(_c)->cBinop_LynCTqvF, HV_BINOP_MULTIPLY, 0, m, &cBinop_LynCTqvF_sendMessage);
+void Heavy_pd_reed::cVar_qFkDGcrG_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *m) {
+  cBinop_onMessage(_c, &Context(_c)->cBinop_lV4LSCIj, HV_BINOP_MULTIPLY, 0, m, &cBinop_lV4LSCIj_sendMessage);
 }
 
-void Heavy_pd_reed::cMsg_lgozoFCy_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *const n) {
+void Heavy_pd_reed::cMsg_rEStrFnF_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *const n) {
   HvMessage *m = nullptr;
   m = HV_MESSAGE_ON_STACK(1);
   msg_init(m, 1, msg_getTimestamp(n));
   msg_setSymbol(m, 0, "samplerate");
-  cSystem_onMessage(_c, NULL, 0, m, &cSystem_Wkop0sDJ_sendMessage);
+  cSystem_onMessage(_c, NULL, 0, m, &cSystem_xMEpvlMW_sendMessage);
 }
 
-void Heavy_pd_reed::cSystem_Wkop0sDJ_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *m) {
-  cMsg_a2Eu4y2L_sendMessage(_c, 0, m);
+void Heavy_pd_reed::cSystem_xMEpvlMW_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *m) {
+  cMsg_Z5nuNFEv_sendMessage(_c, 0, m);
 }
 
-void Heavy_pd_reed::cBinop_LynCTqvF_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *m) {
-  cBinop_k_onMessage(_c, NULL, HV_BINOP_MIN, 1.0f, 0, m, &cBinop_fDP1t5ac_sendMessage);
+void Heavy_pd_reed::cBinop_lV4LSCIj_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *m) {
+  cBinop_k_onMessage(_c, NULL, HV_BINOP_MIN, 1.0f, 0, m, &cBinop_tBuaXb0t_sendMessage);
 }
 
-void Heavy_pd_reed::cBinop_Lh6nfcaZ_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *m) {
-  cBinop_onMessage(_c, &Context(_c)->cBinop_LynCTqvF, HV_BINOP_MULTIPLY, 1, m, &cBinop_LynCTqvF_sendMessage);
+void Heavy_pd_reed::cBinop_dGuHSiPW_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *m) {
+  cBinop_onMessage(_c, &Context(_c)->cBinop_lV4LSCIj, HV_BINOP_MULTIPLY, 1, m, &cBinop_lV4LSCIj_sendMessage);
 }
 
-void Heavy_pd_reed::cMsg_a2Eu4y2L_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *const n) {
+void Heavy_pd_reed::cMsg_Z5nuNFEv_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *const n) {
   HvMessage *m = nullptr;
   m = HV_MESSAGE_ON_STACK(2);
   msg_init(m, 2, msg_getTimestamp(n));
   msg_setFloat(m, 0, 6.28319f);
   msg_setElementToFrom(m, 1, n, 0);
-  cBinop_k_onMessage(_c, NULL, HV_BINOP_DIVIDE, 0.0f, 0, m, &cBinop_Lh6nfcaZ_sendMessage);
+  cBinop_k_onMessage(_c, NULL, HV_BINOP_DIVIDE, 0.0f, 0, m, &cBinop_dGuHSiPW_sendMessage);
 }
 
-void Heavy_pd_reed::cBinop_fDP1t5ac_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *m) {
-  cBinop_k_onMessage(_c, NULL, HV_BINOP_MAX, 0.0f, 0, m, &cBinop_IdH1ic7r_sendMessage);
+void Heavy_pd_reed::cBinop_tBuaXb0t_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *m) {
+  cBinop_k_onMessage(_c, NULL, HV_BINOP_MAX, 0.0f, 0, m, &cBinop_0NofVorR_sendMessage);
 }
 
-void Heavy_pd_reed::cBinop_IdH1ic7r_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *m) {
-  cBinop_k_onMessage(_c, NULL, HV_BINOP_SUBTRACT, 1.0f, 0, m, &cBinop_XhBfmbFO_sendMessage);
-  sVarf_onMessage(_c, &Context(_c)->sVarf_KUWYdFRz, m);
+void Heavy_pd_reed::cBinop_0NofVorR_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *m) {
+  cBinop_k_onMessage(_c, NULL, HV_BINOP_SUBTRACT, 1.0f, 0, m, &cBinop_O3vrMUHy_sendMessage);
+  sVarf_onMessage(_c, &Context(_c)->sVarf_ppdL7YLl, m);
 }
 
-void Heavy_pd_reed::cBinop_XhBfmbFO_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *m) {
-  sVarf_onMessage(_c, &Context(_c)->sVarf_kqFbYP7A, m);
+void Heavy_pd_reed::cBinop_O3vrMUHy_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *m) {
+  sVarf_onMessage(_c, &Context(_c)->sVarf_lgozoFCy, m);
 }
 
-void Heavy_pd_reed::cSwitchcase_7p2y8Z5B_onMessage(HeavyContextInterface *_c, void *o, int letIn, const HvMessage *const m, void *sendMessage) {
+void Heavy_pd_reed::cSwitchcase_d6n2B2cd_onMessage(HeavyContextInterface *_c, void *o, int letIn, const HvMessage *const m, void *sendMessage) {
   int msgIndex = 0;
   switch (msg_getHash(m, msgIndex)) {
     case 0x6D60E6E: { // "symbol"
@@ -291,93 +452,87 @@ void Heavy_pd_reed::cSwitchcase_7p2y8Z5B_onMessage(HeavyContextInterface *_c, vo
   }
   switch (msg_getHash(m, msgIndex)) {
     case 0x0: { // "0.0"
-      cCast_onMessage(_c, HV_CAST_BANG, 0, m, &cCast_F9nhBMIA_sendMessage);
+      cCast_onMessage(_c, HV_CAST_BANG, 0, m, &cCast_guciIcCQ_sendMessage);
       break;
     }
     default: {
-      cMsg_5wJAImT4_sendMessage(_c, 0, m);
+      cMsg_UOSpgRvr_sendMessage(_c, 0, m);
       break;
     }
   }
 }
 
-void Heavy_pd_reed::cCast_F9nhBMIA_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *m) {
-  cVar_onMessage(_c, &Context(_c)->cVar_bOMp1qnl, 0, m, &cVar_bOMp1qnl_sendMessage);
+void Heavy_pd_reed::cCast_guciIcCQ_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *m) {
+  cVar_onMessage(_c, &Context(_c)->cVar_ftc3ydUq, 0, m, &cVar_ftc3ydUq_sendMessage);
 }
 
-void Heavy_pd_reed::cVar_bOMp1qnl_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *m) {
-  cMsg_wBMSJOHd_sendMessage(_c, 0, m);
+void Heavy_pd_reed::cVar_ftc3ydUq_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *m) {
+  cMsg_xbfi7zx7_sendMessage(_c, 0, m);
 }
 
-void Heavy_pd_reed::cCast_bAUOjOX7_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *m) {
-  sPhasor_k_onMessage(_c, &Context(_c)->sPhasor_XMaw6qZT, 0, m);
+void Heavy_pd_reed::cCast_xOV2EXvy_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *m) {
+  sPhasor_k_onMessage(_c, &Context(_c)->sPhasor_bl0qx2iL, 0, m);
 }
 
-void Heavy_pd_reed::cCast_zYr2lXe0_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *m) {
-  cBinop_onMessage(_c, &Context(_c)->cBinop_fzOSrMtn, HV_BINOP_MULTIPLY, 0, m, &cBinop_fzOSrMtn_sendMessage);
+void Heavy_pd_reed::cCast_DZhEwjAj_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *m) {
+  cBinop_onMessage(_c, &Context(_c)->cBinop_UbgqjEX8, HV_BINOP_MULTIPLY, 0, m, &cBinop_UbgqjEX8_sendMessage);
 }
 
-void Heavy_pd_reed::cCast_CbkGT8kS_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *m) {
-  cBinop_onMessage(_c, &Context(_c)->cBinop_fzOSrMtn, HV_BINOP_MULTIPLY, 1, m, &cBinop_fzOSrMtn_sendMessage);
+void Heavy_pd_reed::cCast_Bfein9jo_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *m) {
+  cBinop_onMessage(_c, &Context(_c)->cBinop_UbgqjEX8, HV_BINOP_MULTIPLY, 1, m, &cBinop_UbgqjEX8_sendMessage);
 }
 
-void Heavy_pd_reed::cCast_gVLBeweQ_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *m) {
-  cBinop_onMessage(_c, &Context(_c)->cBinop_fzOSrMtn, HV_BINOP_MULTIPLY, 0, m, &cBinop_fzOSrMtn_sendMessage);
+void Heavy_pd_reed::cCast_FnT1F8zT_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *m) {
+  cBinop_onMessage(_c, &Context(_c)->cBinop_UbgqjEX8, HV_BINOP_MULTIPLY, 0, m, &cBinop_UbgqjEX8_sendMessage);
 }
 
-void Heavy_pd_reed::cBinop_fzOSrMtn_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *m) {
-  cBinop_k_onMessage(_c, NULL, HV_BINOP_MIN, 15000.0f, 0, m, &cBinop_Hnp4vree_sendMessage);
+void Heavy_pd_reed::cBinop_UbgqjEX8_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *m) {
+  cBinop_k_onMessage(_c, NULL, HV_BINOP_MIN, 15000.0f, 0, m, &cBinop_gzPUl1af_sendMessage);
 }
 
-void Heavy_pd_reed::cBinop_ppdL7YLl_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *m) {
-  cSwitchcase_7p2y8Z5B_onMessage(_c, NULL, 0, m, NULL);
+void Heavy_pd_reed::cBinop_UgtuprHd_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *m) {
+  cSwitchcase_d6n2B2cd_onMessage(_c, NULL, 0, m, NULL);
 }
 
-void Heavy_pd_reed::cMsg_wBMSJOHd_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *const n) {
+void Heavy_pd_reed::cMsg_xbfi7zx7_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *const n) {
   HvMessage *m = nullptr;
   m = HV_MESSAGE_ON_STACK(2);
   msg_init(m, 2, msg_getTimestamp(n));
   msg_setFloat(m, 0, 0.0f);
   msg_setElementToFrom(m, 1, n, 0);
-  sLine_onMessage(_c, &Context(_c)->sLine_CwtIzvYU, 0, m, NULL);
+  sLine_onMessage(_c, &Context(_c)->sLine_IuAtuwru, 0, m, NULL);
 }
 
-void Heavy_pd_reed::cMsg_5wJAImT4_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *const n) {
+void Heavy_pd_reed::cMsg_UOSpgRvr_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *const n) {
   HvMessage *m = nullptr;
   m = HV_MESSAGE_ON_STACK(2);
   msg_init(m, 2, msg_getTimestamp(n));
   msg_setElementToFrom(m, 0, n, 0);
   msg_setFloat(m, 1, 8.0f);
-  sLine_onMessage(_c, &Context(_c)->sLine_CwtIzvYU, 0, m, NULL);
+  sLine_onMessage(_c, &Context(_c)->sLine_IuAtuwru, 0, m, NULL);
 }
 
-void Heavy_pd_reed::cReceive_d6n2B2cd_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *m) {
-  cCast_onMessage(_c, HV_CAST_FLOAT, 0, m, &cCast_zYr2lXe0_sendMessage);
-  cCast_onMessage(_c, HV_CAST_FLOAT, 0, m, &cCast_bAUOjOX7_sendMessage);
+void Heavy_pd_reed::cReceive_73rzfRKN_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *m) {
+  cVar_onMessage(_c, &Context(_c)->cVar_07qc18Re, 0, m, &cVar_07qc18Re_sendMessage);
+  cMsg_RA1QVhqR_sendMessage(_c, 0, m);
+  cVar_onMessage(_c, &Context(_c)->cVar_uG5P6C7R, 0, m, &cVar_uG5P6C7R_sendMessage);
+  cMsg_rEStrFnF_sendMessage(_c, 0, m);
+  cVar_onMessage(_c, &Context(_c)->cVar_qFkDGcrG, 0, m, &cVar_qFkDGcrG_sendMessage);
 }
 
-void Heavy_pd_reed::cReceive_Of60GEGx_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *m) {
-  cBinop_onMessage(_c, &Context(_c)->cBinop_ppdL7YLl, HV_BINOP_MULTIPLY, 0, m, &cBinop_ppdL7YLl_sendMessage);
+void Heavy_pd_reed::cReceive_UHEKAI7z_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *m) {
+  cSlice_onMessage(_c, &Context(_c)->cSlice_Ki6hlXA8, 0, m, &cSlice_Ki6hlXA8_sendMessage);
+  cSlice_onMessage(_c, &Context(_c)->cSlice_UNdZgIRr, 0, m, &cSlice_UNdZgIRr_sendMessage);
+  cSlice_onMessage(_c, &Context(_c)->cSlice_TgnqeOKH, 0, m, &cSlice_TgnqeOKH_sendMessage);
 }
 
-void Heavy_pd_reed::cReceive_guciIcCQ_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *m) {
-  cBinop_onMessage(_c, &Context(_c)->cBinop_ppdL7YLl, HV_BINOP_MULTIPLY, 1, m, &cBinop_ppdL7YLl_sendMessage);
+void Heavy_pd_reed::cReceive_t5oOtJid_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *m) {
+  cCast_onMessage(_c, HV_CAST_FLOAT, 0, m, &cCast_Bfein9jo_sendMessage);
+  cCast_onMessage(_c, HV_CAST_BANG, 0, m, &cCast_FnT1F8zT_sendMessage);
 }
 
-void Heavy_pd_reed::cReceive_i5zWT54C_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *m) {
-  cCast_onMessage(_c, HV_CAST_FLOAT, 0, m, &cCast_CbkGT8kS_sendMessage);
-  cCast_onMessage(_c, HV_CAST_BANG, 0, m, &cCast_gVLBeweQ_sendMessage);
-}
-
-void Heavy_pd_reed::cReceive_bVHrfqZu_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *m) {
-  cVar_onMessage(_c, &Context(_c)->cVar_bOMp1qnl, 1, m, &cVar_bOMp1qnl_sendMessage);
-}
-
-void Heavy_pd_reed::cReceive_ftc3ydUq_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *m) {
-  cMsg_0JrwNVoz_sendMessage(_c, 0, m);
-  cVar_onMessage(_c, &Context(_c)->cVar_Ll3fZJZ2, 0, m, &cVar_Ll3fZJZ2_sendMessage);
-  cMsg_lgozoFCy_sendMessage(_c, 0, m);
-  cVar_onMessage(_c, &Context(_c)->cVar_uCzuzee6, 0, m, &cVar_uCzuzee6_sendMessage);
+void Heavy_pd_reed::cReceive_MGhlpn5B_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *m) {
+  cVar_onMessage(_c, &Context(_c)->cVar_ftc3ydUq, 1, m, &cVar_ftc3ydUq_sendMessage);
 }
 
 
@@ -434,18 +589,18 @@ int Heavy_pd_reed::process(float **inputBuffers, float **outputBuffers, int n) {
     __hv_zero_f(VOf(O0));
 
     // process all signal functions
-    __hv_phasor_k_f(&sPhasor_XMaw6qZT, VOf(Bf0));
+    __hv_phasor_k_f(&sPhasor_bl0qx2iL, VOf(Bf0));
     __hv_var_k_f(VOf(Bf1), 0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f);
     __hv_sub_f(VIf(Bf0), VIf(Bf1), VOf(Bf1));
-    __hv_varread_f(&sVarf_Yc0saNQa, VOf(Bf0));
+    __hv_varread_f(&sVarf_aRyLBzv3, VOf(Bf0));
     __hv_mul_f(VIf(Bf1), VIf(Bf0), VOf(Bf0));
-    __hv_varread_f(&sVarf_z5sbkm2u, VOf(Bf1));
-    __hv_rpole_f(&sRPole_oKf8rx5s, VIf(Bf0), VIf(Bf1), VOf(Bf1));
-    __hv_varread_f(&sVarf_KUWYdFRz, VOf(Bf0));
+    __hv_varread_f(&sVarf_q1RCY3Z2, VOf(Bf1));
+    __hv_rpole_f(&sRPole_1HA7VTtS, VIf(Bf0), VIf(Bf1), VOf(Bf1));
+    __hv_varread_f(&sVarf_ppdL7YLl, VOf(Bf0));
     __hv_mul_f(VIf(Bf1), VIf(Bf0), VOf(Bf0));
-    __hv_varread_f(&sVarf_kqFbYP7A, VOf(Bf1));
-    __hv_rpole_f(&sRPole_Mf2h5M9G, VIf(Bf0), VIf(Bf1), VOf(Bf1));
-    __hv_line_f(&sLine_CwtIzvYU, VOf(Bf0));
+    __hv_varread_f(&sVarf_lgozoFCy, VOf(Bf1));
+    __hv_rpole_f(&sRPole_iVrR02mQ, VIf(Bf0), VIf(Bf1), VOf(Bf1));
+    __hv_line_f(&sLine_IuAtuwru, VOf(Bf0));
     __hv_mul_f(VIf(Bf1), VIf(Bf0), VOf(Bf0));
     __hv_add_f(VIf(Bf0), VIf(O0), VOf(O0));
 

@@ -128,7 +128,7 @@ def check(m, folder=None):
         seen.add(pid)
         if pid == "volume":
             e.append("« volume » est le gain du bloc, pas un paramètre de module")
-        if m.get("role") == "inst" and (p.get("zone") or pid) in VOICE_ZONES:
+        if m.get("role") == "inst" and (pid in VOICE_ZONES or m.get("kind") == "faust" and p.get("zone") in VOICE_ZONES):
             e.append("« %s » : freq, gate et gain sont la NOTE de la voix, pas des paramètres" % pid)
         if m.get("prefix") and len(card_name(m, p)) > CARD_NAME_MAX:
             e.append("« %s » : %d caractères au plus pour le nom de carte" % (card_name(m, p), CARD_NAME_MAX))

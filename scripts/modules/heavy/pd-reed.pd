@@ -1,7 +1,7 @@
 #N canvas 80 80 760 560 10;
-#X obj 40 60 r freq @hv_param 20 8000 220;
-#X obj 420 60 r gate @hv_param 0 1 0;
-#X obj 560 90 r gain @hv_param 0 1 0.5;
+#X obj 40 60 mtof;
+#X obj 40 30 notein;
+#X text 420 60 the velocity: 0 closes;
 #X obj 180 60 r bright @hv_param 1 20 6;
 #X obj 560 200 r release @hv_param 10 3000 250;
 #X obj 40 110 t f f;
@@ -12,7 +12,7 @@
 #X obj 120 190 clip 40 15000;
 #X obj 40 240 lop~ 1000;
 #X obj 40 280 lop~ 1000;
-#X obj 420 130 *;
+#X obj 420 130 / 127;
 #X obj 420 160 sel 0;
 #X obj 420 230 f 250;
 #X msg 420 260 0 \$1;
@@ -20,7 +20,7 @@
 #X obj 420 300 line~;
 #X obj 40 340 *~;
 #X obj 40 400 dac~ 1;
-#X text 40 20 pd-reed: one voice - a sawtooth \, two one-pole filters \, an envelope. Written for NiDMI.;
+#X text 40 500 pd-reed: one voice - a sawtooth \, two one-pole filters \, an envelope. Written for NiDMI.;
 #X connect 0 0 5 0;
 #X connect 5 0 6 0;
 #X connect 5 1 9 0;
@@ -33,8 +33,8 @@
 #X connect 10 0 11 1;
 #X connect 10 0 12 1;
 #X connect 11 0 12 0;
-#X connect 1 0 13 0;
-#X connect 2 0 13 1;
+#X connect 1 0 0 0;
+#X connect 1 1 13 0;
 #X connect 13 0 14 0;
 #X connect 14 0 15 0;
 #X connect 14 1 17 0;

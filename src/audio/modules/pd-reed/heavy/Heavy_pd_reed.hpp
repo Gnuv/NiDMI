@@ -6,11 +6,14 @@
 // object includes
 #include "HeavyContext.hpp"
 #include "HvControlCast.h"
+#include "HvControlSlice.h"
+#include "HvControlIf.h"
 #include "HvSignalDel1.h"
 #include "HvSignalLine.h"
 #include "HvControlSystem.h"
-#include "HvSignalPhasor.h"
+#include "HvControlUnop.h"
 #include "HvControlVar.h"
+#include "HvSignalPhasor.h"
 #include "HvSignalRPole.h"
 #include "HvMath.h"
 #include "HvControlBinop.h"
@@ -35,9 +38,6 @@ class Heavy_pd_reed : public HeavyContext {
     struct In {
       enum ParameterIn : hv_uint32_t {
         BRIGHT = 0xC91054E7, // bright
-        FREQ = 0x345FC008, // freq
-        GAIN = 0x811CC33F, // gain
-        GATE = 0x9C9D219F, // gate
         RELEASE = 0x34A8D635, // release
       };
     };
@@ -59,70 +59,111 @@ class Heavy_pd_reed : public HeavyContext {
 
 
   // static sendMessage functions
-  static void cBinop_Hnp4vree_sendMessage(HeavyContextInterface *, int, const HvMessage *);
-  static void cBinop_S16HQxDG_sendMessage(HeavyContextInterface *, int, const HvMessage *);
-  static void cVar_Ll3fZJZ2_sendMessage(HeavyContextInterface *, int, const HvMessage *);
-  static void cMsg_0JrwNVoz_sendMessage(HeavyContextInterface *, int, const HvMessage *);
-  static void cSystem_JzlEYq3N_sendMessage(HeavyContextInterface *, int, const HvMessage *);
-  static void cBinop_vToq9NTp_sendMessage(HeavyContextInterface *, int, const HvMessage *);
-  static void cBinop_2Qb253Nz_sendMessage(HeavyContextInterface *, int, const HvMessage *);
-  static void cMsg_u7B7WpYr_sendMessage(HeavyContextInterface *, int, const HvMessage *);
-  static void cBinop_CxtWzphT_sendMessage(HeavyContextInterface *, int, const HvMessage *);
-  static void cBinop_nTRtegoz_sendMessage(HeavyContextInterface *, int, const HvMessage *);
-  static void cBinop_uF7g9lcd_sendMessage(HeavyContextInterface *, int, const HvMessage *);
-  static void cVar_uCzuzee6_sendMessage(HeavyContextInterface *, int, const HvMessage *);
-  static void cMsg_lgozoFCy_sendMessage(HeavyContextInterface *, int, const HvMessage *);
-  static void cSystem_Wkop0sDJ_sendMessage(HeavyContextInterface *, int, const HvMessage *);
-  static void cBinop_LynCTqvF_sendMessage(HeavyContextInterface *, int, const HvMessage *);
-  static void cBinop_Lh6nfcaZ_sendMessage(HeavyContextInterface *, int, const HvMessage *);
-  static void cMsg_a2Eu4y2L_sendMessage(HeavyContextInterface *, int, const HvMessage *);
-  static void cBinop_fDP1t5ac_sendMessage(HeavyContextInterface *, int, const HvMessage *);
-  static void cBinop_IdH1ic7r_sendMessage(HeavyContextInterface *, int, const HvMessage *);
-  static void cBinop_XhBfmbFO_sendMessage(HeavyContextInterface *, int, const HvMessage *);
-  static void cSwitchcase_7p2y8Z5B_onMessage(HeavyContextInterface *, void *, int letIn, const HvMessage *const, void *);
-  static void cCast_F9nhBMIA_sendMessage(HeavyContextInterface *, int, const HvMessage *);
-  static void cVar_bOMp1qnl_sendMessage(HeavyContextInterface *, int, const HvMessage *);
-  static void cCast_bAUOjOX7_sendMessage(HeavyContextInterface *, int, const HvMessage *);
-  static void cCast_zYr2lXe0_sendMessage(HeavyContextInterface *, int, const HvMessage *);
-  static void cCast_CbkGT8kS_sendMessage(HeavyContextInterface *, int, const HvMessage *);
-  static void cCast_gVLBeweQ_sendMessage(HeavyContextInterface *, int, const HvMessage *);
-  static void cBinop_fzOSrMtn_sendMessage(HeavyContextInterface *, int, const HvMessage *);
-  static void cBinop_ppdL7YLl_sendMessage(HeavyContextInterface *, int, const HvMessage *);
-  static void cMsg_wBMSJOHd_sendMessage(HeavyContextInterface *, int, const HvMessage *);
-  static void cMsg_5wJAImT4_sendMessage(HeavyContextInterface *, int, const HvMessage *);
-  static void cReceive_d6n2B2cd_sendMessage(HeavyContextInterface *, int, const HvMessage *);
-  static void cReceive_Of60GEGx_sendMessage(HeavyContextInterface *, int, const HvMessage *);
-  static void cReceive_guciIcCQ_sendMessage(HeavyContextInterface *, int, const HvMessage *);
-  static void cReceive_i5zWT54C_sendMessage(HeavyContextInterface *, int, const HvMessage *);
-  static void cReceive_bVHrfqZu_sendMessage(HeavyContextInterface *, int, const HvMessage *);
-  static void cReceive_ftc3ydUq_sendMessage(HeavyContextInterface *, int, const HvMessage *);
+  static void cBinop_y047f7LZ_sendMessage(HeavyContextInterface *, int, const HvMessage *);
+  static void cBinop_didHFK2q_sendMessage(HeavyContextInterface *, int, const HvMessage *);
+  static void cBinop_YpSKVvx8_sendMessage(HeavyContextInterface *, int, const HvMessage *);
+  static void cBinop_ZPxztDMv_sendMessage(HeavyContextInterface *, int, const HvMessage *);
+  static void cMsg_IGkbjqRo_sendMessage(HeavyContextInterface *, int, const HvMessage *);
+  static void cSlice_Ki6hlXA8_sendMessage(HeavyContextInterface *, int, const HvMessage *);
+  static void cSlice_UNdZgIRr_sendMessage(HeavyContextInterface *, int, const HvMessage *);
+  static void cSlice_TgnqeOKH_sendMessage(HeavyContextInterface *, int, const HvMessage *);
+  static void cVar_07qc18Re_sendMessage(HeavyContextInterface *, int, const HvMessage *);
+  static void cUnop_jcU9kCTG_sendMessage(HeavyContextInterface *, int, const HvMessage *);
+  static void cUnop_RBI1oOZS_sendMessage(HeavyContextInterface *, int, const HvMessage *);
+  static void cIf_1lG3BbLx_sendMessage(HeavyContextInterface *, int, const HvMessage *);
+  static void cBinop_52FTZso5_sendMessage(HeavyContextInterface *, int, const HvMessage *);
+  static void cIf_mMF355pB_sendMessage(HeavyContextInterface *, int, const HvMessage *);
+  static void cIf_CRxI68mZ_sendMessage(HeavyContextInterface *, int, const HvMessage *);
+  static void cIf_EUe01qAm_sendMessage(HeavyContextInterface *, int, const HvMessage *);
+  static void cIf_ezN4GYLL_sendMessage(HeavyContextInterface *, int, const HvMessage *);
+  static void cBinop_aVIXyG4F_sendMessage(HeavyContextInterface *, int, const HvMessage *);
+  static void cBinop_Bcw2Dam9_sendMessage(HeavyContextInterface *, int, const HvMessage *);
+  static void cBinop_tSSPaIh0_sendMessage(HeavyContextInterface *, int, const HvMessage *);
+  static void cCast_tG4VuXIP_sendMessage(HeavyContextInterface *, int, const HvMessage *);
+  static void cCast_KJsHAI80_sendMessage(HeavyContextInterface *, int, const HvMessage *);
+  static void cCast_79HAMOLt_sendMessage(HeavyContextInterface *, int, const HvMessage *);
+  static void cCast_CtiGCLiJ_sendMessage(HeavyContextInterface *, int, const HvMessage *);
+  static void cBinop_KcxAzs7Q_sendMessage(HeavyContextInterface *, int, const HvMessage *);
+  static void cBinop_gzPUl1af_sendMessage(HeavyContextInterface *, int, const HvMessage *);
+  static void cBinop_BN9dJnIB_sendMessage(HeavyContextInterface *, int, const HvMessage *);
+  static void cVar_uG5P6C7R_sendMessage(HeavyContextInterface *, int, const HvMessage *);
+  static void cMsg_RA1QVhqR_sendMessage(HeavyContextInterface *, int, const HvMessage *);
+  static void cSystem_rlEZYT2d_sendMessage(HeavyContextInterface *, int, const HvMessage *);
+  static void cBinop_YnRPf3yh_sendMessage(HeavyContextInterface *, int, const HvMessage *);
+  static void cBinop_QCsRGF5z_sendMessage(HeavyContextInterface *, int, const HvMessage *);
+  static void cMsg_hM2EgjyN_sendMessage(HeavyContextInterface *, int, const HvMessage *);
+  static void cBinop_3FgaWUQw_sendMessage(HeavyContextInterface *, int, const HvMessage *);
+  static void cBinop_749TrdIO_sendMessage(HeavyContextInterface *, int, const HvMessage *);
+  static void cBinop_CtW51goG_sendMessage(HeavyContextInterface *, int, const HvMessage *);
+  static void cVar_qFkDGcrG_sendMessage(HeavyContextInterface *, int, const HvMessage *);
+  static void cMsg_rEStrFnF_sendMessage(HeavyContextInterface *, int, const HvMessage *);
+  static void cSystem_xMEpvlMW_sendMessage(HeavyContextInterface *, int, const HvMessage *);
+  static void cBinop_lV4LSCIj_sendMessage(HeavyContextInterface *, int, const HvMessage *);
+  static void cBinop_dGuHSiPW_sendMessage(HeavyContextInterface *, int, const HvMessage *);
+  static void cMsg_Z5nuNFEv_sendMessage(HeavyContextInterface *, int, const HvMessage *);
+  static void cBinop_tBuaXb0t_sendMessage(HeavyContextInterface *, int, const HvMessage *);
+  static void cBinop_0NofVorR_sendMessage(HeavyContextInterface *, int, const HvMessage *);
+  static void cBinop_O3vrMUHy_sendMessage(HeavyContextInterface *, int, const HvMessage *);
+  static void cSwitchcase_d6n2B2cd_onMessage(HeavyContextInterface *, void *, int letIn, const HvMessage *const, void *);
+  static void cCast_guciIcCQ_sendMessage(HeavyContextInterface *, int, const HvMessage *);
+  static void cVar_ftc3ydUq_sendMessage(HeavyContextInterface *, int, const HvMessage *);
+  static void cCast_xOV2EXvy_sendMessage(HeavyContextInterface *, int, const HvMessage *);
+  static void cCast_DZhEwjAj_sendMessage(HeavyContextInterface *, int, const HvMessage *);
+  static void cCast_Bfein9jo_sendMessage(HeavyContextInterface *, int, const HvMessage *);
+  static void cCast_FnT1F8zT_sendMessage(HeavyContextInterface *, int, const HvMessage *);
+  static void cBinop_UbgqjEX8_sendMessage(HeavyContextInterface *, int, const HvMessage *);
+  static void cBinop_UgtuprHd_sendMessage(HeavyContextInterface *, int, const HvMessage *);
+  static void cMsg_xbfi7zx7_sendMessage(HeavyContextInterface *, int, const HvMessage *);
+  static void cMsg_UOSpgRvr_sendMessage(HeavyContextInterface *, int, const HvMessage *);
+  static void cReceive_73rzfRKN_sendMessage(HeavyContextInterface *, int, const HvMessage *);
+  static void cReceive_UHEKAI7z_sendMessage(HeavyContextInterface *, int, const HvMessage *);
+  static void cReceive_t5oOtJid_sendMessage(HeavyContextInterface *, int, const HvMessage *);
+  static void cReceive_MGhlpn5B_sendMessage(HeavyContextInterface *, int, const HvMessage *);
 
   // objects
-  SignalPhasor sPhasor_XMaw6qZT;
-  SignalRPole sRPole_oKf8rx5s;
-  SignalRPole sRPole_Mf2h5M9G;
-  SignalLine sLine_CwtIzvYU;
-  ControlBinop cBinop_Hnp4vree;
-  ControlBinop cBinop_S16HQxDG;
-  ControlVar cVar_Ll3fZJZ2;
-  ControlBinop cBinop_vToq9NTp;
-  ControlBinop cBinop_2Qb253Nz;
-  SignalVarf sVarf_z5sbkm2u;
-  ControlBinop cBinop_CxtWzphT;
-  ControlBinop cBinop_nTRtegoz;
-  ControlBinop cBinop_uF7g9lcd;
-  SignalVarf sVarf_Yc0saNQa;
-  ControlVar cVar_uCzuzee6;
-  ControlBinop cBinop_LynCTqvF;
-  ControlBinop cBinop_Lh6nfcaZ;
-  SignalVarf sVarf_kqFbYP7A;
-  ControlBinop cBinop_fDP1t5ac;
-  ControlBinop cBinop_IdH1ic7r;
-  ControlBinop cBinop_XhBfmbFO;
-  SignalVarf sVarf_KUWYdFRz;
-  ControlVar cVar_bOMp1qnl;
-  ControlBinop cBinop_fzOSrMtn;
-  ControlBinop cBinop_ppdL7YLl;
+  SignalPhasor sPhasor_bl0qx2iL;
+  SignalRPole sRPole_1HA7VTtS;
+  SignalRPole sRPole_iVrR02mQ;
+  SignalLine sLine_IuAtuwru;
+  ControlBinop cBinop_y047f7LZ;
+  ControlBinop cBinop_didHFK2q;
+  ControlBinop cBinop_YpSKVvx8;
+  ControlBinop cBinop_ZPxztDMv;
+  ControlSlice cSlice_Ki6hlXA8;
+  ControlSlice cSlice_UNdZgIRr;
+  ControlSlice cSlice_TgnqeOKH;
+  ControlVar cVar_07qc18Re;
+  ControlIf cIf_1lG3BbLx;
+  ControlBinop cBinop_52FTZso5;
+  ControlIf cIf_mMF355pB;
+  ControlIf cIf_CRxI68mZ;
+  ControlIf cIf_EUe01qAm;
+  ControlIf cIf_ezN4GYLL;
+  ControlBinop cBinop_aVIXyG4F;
+  ControlBinop cBinop_Bcw2Dam9;
+  ControlBinop cBinop_tSSPaIh0;
+  ControlBinop cBinop_KcxAzs7Q;
+  ControlBinop cBinop_gzPUl1af;
+  ControlBinop cBinop_BN9dJnIB;
+  ControlVar cVar_uG5P6C7R;
+  ControlBinop cBinop_YnRPf3yh;
+  ControlBinop cBinop_QCsRGF5z;
+  SignalVarf sVarf_q1RCY3Z2;
+  ControlBinop cBinop_3FgaWUQw;
+  ControlBinop cBinop_749TrdIO;
+  ControlBinop cBinop_CtW51goG;
+  SignalVarf sVarf_aRyLBzv3;
+  ControlVar cVar_qFkDGcrG;
+  ControlBinop cBinop_lV4LSCIj;
+  ControlBinop cBinop_dGuHSiPW;
+  SignalVarf sVarf_lgozoFCy;
+  ControlBinop cBinop_tBuaXb0t;
+  ControlBinop cBinop_0NofVorR;
+  ControlBinop cBinop_O3vrMUHy;
+  SignalVarf sVarf_ppdL7YLl;
+  ControlVar cVar_ftc3ydUq;
+  ControlBinop cBinop_UbgqjEX8;
+  ControlBinop cBinop_UgtuprHd;
 };
 
 #endif // _HEAVY_CONTEXT_PD_REED_HPP_

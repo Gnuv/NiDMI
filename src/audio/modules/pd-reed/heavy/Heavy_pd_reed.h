@@ -15,9 +15,6 @@ extern "C" {
 
 typedef enum {
   HV_PD_REED_PARAM_IN_BRIGHT = 0xC91054E7, // bright
-  HV_PD_REED_PARAM_IN_FREQ = 0x345FC008, // freq
-  HV_PD_REED_PARAM_IN_GAIN = 0x811CC33F, // gain
-  HV_PD_REED_PARAM_IN_GATE = 0x9C9D219F, // gate
   HV_PD_REED_PARAM_IN_RELEASE = 0x34A8D635, // release
 } Hv_pd_reed_ParameterIn;
 

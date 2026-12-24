@@ -5,7 +5,10 @@
 #include "heavy/Heavy_pd_reed.cpp"
 #include "heavy/HvControlBinop.c"
 #include "heavy/HvControlCast.c"
+#include "heavy/HvControlIf.c"
+#include "heavy/HvControlSlice.c"
 #include "heavy/HvControlSystem.c"
+#include "heavy/HvControlUnop.c"
 #include "heavy/HvControlVar.c"
 #include "heavy/HvHeavy.cpp"
 #include "heavy/HvLightPipe.c"
@@ -25,9 +28,12 @@
 #define HEAVY_POOL_KB  4
 #define HEAVY_QUEUE_KB 2
 #define HEAVY_PARAMS   0xC91054E7u, 0x34A8D635u,
-#define HEAVY_FREQ     0x345FC008
-#define HEAVY_GATE     0x9C9D219F
-#define HEAVY_GAIN     0x811CC33F
-#define HEAVY_NOTEIN   0
+#define HEAVY_MIDI     0, 0,
+#define HEAVY_SLIDE    1
+#define HEAVY_NOTEIN   0x67E37CA3
+#define HEAVY_CTLIN    0
+#define HEAVY_BENDIN   0
+#define HEAVY_TOUCHIN  0
+#define HEAVY_POLYTOUCHIN 0
 #define HEAVY_BUS      0u
 #include "HeavyModule.inc"

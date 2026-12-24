@@ -27,9 +27,12 @@
 #define HEAVY_POOL_KB  4
 #define HEAVY_QUEUE_KB 2
 #define HEAVY_PARAMS   0x8E55AA5Fu, 0xF1E7CD16u, 0xE81E0DC4u, 0x764F1C36u,
-#define HEAVY_FREQ     0
-#define HEAVY_GATE     0
-#define HEAVY_GAIN     0
+#define HEAVY_MIDI     0, 0, 0, 0,
+#define HEAVY_SLIDE    0
 #define HEAVY_NOTEIN   0
+#define HEAVY_CTLIN    0
+#define HEAVY_BENDIN   0
+#define HEAVY_TOUCHIN  0
+#define HEAVY_POLYTOUCHIN 0
 #define HEAVY_BUS      0u
 #include "HeavyModule.inc"
