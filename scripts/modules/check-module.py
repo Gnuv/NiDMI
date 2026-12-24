@@ -293,6 +293,7 @@ def main():
     a.add_argument("--carte")
     a.add_argument("--skip-web", action="store_true")
     a.add_argument("--web-only", action="store_true")
+    a.add_argument("--dir", help="the folder of modules it stands in, when it is not the firmware's (a user's patch): its browser build is in its image, not looked for")
     a.add_argument("--data", help="le fichier que lit un module qui déclare `data` (le modèle d'un Mold)")
     o = a.parse_args()
     global DATA
@@ -301,12 +302,15 @@ def main():
         raise SystemExit("--data : %s introuvable" % DATA)
     mid = o.id
     res = {"ok": False, "id": mid, "errors": [], "warnings": []}
-    folder = os.path.join(ml.MODULES_DIR, mid)
+    root = os.path.abspath(o.dir) if o.dir else ml.MODULES_DIR
+    o.skip_web = o.skip_web or bool(o.dir)
+    folder = os.path.join(root, mid)
     if not os.path.isfile(os.path.join(folder, "module.json")):
         res["errors"].append("pas de module « %s » (src/audio/modules/%s/module.json)" % (mid, mid))
         print(json.dumps(res, ensure_ascii=False))
         return 1
-    m = ml.load(mid)
+    with open(os.path.join(folder, "module.json"), encoding="utf-8") as f:
+        m = json.load(f)
     res["errors"] += ml.check(m, folder)
     if res["errors"]:
         for e in res["errors"]:
@@ -358,7 +362,7 @@ def main():
             f.write(src)
         extra = ml.sources(m, folder)
         inc = ["-I", folder, "-I", ml.STMLIB_ROOT, "-DTEST"] if m.get("stmlib") else []   # its own tree too
-        cc = subprocess.run(["c++", "-std=c++17", "-O2", "-Wall", "-Wno-unused-function", "-I", ml.MODULES_DIR]
+        cc = subprocess.run(["c++", "-std=c++17", "-O2", "-Wall", "-Wno-unused-function", "-I", root, "-I", ml.MODULES_DIR]
                             + inc + ["-o", exe, cpp] + extra, capture_output=True, text=True)
         if cc.returncode:
             res["errors"].append("ne compile pas sur l'ordinateur : " + (cc.stderr.strip().splitlines() or ["?"])[0])

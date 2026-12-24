@@ -348,6 +348,7 @@ def make(o, mid, res, work):
     # Built apart, and put in place only when all went well: a refused patch leaves the module as it was.
     paths = [os.path.abspath(p) for p in o.paths]
     abst = abstractions(patch, paths)
+    res["files"] = [patch] + sorted(abst.values())     # what a watcher follows
     new = os.path.join(work, "modules", mid)
     os.makedirs(new)
     os.symlink(os.path.join(ml.MODULES_DIR, "Module.h"), os.path.join(work, "modules", "Module.h"))
@@ -506,6 +507,12 @@ def make(o, mid, res, work):
     if os.path.isdir(folder):
         shutil.rmtree(folder)
     os.makedirs(root, exist_ok=True)
+    if root != ml.MODULES_DIR:      # a user's folder: what its modules reach by "../"
+        for h in ("Module.h", "Modules.gen.h"):
+            link = os.path.join(root, h)
+            if os.path.islink(link):
+                os.remove(link)
+            os.symlink(os.path.join(ml.MODULES_DIR, h), link)
     shutil.copytree(new, folder)
     res["params"] = len(params)
     print("  %s : %s, %d réglage(s), %d Ko de mémoire" % (folder, "un instrument" if role == "inst" else "un effet", len(params),
