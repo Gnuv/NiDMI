@@ -234,6 +234,9 @@ place dans le patch. Autres limites : 1 Mo par module, donc environ 5 s de `[del
 attente au plus par `[delay]` ou `[pipe]`, le neuvième est perdu.
 
 Unités, échelles (`"scale": "log"`), libellés et façade s'écrivent à la main dans `module.json` ; un réimport les garde.
+**Un patch qu'on essaie, on ne le range pas ici** : le moteur « Pure Data » de l'app le compile, le joue et le met à jour à chaque sauvegarde
+(`--dir <dossier>` : le module, son banc et son external, hors de ce dépôt). Un tel patch peut sonner sans rien recevoir : averti, pas refusé.
+
 L'adaptateur est dans `scripts/modules/heavy/` (`HeavyAdapter.h` dit ce qu'il remplace et pourquoi). Son banc, dans le
 dépôt app, le compare au moteur d'origine de Heavy : `bash hardware/bench/heavy/heavy_test.sh` ; dans le navigateur :
 `node hardware/bench/heavy/web.mjs` ; sur une carte : `python3 hardware/bench/heavy/card.py`. Exemples : `pd-echo`, `pd-reed`.
