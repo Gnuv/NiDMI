@@ -16,6 +16,8 @@ With --user, a USER'S .dsp (the app's « Faust » engine, scripts/cartes/patches
 is written anywhere: the files it imports travel with it; one or two inputs, one or two outputs, a
 generator, no slider at all are made a module by a wrapper of its own (`wrapper`); a slider's long
 name is cut to what the card holds; its module.json is made anew each time, nothing in it is by hand.
+It hears MIDI by the names of the .nms scripts, without parentheses: note.in, vel.in, ctl.in(74), bend.in,
+touch.in, polytouch.in, pgm.in, their units too, and note.freq, note.gate (`midi_text`).
 
 The compiler: `faust` on the PATH, or FAUST=<its bin/faust> (installed in ~/Applications/Faust).
 Prints JSON on its last line ({"ok":…, "id":…, "errors":[…]}) for the build server."""
@@ -82,11 +84,81 @@ def short_id(label, prefix, taken):
     return out
 
 
+# ── MIDI, AS THE .nms SCRIPTS SAY IT ──
+# Each name is a Faust environment, added to the program that uses it. What it reads is a slider the card already sets,
+# marked [nidmi:midi]: never in the rack. « / »: one slider, whatever the group it is used in.
+MIDI_FAUST = {
+    "note": 'note = environment { freq = hslider("/freq", 440, 0, 20000, 0.01); gate = button("/gate"); in = rint(69 + 12 * log(max(freq, 1) / 440) / log(2)); };',
+    "vel": 'vel = environment { in = rint(hslider("/gain", 0, 0, 1, 0.001) * 127); };',
+    "bend": 'bend = environment { in = hslider("/bend[nidmi:midi]", 0, -1, 1, 0.0001) * 8192; };',
+    "touch": 'touch = environment { in = hslider("/pressure[nidmi:midi]", 0, 0, 1, 0.001) * 127; };',
+    "polytouch": 'polytouch = environment { in = hslider("/pressure[nidmi:midi]", 0, 0, 1, 0.001) * 127; };',
+    "pgm": 'pgm = environment { in = max(0, hslider("/program[nidmi:midi]", 0, 0, 128, 1) - 1); };',
+    "ctl": 'ctl = environment { %sin(n) = hslider("/cc%%n[nidmi:midi]", 0, 0, 127, 1); };',
+}
+SLIDE = 'in(74) = hslider("/slide[nidmi:midi]", 0, 0, 1, 0.001) * 127; '     # a voice's own CC 74 (MPE)
+MIDI_MEMBERS = {"note": ("in", "freq", "gate")}
+MIDI_USE = re.compile(r"(?<![\w.])(note|vel|ctl|bend|touch|polytouch|pgm)\s*\.\s*([A-Za-z_]\w*)")
+
+
+def bare_text(text):
+    """The program without its comments and strings, each character in its place."""
+    return re.sub(r"//[^\n]*|/\*.*?(?:\*/|\Z)|\"[^\"\n]*\"?", lambda m: re.sub(r"[^\n]", " ", m.group()), text, flags=re.S)
+
+
+def midi_used(text, name):
+    """The MIDI names a program uses and does not define itself: {name: its members}. A fault is said with its line."""
+    code, used = bare_text(text), {}
+    for m in MIDI_USE.finditer(code):
+        who, what = m.groups()
+        if re.search(r"(?m)(^|;)\s*%s\s*=" % who, code):
+            continue
+        said, after = "%s.%s" % (who, what), code[m.end():].lstrip()
+
+        def fault(why):
+            raise RuntimeError("%s:%d : ERROR : %s" % (name, code.count("\n", 0, m.start()) + 1, why))
+        if what == "out":
+            fault("%s : un programme Faust n'envoie pas de MIDI (un script ou un patch Pure Data, si)" % said)
+        members = MIDI_MEMBERS.get(who, ("in",))
+        if what not in members:
+            fault("%s n'existe pas ici : %s" % (said, ", ".join("%s.%s" % (who, x) for x in members)))
+        if who != "ctl" and after.startswith("("):
+            fault("%s s'écrit sans parenthèses ; le canal est celui de la piste" % said)
+        if who == "ctl":
+            if not after.startswith("("):
+                fault("ctl.in attend un contrôleur : ctl.in(74)")
+            depth = 0
+            for c in after:
+                depth += (c in "([{") - (c in ")]}")
+                if depth == 0:
+                    break
+                if c == "," and depth == 1:
+                    fault("ctl.in prend le contrôleur seul, ctl.in(74) ; le canal est celui de la piste")
+            if not after[1:].strip().strip(")").strip():
+                fault("ctl.in attend un contrôleur : ctl.in(74)")
+        used.setdefault(who, set()).add(what)
+    return used
+
+
+def midi_text(used, inst):
+    return "".join("\n" + (MIDI_FAUST[w] % (SLIDE if inst else "") if w == "ctl" else MIDI_FAUST[w]) for w in sorted(used)) + "\n"
+
+
+def is_voice(fj):
+    """An instrument: no input, and a note's gate — with its freq by the convention, alone when it is note.gate."""
+    found = {it["label"] for it in sliders(fj.get("ui", []))}
+    return fj.get("inputs") == 0 and "gate" in found and ("freq" in found or fj.get("nidmi_note", False))
+
+
+def heard_by_midi(it):
+    return meta_of(it).get("nidmi") == "midi"
+
+
 def wrapper(main, fj):
     """The module made of a user's .dsp that is not one as it stands: its text, or None (nothing to add)."""
     ins, outs = fj.get("inputs"), fj.get("outputs")
     ui = list(sliders(fj.get("ui", [])))
-    inst = ins == 0 and {"freq", "gate"} <= {it["label"] for it in ui}
+    inst = is_voice(fj)
     bare = not [it for it in ui if not (inst and it["label"] in ml.VOICE_ZONES)]
     if ins not in (0, 1, 2) or outs not in (1, 2):
         raise RuntimeError("%s entrée(s) et %s sortie(s) : une ou deux de chaque (un instrument, un générateur : aucune entrée)" % (ins, outs))
@@ -96,6 +168,8 @@ def wrapper(main, fj):
         body = "_,_,(p%s) :> _,_" % (" <: _,_" if outs == 1 else "")
     else:
         body = {(1, 1): "p,p", (1, 2): "+ : *(0.5) : p", (2, 1): "p <: _,_", (2, 2): "p"}[ins, outs]
+    if "freq" not in {it["label"] for it in ui} and inst:      # a drum: note.gate alone
+        body = "p : attach(_, hslider(\"/freq\", 440, 0, 20000, 0.01))" + ("" if outs == 1 else ", _")
     if not bare and body == "p":
         return None
     return ("// Written by import-faust.py: « %s » as a module of NiDMI.\n" % main
@@ -136,19 +210,38 @@ def own_libs(libs, folder):
 def take_user(dsp, folder):
     """A user's .dsp and the files of its own it imports, copied into the module's folder (emptied first).
     Compiled where it stands before anything is written: a fault is said with its file and its line.
-    -> the files (absolute, the .dsp first), what Faust says of it, the wrapper's path or None."""
+    -> the files (absolute, the .dsp first), what Faust says of it, the path of what is compiled in its place or None."""
     here, name = os.path.dirname(dsp), os.path.basename(dsp)
     if '"' in name or "\\" in name:
         raise RuntimeError("le nom du fichier ne porte ni guillemet ni barre oblique")
     libs = os.path.realpath(run([FAUST, "--dspdir"]).strip())
-    with tempfile.TemporaryDirectory() as tmp:
-        try:
-            run([FAUST, "-I", libs, "-json", "-O", tmp, "-o", "x.cpp", dsp], cwd=here)
-        except RuntimeError as e:
-            raise RuntimeError(str(e).replace(here + os.sep, "")) from None
-        with open(os.path.join(tmp, name + ".json"), encoding="utf-8") as f:
-            fj = json.load(f)
-    text = wrapper(name, fj)
+    with open(dsp, encoding="utf-8") as f:
+        source = f.read()
+    used, inst = midi_used(source, name), False
+    while True:
+        with tempfile.TemporaryDirectory() as tmp:
+            given = dsp
+            if used:                                   # the same lines, the MIDI names after them
+                given = os.path.join(os.path.realpath(tmp), name)
+                with open(given, "w", encoding="utf-8") as f:
+                    f.write(source + midi_text(used, inst))
+            try:
+                run([FAUST, "-I", libs, "-I", here, "-json", "-O", tmp, "-o", "x.cpp", given], cwd=here)
+            except RuntimeError as e:
+                raise RuntimeError(str(e).replace(os.path.dirname(given) + os.sep, "").replace(here + os.sep, "")) from None
+            with open(os.path.join(tmp, name + ".json"), encoding="utf-8") as f:
+                fj = json.load(f)
+        fj["nidmi_note"] = "gate" in used.get("note", ())
+        if inst or "ctl" not in used or not is_voice(fj):
+            break
+        inst = True                                    # a voice's CC 74 is its own
+    if used and not is_voice(fj):
+        alone = sorted("%s.%s" % (w, x) for w in used if w != "ctl" for x in used[w])
+        if fj.get("inputs") and alone:
+            raise RuntimeError("%s : pour un instrument, sans entrée audio. Un effet n'entend que les contrôleurs, ctl.in(n)" % ", ".join(alone))
+        if alone:
+            raise RuntimeError("%s sans note.gate : le programme ne saurait pas quand la note commence et finit" % ", ".join(alone))
+    text = wrapper(name if not used else "nidmi-source.dsp", fj)
     seen, twice = set(), set()
     for it in sliders(fj.get("ui", [])):
         (twice if it["label"] in seen else seen).add(it["label"])
@@ -167,8 +260,12 @@ def take_user(dsp, folder):
         to = os.path.join(folder, os.path.relpath(f, here))
         os.makedirs(os.path.dirname(to), exist_ok=True)
         shutil.copyfile(f, to)
+    if used:
+        given = os.path.join(folder, "nidmi-source.dsp")
+        with open(given, "w", encoding="utf-8") as f:
+            f.write(source + "\n// Written by import-faust.py: the MIDI names, as the .nms scripts say them." + midi_text(used, inst))
     if text is None:
-        return files, fj, None
+        return files, fj, given if used else None
     path = os.path.join(folder, "nidmi-module.dsp")
     with open(path, "w", encoding="utf-8") as f:
         f.write(text)
@@ -253,6 +350,8 @@ def main():
     with open(path, encoding="utf-8") as f:
         code = f.read()
     code = code.replace('#include "FaustArch.h"', '#include "../../faust/FaustArch.h"')
+    # Faust 2.88, -ftz 2: a one-pole filter's flush reads the bits of « -x », which has no address. Its exponent is x's.
+    code = re.sub(r"reinterpret_cast<int\*>\(&-(\w+)\)", r"reinterpret_cast<int*>(&\1)", code)
     code = re.sub(r"Compilation options: -a [^ ]+faust-arch\.h\.in", "Compilation options: -a faust-arch.h.in", code)
     with open(path, "w", encoding="utf-8") as f:
         f.write(code)
@@ -261,6 +360,7 @@ def main():
     # the velocity, optional). Those three are the NOTE, set by the card, never parameters.
     labels = {it["label"] for it in sliders(fj.get("ui", []))}
     role = "inst" if fj.get("inputs") == 0 and {"freq", "gate"} <= labels else "fx"
+    midi_ids = {it["label"] for it in sliders(fj.get("ui", [])) if o.user and heard_by_midi(it)}
     prefix = o.prefix or old.get("prefix") or re.sub(r"[^a-z0-9]", "", mid)[:4]
     kept = {p.get("zone") or p["id"]: p for p in old.get("params", [])}
     params = []
@@ -270,7 +370,7 @@ def main():
         if role == "inst" and zone in ml.VOICE_ZONES:
             continue
         was = kept.get(zone, {})
-        p = {"id": was.get("id") or (short_id(zone, prefix, {q["id"] for q in params}) if o.user else param_id(zone)), "zone": zone, "label": was.get("label") or zone,
+        p = {"id": was.get("id") or (zone if zone in midi_ids else short_id(zone, prefix, {q["id"] for q in params}) if o.user else param_id(zone)), "zone": zone, "label": was.get("label") or zone,
              "min": it.get("min", 0), "max": it.get("max", 1), "def": it.get("init", 0),
              "step": it.get("step", 0.01)}
         if it["type"] in ("button", "checkbox"):
@@ -281,7 +381,16 @@ def main():
             p["scale"] = "log"
         if was.get("options"):              # a menu written by hand: one name per integer, min to max
             p["options"] = was["options"]
+        if zone in midi_ids:
+            p["midi"] = True
+            if zone.startswith("cc"):
+                p["cc"] = int(zone[2:])
+                p["label"] = "CC " + zone[2:]
+                if not 0 <= p["cc"] <= 127:
+                    print(json.dumps({"ok": False, "id": mid, "errors": ["ctl.in(%s) : un contrôleur va de 0 à 127" % zone[2:]]}, ensure_ascii=False))
+                    return 1
         params.append(p)
+    params.sort(key=lambda p: bool(p.get("midi")))           # the rack's first
     # The order is the cue's (fx=<id>:<block>:<group>:<v1>:<v2>…): imported again, a module keeps
     # its own; Faust lists its sliders by label. New sliders go after.
     order = [p.get("zone") or p["id"] for p in old.get("params", [])]

@@ -58,6 +58,15 @@ chaque) ; un programme sans entrée s'ajoute à ce qui entre (`"generator": true
 `declare options "[nvoices:N]"` donne le nombre de voix. Ce qu'il ajoute est dans `nidmi-module.dsp`. Il refuse en
 le disant : plus de 1 Mo d'état, plus de 32 réglages, deux curseurs du même nom, un import hors du dossier du fichier.
 
+**Son MIDI se dit comme dans les scripts `.nms`**, sans parenthèses ni canal (celui de la piste), dans les mêmes unités :
+`note.in`, `vel.in`, `touch.in`, `polytouch.in`, `pgm.in` (0 à 127), `bend.in` (−8192 à 8191), `ctl.in(n)` ; et
+`note.freq` (Hz), `note.gate`. `touch.in` et `polytouch.in` sont tous deux la pression de la note ; le CC 74 est celui de
+la voix (MPE). Un instrument : aucune entrée audio, et `note.gate` (`note.freq` si on veut) ; un effet n'entend que
+`ctl.in(n)`. Ce sont des valeurs, pas des événements. Pas de `note.out`. Un nom que le programme définit lui-même reste
+le sien. L'import ajoute ces définitions à la suite du texte (`nidmi-source.dsp`), en réglages `midi`, hors du rack ; un
+`ctl.in(n)` prend une des 12 lignes de la table CC. La convention de Faust (`freq`, `gate`, `gain`) marche toujours : dans
+un instrument, un curseur `gain` est donc la vélocité.
+
 ## 2. Le C++ à la main (`"kind": "cpp"`)
 
 Pour du code qui n'est pas du Faust (Airwindows, STK, une réécriture d'après une spécification) : une classe
