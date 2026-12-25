@@ -66,6 +66,8 @@ la voix (MPE). Un instrument : aucune entrée audio, et `note.gate` (`note.freq`
 le sien. L'import ajoute ces définitions à la suite du texte (`nidmi-source.dsp`), en réglages `midi`, hors du rack ; un
 `ctl.in(n)` prend une des 12 lignes de la table CC. La convention de Faust (`freq`, `gate`, `gain`) marche toujours : dans
 un instrument, un curseur `gain` est donc la vélocité.
+Un réglage dont le saut fait une pointe est dit, pas refusé (`fi.lowpass` sans `si.smoo` en est là) ; un NaN, un infini, une
+sortie au-delà de +36 dB au balayage restent refusés.
 
 ## 2. Le C++ à la main (`"kind": "cpp"`)
 

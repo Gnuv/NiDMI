@@ -32,6 +32,7 @@ par une IA ou par quiconque. Vert, il peut entrer dans une recette ; rouge, il d
 La dernière ligne est du JSON ({"ok":…, "id":…, "errors":[…], "warnings":[…], …}) pour le
 serveur de construction. Le compilateur : c++ de l'ordinateur (clang sur un Mac)."""
 import argparse
+import math
 import json
 import os
 import re
@@ -416,7 +417,10 @@ def main():
             s = r[phase]
             if s["nan"] or s["inf"]:
                 E.append("%s : %d NaN, %d infini(s) — un NaN ne quitte jamais une récursion (§229)" % (label, s["nan"], s["inf"]))
-            if s["loud"]:
+            if s["loud"] and o.dir and phase == "jumps" and math.isfinite(s["peak"]):
+                # The plainest filter of Faust does it when its cutoff leaps: a user's program is told, not refused.
+                W.append("un réglage qui saute d'un bout à l'autre fait une pointe à +%d dB : l'adoucir (en Faust : « : si.smoo » après le curseur)" % round(20 * math.log10(s["peak"])))
+            elif s["loud"]:
                 E.append("%s : %d échantillon(s) au-delà de +36 dB (crête %.3g)" % (label, s["loud"], s["peak"]))
             if s["news"]:
                 E.append("%s : %d allocation(s) dans compute() — interdit sur le chemin audio" % (label, s["news"]))
