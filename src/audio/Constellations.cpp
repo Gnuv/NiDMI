@@ -1,5 +1,6 @@
 /* THE CONSTELLATIONS OF A CUE — see Constellations.h. At the build's -Os, unlike the kernels here: a note struck, a few
  * followed a block — and -O3 took 24 KB more of an image whose base must hold in a XIAO's slot. */
+#include <new>
 #include "Constellations.h"
 
 #include <esp_random.h>
@@ -242,7 +243,7 @@ void beginBlock(uint8_t slot, size_t frames, float rate, Moved moved) {
       Constellation::rackOf(e.def->d, rack);
       if (r.bloc != e.bloc) {
         const bool said = r.said;
-        r = Run();
+        new (&r) Run;                             // in place: a Run() assigned is 4.7 KB of the audio task's 4 KB of stack (the card panicked)
         r.said = said;
         r.clock.s.seed = esp_random() | 1u;
         r.bloc = e.bloc;

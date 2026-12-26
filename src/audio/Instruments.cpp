@@ -2,6 +2,7 @@
  * the modules of role "inst" this firmware carries (the generated registry, MESURES §378). -O3
  * like every DSP kernel here (Effects.cpp, sfz16.c): the regime the costs are measured in. */
 #pragma GCC optimize ("O3")
+#include <new>
 #include "Instruments.h"
 
 #include <esp_heap_caps.h>
@@ -583,7 +584,7 @@ void beginBlock(uint8_t slot) {
     un.snap = snapOf(m);
     if (fresh && x.snapshotField) {
       SnapshotFieldRun& run = *un.snapshotField;
-      run = SnapshotFieldRun();
+      new (&run) SnapshotFieldRun;                         // in place: assigned, it is 2.6 KB of the audio task's 4 KB of stack
       run.s.seed = esp_random() | 1u;
     }
     if (x.snapshotField) {
