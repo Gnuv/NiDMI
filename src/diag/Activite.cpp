@@ -5,6 +5,7 @@
 
 #include "../server/ServerCore.h"   // nidmi_ws_quelqu_un_ecoute, nidmi_ws_pousser
 #include "../audio/AudioEngine.h"   // les cretes des voix, pour les vu-metres (§169)
+#include "../audio/Constellations.h"
 #include "../audio/Instruments.h"   // where the notes fall on their blocks' snapshot fields
 #include "../audio/Effects.h"       // … and where the effects are on theirs
 #include "../config/Live.h"         // locked: nothing published (§363)
@@ -36,6 +37,20 @@ void noterBroche(uint8_t gpio) {
   if (gpio < 32)      g_brochesBas.fetch_or(1u << gpio, std::memory_order_relaxed);
   else if (gpio < 64) g_brochesHaut.fetch_or(1u << (gpio - 32), std::memory_order_relaxed);
   g_sources.fetch_or(BROCHE, std::memory_order_relaxed);
+}
+
+/* Points of planes: a frame of the queue (ServerCore, kTrameMax) cut into two, never inside a point. */
+static void pushSpots(const char* key, const SnapshotFields::Spot* spot, uint8_t n) {
+  char at[216];
+  const int K = (int)strlen(key);
+  int k = 0;
+  for (uint8_t i = 0; i < n; i++) {
+    if (k > (int)sizeof at - 32) { nidmi_ws_pousser(at); k = 0; }
+    if (!k) { memcpy(at, key, K); k = K; }
+    k += snprintf(at + k, sizeof at - k, "%s%lu:%u:%d:%d", k > K ? "," : "", (unsigned long)spot[i].bloc, (unsigned)spot[i].voice,
+                  (int)(spot[i].x * 1000.0f), (int)(spot[i].y * 1000.0f));
+  }
+  if (k) nidmi_ws_pousser(at);
 }
 
 void publier(uint32_t maintenant) {
@@ -91,19 +106,11 @@ void publier(uint32_t maintenant) {
       ns += Effects::spots(c, spot + ns, (uint8_t)(6 - (ns < 6 ? ns : 6)));      // half of them at most
       ns += Instruments::spots(c, spot + ns, (uint8_t)(12 - ns));
     }
-    if (ns) {
-      char at[216];                                   // a frame of the queue (ServerCore, kTrameMax): cut into two, never inside a dot
-      static constexpr char KEY[] = "NIDMI_SNAPSHOT_FIELD:";
-      constexpr int K = sizeof KEY - 1;
-      int k = 0;
-      for (uint8_t i = 0; i < ns; i++) {
-        if (k > (int)sizeof at - 28) { nidmi_ws_pousser(at); k = 0; }
-        if (!k) { memcpy(at, KEY, K); k = K; }
-        k += snprintf(at + k, sizeof at - k, "%s%lu:%u:%d:%d", k > K ? "," : "", (unsigned long)spot[i].bloc, (unsigned)spot[i].voice,
-                      (int)(spot[i].x * 1000.0f), (int)(spot[i].y * 1000.0f));
-      }
-      nidmi_ws_pousser(at);
-    }
+    pushSpots("NIDMI_SNAPSHOT_FIELD:", spot, ns);
+    /* … and on the constellations of their racks (Constellations.h). */
+    ns = 0;
+    for (uint8_t c = 0; c < AudioEngine::CUE_SLOTS; c++) ns += Constellations::spots(c, spot + ns, (uint8_t)(12 - ns));
+    pushSpots("NIDMI_CONSTELLATION:", spot, ns);
     /* THE SETTINGS A CC OR AN AUTOMATION HOLDS on those fields, of the cue that plays: « NIDMI_HELD:<block>:<setting>:<value>,… »,
      * all of them (the setting by its place in module.json); empty once when none is left. On a change, and once a second for
      * a page just opened. */

@@ -8,6 +8,9 @@
 #include "PsramArray.h"
 #include "modules/Module.h"
 
+/* What the audio task does not run each block, in a file compiled at -O3: at -Os, a fifth of the size. */
+#define NIDMI_COLD __attribute__((optimize("Os"), noinline))
+
 namespace SnapshotFields {
 
 /* Never changed once posted, held by pointer: a set stays short to copy under the mux. In a pool of PSRAM blocks, never
@@ -32,9 +35,8 @@ inline Def* freeOne(Def* (&pool)[N], Used used) {
 /* `snapshotField=<block>~…,…`: each text, f(block, text, length). Read in place — it may be some KB, and a String under 4 KB is
  * internal RAM. */
 template <typename F>
-inline void each(const String& params, F f) {
-  static constexpr char KEY[] = "snapshotField=";
-  constexpr size_t K = sizeof KEY - 1;
+inline void each(const String& params, F f, const char* KEY = "snapshotField=") {
+  const size_t K = strlen(KEY);
   for (const char* t = params.c_str(); t && *t;) {
     while (*t == ' ') t++;
     const char* end = strchr(t, ';');
@@ -121,6 +123,7 @@ struct Clock {
   bool           held = false;
   const Def*     seen = nullptr;
   void adopt(const Def* d, const Hand& h) {
+    SnapshotField::pace(d->d, s, t);
     if (h.on && !held) { const SnapshotField::Pt at = SnapshotField::base(d->d, s, t); hx = at.x; hy = at.y; }
     held = h.on;
     if (!h.on) s.hand = false;
@@ -131,6 +134,16 @@ struct Clock {
     hx += (h.x - hx) * HAND_GLIDE; hy += (h.y - hy) * HAND_GLIDE;
     s.hand = true; s.handX = hx; s.handY = hy;
   }
+};
+
+/* A NOTE OF A CONSTELLATION (Constellations.h) HAS A PLACE OF ITS OWN on its field: the field's, while this lives. */
+struct PlaceOf {
+  SnapshotField::State& s;
+  const bool hand; const float x, y;
+  PlaceOf(SnapshotField::State& st, bool on, SnapshotField::Pt p) : s(st), hand(st.hand), x(st.handX), y(st.handY) {
+    if (on) { s.hand = true; s.handX = p.x; s.handY = p.y; }
+  }
+  ~PlaceOf() { s.hand = hand; s.handX = x; s.handY = y; }
 };
 
 /* A point of a block's plane, for the app (NIDMI_SNAPSHOT_FIELD): a voice's, or 255 the place itself. */

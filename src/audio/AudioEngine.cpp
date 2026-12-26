@@ -23,6 +23,7 @@
 #include "SfzStore.h"
 #include "Effects.h"
 #include "Instruments.h"
+#include "Constellations.h"
 #include "ProcessCosts.h"
 #include "BlockLoads.h"
 #include "AudioIn.h"
@@ -233,6 +234,8 @@ struct VoixEch {
   float    gain   = 0.0f;     // gain COURANT, qui glisse vers `cible`
   float    cible  = 0.0f;     // velo x gain du bloc (MESURES §165)
   float    velo   = 1.0f;     // part de la velocite : 1 sur cue
+  float    struck = 1.0f;     // the velocity alone; `velo` is it times the note's gain in a constellation
+  uint32_t tag    = 0;        // its note there (Constellations.h), 0 none
   uint32_t bloc   = 0;        // bloc de la composition qui l'a lancee, 0 = aucun
   bool     boucle = false;
   uint32_t age    = 0;        // ordre de declenchement, pour le vol de voix
@@ -782,7 +785,7 @@ void _lancerClip(const Banque& b, uint8_t li, uint8_t k) {
   if (!_poserClip(*vo, L, k)) return;  // no stream left: the voice stays off, not half re-posed
   vo->liste = (int8_t)li;
   vo->bloc  = L.bloc;
-  vo->velo  = 1.0f;                    // la velocite ne compte pas
+  vo->tag   = 0; vo->velo  = 1.0f;                    // la velocite ne compte pas
   vo->cible = _borneGain(L.gain);
   vo->gain  = vo->cible;
   vo->fondu = 0.0f;
@@ -1075,6 +1078,20 @@ static void _mixVoice(uint8_t v, float* l, float* r, uint8_t& underruns, bool me
   }
 }
 
+/* A sounding note of a constellation moved (Constellations.h): the kit or the keyboard's voices of `bloc` that play it. */
+static void _placeNote(uint8_t s, uint32_t bloc, uint32_t tag, float gain) {
+  CueSlot& c = slots[s];
+  for (uint8_t k = 0; k < KITS_PER_SLOT; k++)
+    if (c.kit[k] >= 0 && SfzStore::blocId((uint8_t)c.kit[k]) == bloc) SfzStore::placeNote((uint8_t)c.kit[k], tag, gain);
+  if (c.clavier.bloc != bloc) return;
+  for (uint8_t v = 0; v < VOIX_MAX; v++) {
+    VoixEch& vo = voixEch[v];
+    if (!vo.actif || vo.tag != tag || vo.slot != s) continue;
+    vo.velo = vo.struck * gain;
+    vo.cible = vo.velo * _borneGain(c.clavier.gain);
+  }
+}
+
 /* ONE CUE SLOT'S BLOCK (§212): its voices, its kits, its instrument modules, summed as in the web version
  * (§230) — each group whose FX tracks are its own apart, through them, then into the slot's mix
  * with the instruments of the other groups; the MIX zone's FX on that mix — then its envelope
@@ -1090,6 +1107,7 @@ void rendreSlot(uint8_t s, uint8_t& underruns) {
   /* A free slot has nothing armed: only what the inspector plays in it. */
   if (c.state == SLOT_FREE && !voix && !kitListen) return;
   Effects::beginBlock(s);
+  Constellations::beginBlock(s, FRAMES, float(SAMPLE_RATE), _placeNote);
   Instruments::beginBlock(s);                 // the instrument modules posted (§378)
   _beginBlockEnvs(s);                         // its blocks' envelopes, this block's ramps (§272)
   _beginBlockPans(s);                         // and their pans (§391)
@@ -1274,6 +1292,8 @@ bool lecteurPret() {
                                  || Instruments::armed(0) || Instruments::armed(1));
 }
 
+bool _declencher(const char* nom, bool boucle, float gain, float demiTons,
+                        uint32_t bloc, float velo, int8_t slot, uint32_t tag, float part);
 void appliquer(const Evenement& e) {
   // La porte n'est PAS ouverte par les notes : c'est le TRANSPORT qui decide.
   // Sans play, le clavier ne doit rien produire — regle demandee explicitement.
@@ -1287,6 +1307,7 @@ void appliquer(const Evenement& e) {
       Effects::message(s, e.group, status, e.note, e.velo);
     }
   if (e.sorte == SORTE_MIDI) return;
+  Constellations::event(e.slots, e.canal, e.note, e.velo);      // before anyone is given it
   if (e.velo) for (uint8_t s = 0; s < CUE_SLOTS; s++) if (e.slots & (1u << s)) Effects::struck(s, e.group, e.note, e.velo);
   if (lecteurPret()) {
     /* EACH INSTRUMENT ON ITS TRACK'S CHANNEL (§210), as in the browser: the
@@ -1303,8 +1324,9 @@ void appliquer(const Evenement& e) {
         const int8_t kit = c.kit[k];
         if (!(kit >= 0 && SfzStore::notesArmees((uint8_t)kit) && _ecoute(c.kitCanal[k], e.canal)
               && _forGroup(e.group, c, SfzStore::blocId((uint8_t)kit)))) continue;
-        if (e.velo == 0) SfzStore::noteOff((uint8_t)kit, e.note, e.canal);
-        else             SfzStore::noteOn((uint8_t)kit, e.note, e.velo, e.canal);
+        if (e.velo == 0) { SfzStore::noteOff((uint8_t)kit, e.note, e.canal); continue; }
+        const Constellations::Part part = Constellations::part(s, SfzStore::blocId((uint8_t)kit));
+        if (part.plays) SfzStore::noteOn((uint8_t)kit, e.note, e.velo, e.canal, part.tag, part.gain);
       }
       /* EN MODE « SUR CUE », le clavier ne touche pas l'echantillon : c'est la cue
        * qui le declenche. La note est ABSORBEE quand meme — sans le retour plus
@@ -1317,9 +1339,11 @@ void appliquer(const Evenement& e) {
       /* Au clavier, c'est l'echantillon du CLAVIER qui joue — celui que la cue a
        * designe. Do central (60) = hauteur d'origine. Une voix par note : jouer un
        * accord donne un accord — within the keyboard's polyphony (§219). */
+      const Constellations::Part part = Constellations::part(s, c.clavier.bloc);
+      if (!part.plays) continue;
       _limitKeyboardVoices(c, s);
-      declencherEchantillon(c.clavier.nom, /*boucle=*/false, c.clavier.gain, float(e.note) - 60.0f,
-                            c.clavier.bloc, float(e.velo) / 127.0f, (int8_t)s);
+      _declencher(c.clavier.nom, /*boucle=*/false, c.clavier.gain, float(e.note) - 60.0f,
+                            c.clavier.bloc, float(e.velo) / 127.0f, (int8_t)s, part.tag, part.gain);
     }
     return;
   }
@@ -1401,7 +1425,7 @@ static void _applyPreview() {
   const uint32_t frames = (uint32_t)SampleStore::trames((uint8_t)i);
   const uint32_t start  = r.startFrame < frames ? r.startFrame : 0;   // from a point of the sound (§253)
   vo.pos    = (uint64_t)start << 32;
-  vo.velo   = 1.0f; vo.cible = 1.0f; vo.gain = 1.0f;
+  vo.tag = 0; vo.velo = 1.0f; vo.cible = 1.0f; vo.gain = 1.0f;
   vo.bloc   = 0; vo.boucle = false;
   vo.picG   = 0; vo.picD = 0;
   vo.liste  = -1; vo.clip = 0; vo.debutT = 0; vo.finT = 0; vo.fondu = 0.0f;
@@ -2245,6 +2269,15 @@ void setBlockGroups(uint8_t slot, const uint32_t* blocks, const uint8_t* groups,
   c.nGroups = n;
 }
 
+/* A rack's (Constellations.h): its head's, or — the head is silent on this cue — any of its modules'. */
+uint8_t rackGroup(uint8_t slot, uint32_t head) {
+  if (slot >= CUE_SLOTS) return 0;
+  const CueSlot& c = slots[slot];
+  const uint8_t n = c.nGroups;
+  for (uint8_t i = 0; i < n && i < GROUPS_PER_SLOT; i++) if (c.groups[i].bloc % Constellations::RACK_STRIDE == head) return c.groups[i].group;
+  return 0;
+}
+
 uint32_t instrumentGroups() {
   uint32_t m = 0;
   const uint8_t vivants = _masque(Pour::TOUS);
@@ -2697,6 +2730,11 @@ void testTone(float hz, uint32_t ms) {
  * negatif = non precise, donc plein. */
 bool declencherEchantillon(const char* nom, bool boucle, float gain, float demiTons,
                            uint32_t bloc, float velo, int8_t slot) {
+  return _declencher(nom, boucle, gain, demiTons, bloc, velo, slot, 0, 1.0f);
+}
+namespace {
+bool _declencher(const char* nom, bool boucle, float gain, float demiTons,
+                        uint32_t bloc, float velo, int8_t slot, uint32_t tag, float part) {
   if (moteurCourant != -2) return false;
   const int i = SampleStore::indexDe(nom);
   if (i < 0) return false;
@@ -2719,7 +2757,9 @@ bool declencherEchantillon(const char* nom, bool boucle, float gain, float demiT
   vo->pas    = _fixedStep((double(SampleStore::frequence((uint8_t)i)) / double(srReel))
                           * ((demiTons == 0.0f) ? 1.0 : pow(2.0, double(demiTons) / 12.0)));
   vo->pos    = 0;
-  vo->velo   = !(velo >= 0.f) ? 0.0f : ((velo > 1.f) ? 1.0f : velo);
+  vo->struck = !(velo >= 0.f) ? 0.0f : ((velo > 1.f) ? 1.0f : velo);
+  vo->velo   = vo->struck * part;
+  vo->tag    = tag;
   vo->cible  = vo->velo * ((gain < 0.f) ? 1.0f : _borneGain(gain));
   vo->gain   = vo->cible;              // l'attaque part a son niveau : pas de fondu
   vo->bloc   = bloc;
@@ -2734,6 +2774,7 @@ bool declencherEchantillon(const char* nom, bool boucle, float gain, float demiT
   vo->actif  = true;
   return true;
 }
+}  // namespace
 
 /* LE VOLUME D'UN BLOC PENDANT QU'IL JOUE (MESURES §165). Le gain d'une voix
  * etait fixe a son declenchement : tourner Volume, ou un fader, ne s'entendait

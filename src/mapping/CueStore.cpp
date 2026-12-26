@@ -9,6 +9,7 @@
 #include "../audio/SampleStore.h"
 #include "../audio/Effects.h"      // the low-pass and the reverb (§210)
 #include "../audio/Instruments.h"  // the instrument modules (§378)
+#include "../audio/Constellations.h"
 #include "../audio/AudioIn.h"      // the AMYboard's audio input (MESURES §348)
 #include "../server/ServerCore.h"     // nidmi_ws_pousser : la carte ANNONCE son etat
 #include "../config/EcrituresDifferees.h"
@@ -306,6 +307,7 @@ namespace {
          * block's, in that slot. */
         if (!strcmp(n, "gain")) AudioEngine::fixerGainBloc(bl, v, slot, instant);
         else if (Effects::isParam(n)) Effects::setParam(n, v, (uint8_t)(1u << slot), 0, bl);
+        else if (Constellations::isParam(n)) Constellations::setParam(n, v, (uint8_t)(1u << slot), 0, bl);
         else if (Instruments::isParam(n)) Instruments::setParam(n, v, (uint8_t)(1u << slot), 0, bl);   // §378
         continue;
       }

@@ -1289,7 +1289,10 @@ void controle(uint8_t m, uint8_t cc, uint8_t valeur) {
 
 static uint8_t sfzChannel(uint8_t canal) { return canal ? (uint8_t)(canal - 1) : 0; }
 
-void noteOn(uint8_t m, uint8_t note, uint8_t velo, uint8_t canal) {
+void placeNote(uint8_t m, uint32_t tag, float gain) {
+  if (sfz16_engine* eng = (m < MOTEURS) ? _engs[m] : nullptr) sfz16_place_note(eng, tag, gain);
+}
+void noteOn(uint8_t m, uint8_t note, uint8_t velo, uint8_t canal, uint32_t tag, float gain) {
   sfz16_engine* eng = (m < MOTEURS) ? _engs[m] : nullptr;
   if (!velo || !eng) return;
   _notesRecues++;
@@ -1299,6 +1302,7 @@ void noteOn(uint8_t m, uint8_t note, uint8_t velo, uint8_t canal) {
   for (int i = 0; i < 128; i++) eng->cc[i] = _ccEntrant[m][i];
   eng->max_voices = _maxVoix[m];          // the kit's polyphony (§220)
   const uint32_t c0 = ESP.getCycleCount();
+  if (tag) sfz16_strike(eng, tag, gain);
   sfz16_note_on_ch(eng, sfzChannel(canal), note, velo);
   const uint32_t dc = ESP.getCycleCount() - c0;
   BlockLoads::add(1, _blocId[m], dc);     // its block's load, live (§235): the audio task plays the notes

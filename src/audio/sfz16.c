@@ -1342,7 +1342,9 @@ static int fire_regions(sfz16_engine *eng, sfz16_instrument *inst, uint8_t note,
                        - (release ? reg->rt_decay * held_s : 0.0f);
         float vol_lin  = powf(10.0f, vol_db / 20.0f);
         v->amp = vel_gain * vol_lin * xf_static;
-        v->xfcc = xf_dyn * v->slide_gain;
+        v->note_tag = eng->strike_tag;
+        v->note_gain = v->note_goal = eng->strike_tag ? eng->strike_gain : 1.0f;
+        v->xfcc = xf_dyn * v->slide_gain * v->note_gain;
 
         float p = reg->pan; if (p < -100.0f) p = -100.0f; if (p > 100.0f) p = 100.0f;
         float theta = (p + 100.0f) / 200.0f * 1.57079633f;
@@ -1388,7 +1390,7 @@ void sfz16_note_on_ch(sfz16_engine *eng, uint8_t channel, uint8_t note, uint8_t 
     channel &= 15;
     note &= 127;
     if (!velocity) { sfz16_note_off_ch(eng, channel, note); return; }
-    if (!inst) return;
+    if (!inst) { eng->strike_tag = 0; return; }
 
     /* a key of the switch range chooses the regions' state (sw_last); it
      * still plays whatever region covers it, as SFZ players do */
@@ -1418,7 +1420,8 @@ void sfz16_note_on_ch(sfz16_engine *eng, uint8_t channel, uint8_t note, uint8_t 
     if (any_fired || inst->seq_counter[note]) inst->seq_counter[note]++;
 
     sfz16_key *key = find_key(eng, channel, note, 1);
-    if (key) *key = (sfz16_key){roll, (uint16_t)(eng->frames >> 8), channel, note, velocity, 0};
+    if (key) *key = (sfz16_key){roll, (uint16_t)(eng->frames >> 8), channel, note, velocity, 0, eng->strike_tag, eng->strike_gain};
+    eng->strike_tag = 0;
 }
 
 void sfz16_note_off_ch(sfz16_engine *eng, uint8_t channel, uint8_t note) {
@@ -1449,7 +1452,23 @@ void sfz16_note_off_ch(sfz16_engine *eng, uint8_t channel, uint8_t note) {
     if (!inst) return;
     const uint16_t held_units = (uint16_t)((uint16_t)(eng->frames >> 8) - key->onset);
     const float held_s = (float)held_units * 256.0f / eng->host_sample_rate;
+    eng->strike_tag = key->tag;                    /* its release sounds are its note's: as loud, and following it */
+    eng->strike_gain = key->gain;
     fire_regions(eng, inst, note, velocity, 1, 0, held_s, key->roll, channel, key->pressure);
+    eng->strike_tag = 0;
+}
+
+void sfz16_strike(sfz16_engine *eng, uint32_t tag, float gain) {
+    eng->strike_tag = tag;
+    eng->strike_gain = gain;
+}
+
+void sfz16_place_note(sfz16_engine *eng, uint32_t tag, float gain) {
+    if (!tag) return;
+    for (int i = 0; i < SFZ16_MAX_VOICES; i++)
+        if (eng->voices[i].active && eng->voices[i].note_tag == tag) eng->voices[i].note_goal = gain;
+    for (int i = 0; i < 128; i++)
+        if (eng->keys[i].velocity && eng->keys[i].tag == tag) eng->keys[i].gain = gain;
 }
 
 void sfz16_note_on(sfz16_engine *eng, uint8_t note, uint8_t velocity) {
@@ -1887,8 +1906,13 @@ void sfz16_render(sfz16_engine *eng, float *out_l, float *out_r, uint32_t frames
             v->gain_slide = v->slide;
             v->slide_gain = powf(10.0f, reg->gain_cc74 * v->slide / (20.0f * 127.0f));
         }
-        if (reg->xf_cc_count || reg->gain_cc74) {
-            const float target = xf_cc_gain(eng, reg, v->channel_pressure, v->poly_pressure) * v->slide_gain;
+        const int placed = v->note_goal != v->note_gain;
+        if (placed) {
+            const float d = v->note_goal - v->note_gain;
+            v->note_gain = fabsf(d) < 1e-4f ? v->note_goal : v->note_gain + d * 0.15f;
+        }
+        if (placed || reg->xf_cc_count || reg->gain_cc74) {
+            const float target = xf_cc_gain(eng, reg, v->channel_pressure, v->poly_pressure) * v->slide_gain * v->note_gain;
             v->xfcc_inc = (target - v->xfcc) / (float)(frames ? frames : 1);
         }
         if (v->fil && reg->cutoff_cc74 && v->cutoff_slide != v->slide) {

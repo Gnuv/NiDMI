@@ -8,6 +8,7 @@
 
 #include "../audio/AudioEngine.h"
 #include "../audio/Effects.h"           // an effect's parameter as a target (§228)
+#include "../audio/Constellations.h"    // the place of a rack's
 #include "../audio/Instruments.h"       // an instrument module's parameter (§378)
 #include "../mapping/MappingEngine.h"   // FluxRegistry
 #include "../mapping/Repertoire.h"      // cc.txt de la composition ouverte
@@ -87,6 +88,10 @@ void applyTarget(const char* cible, float x, float mn, float mx, uint8_t groupe,
     if (Effects::isParam(cible)) {
         const float v = Effects::inOctaves(cible) ? spreadOctaves(x, mn, mx) : etaler(x, mn, mx);
         Effects::setParam(cible, v, AudioEngine::masqueSlots(pour), groupe);
+        return;
+    }
+    if (Constellations::isParam(cible)) {
+        Constellations::setParam(cible, etaler(x, mn, mx), AudioEngine::masqueSlots(pour), groupe, 0);
         return;
     }
     /* An instrument module's parameter (§378): likewise, in its block's group. */

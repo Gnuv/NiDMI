@@ -153,6 +153,7 @@ void realtime(uint8_t status);
  * before the slot arrives (§238). */
 constexpr uint8_t GROUPS_PER_SLOT = 24;   // §431: eight instrument modules a cue, kits, lists, the keyboard
 void setBlockGroups(uint8_t slot, const uint32_t* blocks, const uint8_t* groups, uint8_t n);
+uint8_t rackGroup(uint8_t slot, uint32_t head);   // the group of a rack, by its head block; 0 unknown
 /* The groups the instruments of every slot not being cut are in, a bit each. */
 uint32_t instrumentGroups();
 /* The slots `pour` reaches, a bit each (TOUS: every slot not being cut). */

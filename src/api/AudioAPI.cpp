@@ -416,7 +416,7 @@ void setupAudioAPI(AsyncWebServer& server) {
         /* WHAT THE MODULES READ (§448, §452) and THE SNAPSHOT FIELDS of the blocks: sent with the instruments. Without one, the
          * playing cue's — the instruments are rebuilt from these keys, and a dial turned by a sender that omits it
          * took the mold's model away: silence at the first turn. */
-        keys += alsoFromCue(request, {"instdata", "snapshotField"});
+        keys += alsoFromCue(request, {"instdata", "snapshotField", "constellation"});
         String reason;
         const int8_t sc = AudioEngine::slotCourant();
         const uint8_t ici = (sc >= 0) ? (uint8_t)sc : 0;

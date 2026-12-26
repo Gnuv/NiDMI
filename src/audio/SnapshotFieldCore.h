@@ -36,6 +36,7 @@ struct Def {
   bool     keyOn, keyReg, velOn, hitOn, hitRound;
   float    hitR;
   Spring   spring[2];             // the place's, the note's
+  float    half, round;           // a chosen fade between the snapshots: weight size³ / (d² + round)^half; 0: 1 / d³
   Pt       pts[PTS_MAX];
   Snapshot snapshot[SNAPSHOTS_MAX];
   float    range[LAYERS][GOV_MAX];
@@ -50,6 +51,8 @@ struct State {
   float    handX = 0, handY = 0;
   uint32_t hits = 0, turn = 0, seed = 1;
   float    lastX = 0, lastY = 0;
+  uint8_t  mode = 0, loop = 0;                // the motion its clock counts (pace)
+  double   dur = 1.0;
 };
 struct Note {
   double   at = 0;
@@ -97,6 +100,9 @@ inline const char* numOf(const char* s, const char* end, float& v, bool& ok) {
 inline float peakOf(float z) { const float q = sqrtf(1 - z * z); return expf(-z / q * atan2f(q, z)); }
 
 /* `text` (len characters), of a module of `count` settings, into d. False: not a snapshot field of this module. */
+#ifdef __XTENSA__
+__attribute__((optimize("Os"), noinline))              // read once a cue: small rather than fast
+#endif
 inline bool decode(const char* text, uint32_t len, const Setting* params, uint8_t count, Def& d) {
   const char* f[7];
   uint8_t nf = 0;
@@ -118,11 +124,13 @@ inline bool decode(const char* text, uint32_t len, const Setting* params, uint8_
     d.ratio[d.n] = d.p[d.n].oct ? logf(d.p[d.n].hi / d.p[d.n].lo) : 0;
     d.n++;
   }
-  float g[23];
+  float g[24];
+  uint8_t ng = 0;
   bool ok = true;
   const char *c = f[2], *stop = f[3] - 1;
-  for (float& v : g) { if (c >= stop) return false; c = numOf(c, stop, v, ok); }
-  if (!ok || c != stop) return false;
+  while (ng < 24 && c < stop) c = numOf(c, stop, g[ng++], ok);
+  if (!ok || c != stop || ng < 23) return false;
+  if (ng == 24) { const float e = clampf(g[23]); d.half = 0.5f + 2 * (1 - e) * (1 - e); d.round = 0.09f * e * e * e * e; }
   d.pmode = (uint8_t)clampf(g[0], 0, 3); d.ploop = (uint8_t)clampf(g[1], 0, 2); d.dur = g[2] < 0.05f ? 0.05 : floor((double)g[2] * 1e4 + 0.5) / 1e4;
   d.home = {g[3], g[4]};
   d.keyOn = g[5] != 0; d.keyReg = g[6] != 0; d.key = {g[7], g[8]};
@@ -183,6 +191,7 @@ inline void weights(const Def& d, float x, float y, float* w) {
   float s = 0;
   for (uint8_t k = 0; k < d.snapshots; k++) {
     const float dx = x - d.snapshot[k].x, dy = y - d.snapshot[k].y, d2 = dx * dx + dy * dy;
+    if (d.half > 0) { s += w[k] = d.snapshot[k].size3 * expf(-d.half * logf(d2 + d.round + 1e-6f)); continue; }   // a chosen fade
     if (d2 < 1e-6f) { for (uint8_t j = 0; j < d.snapshots; j++) w[j] = j == k ? 1.0f : 0.0f; return; }
     s += w[k] = d.snapshot[k].size3 / (d2 * sqrtf(d2));
   }
@@ -202,6 +211,14 @@ inline float blend(const Def& d, const float* w, uint8_t i) {
 }
 
 // ── the place ──
+/* ITS CLOCK, each time the field is another one: a motion one starts begins at its beginning, whoever watches included; a turn made
+ * longer or shorter leaves the place where it is. A place led by hand, or tried (3), leaves the motion where it was. */
+inline void pace(const Def& d, State& s, double t) {
+  if (d.pmode == 3) return;
+  if (d.pmode != s.mode || d.ploop != s.loop) s.t0 = t;
+  else if (d.dur != s.dur) s.t0 = t - (t - s.t0) * d.dur / s.dur;
+  s.mode = d.pmode; s.loop = d.ploop; s.dur = d.dur;
+}
 inline Pt base(const Def& d, const State& s, double t) {
   if (s.hand) return {s.handX, s.handY};
   const double u = (t - s.t0) / d.dur;

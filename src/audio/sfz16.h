@@ -283,6 +283,8 @@ typedef struct {
     float    fs[4];               /* its state: two per channel              */
     float    cutoff_slide;         /* smoothed CC74 value for the filter     */
     float    slide_gain;
+    float    note_gain, note_goal;/* its note's gain (sfz16_strike), and where it glides */
+    uint32_t note_tag;            /* its note's number there, 0 = none       */
     uint8_t  gain_slide;
     float    xfcc_inc;            /* this block's CC-crossfade ramp step     */
     uint32_t ima_next;            /* an IMA sample: the frame to decode next, */
@@ -297,6 +299,8 @@ typedef struct {
     float roll;
     uint16_t onset;
     uint8_t channel, note, velocity, pressure;  /* velocity zero marks a free entry */
+    uint32_t tag;                               /* the note's number and gain (sfz16_strike), for its release sounds */
+    float    gain;
 } sfz16_key;
 
 /* A SOUND READ AS IT PLAYS (MESURES 497). For a sample whose `held` is short of its `frames`, the engine asks the
@@ -324,6 +328,8 @@ typedef struct {
     void             *fetch_host;
     uint32_t          starved;       /* voices that left for want of data */
     uint32_t          frames;        /* key onset uses this clock / 256 */
+    uint32_t          strike_tag;    /* what the next note-on takes (sfz16_strike); 0: nothing, a gain of 1 */
+    float             strike_gain;
 } sfz16_engine;
 
 /* ── Public API ──────────────────────────────────────────────────────────── */
@@ -437,6 +443,10 @@ void sfz16_set_instrument(sfz16_engine *eng, sfz16_instrument *inst);
 
 /* note-on plays the regions of trigger attack / first / legato; note-off releases them and plays those of
  * trigger release / release_key, at the note-on's velocity, rt_decay taken off for the time it was held. */
+/* A NOTE WITH A GAIN OF ITS OWN (a constellation of instruments): the next note-on, and it alone, plays at `gain` and is
+ * known by `tag` (not 0); sfz16_place_note then moves its gain, glided over some blocks. */
+void sfz16_strike(sfz16_engine *eng, uint32_t tag, float gain);
+void sfz16_place_note(sfz16_engine *eng, uint32_t tag, float gain);
 void sfz16_note_on(sfz16_engine *eng, uint8_t note, uint8_t velocity);
 void sfz16_note_off(sfz16_engine *eng, uint8_t note);
 void sfz16_note_on_ch(sfz16_engine *eng, uint8_t channel, uint8_t note, uint8_t velocity);

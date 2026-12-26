@@ -112,7 +112,7 @@ inline float clampTo(float v, const Modules::Param& s) { return v != v ? s.def :
 
 /* "<module id>:<block>:<group>:<setting 1>:<setting 2>…", e.g. "low-pass:229:2:1200:0.707" —
  * the settings in module.json order. False: not a module this firmware carries. */
-bool parseEntry(const String& item, Entry& x) {
+NIDMI_COLD bool parseEntry(const String& item, Entry& x) {
   constexpr uint8_t FIELDS = 3 + Modules::PARAMS_MAX;
   String f[FIELDS];
   uint8_t n = 0;
@@ -150,7 +150,7 @@ SnapshotFields::Def* freeSnapshotField(const Chain& c) {
 }
 
 /* The chain a cue (or the route) says: `fx` in signal order, `fxmix` the MIX zone's group. */
-void parse(const String& params, Chain& c) {
+NIDMI_COLD void parse(const String& params, Chain& c) {
   c.n = 0; c.mixGroup = NO_GROUP; c.refused = 0;      // in place: `c = Chain()` put a 2.3 KB temporary on the stack (§451)
   c.over = 0; c.unknown[0] = 0;
   for (Entry& x : c.e) x = Entry();
@@ -209,7 +209,7 @@ void idleLoop(void*) {
 }
 
 /* The DSP of `kind` in that unit, built if it has none yet (a writer: never the audio task). */
-bool ensure(Unit& u, uint8_t kind, String& reason) {
+NIDMI_COLD bool ensure(Unit& u, uint8_t kind, String& reason) {
   const Modules::Module* m = moduleOf(kind);
   if (!m) return false;
   void*& d = u.dsp[kind - 1];
@@ -242,7 +242,7 @@ void unlockWriters() { xSemaphoreGive(writers); }
  * its state (a reverb's tail), else a free one — its DSP allocated, then the chain published
  * whole. An effect whose PSRAM is refused is left out, and said. */
 /* Called under the writers' lock (setChain). */
-bool post(Slot& s, Chain& c, String& reason) {
+NIDMI_COLD bool post(Slot& s, Chain& c, String& reason) {
   /* Under the lock, off the caller's stack (a chain is ~2.3 KB, loopTask has 8 KB: §451) and in PSRAM: the
    * writers' scratch, never the audio task's — in .data it took the internal RAM that decides (§478). */
   static Chain& prev = psramArray<Chain, 1>()[0];
@@ -290,7 +290,7 @@ bool post(Slot& s, Chain& c, String& reason) {
   return ok;
 }
 
-bool setChain(uint8_t slot, const String& params, String& reason) {
+NIDMI_COLD bool setChain(uint8_t slot, const String& params, String& reason) {
   Slot* s = slotOf(slot);
   if (!s) return false;
   /* The chains a cue makes live off the stack, under the writers' lock (§451): loopTask's 8 KB held three of
@@ -407,7 +407,7 @@ void off(uint8_t slot) {
 /* The place of the snapshot fields, held live: names of their own, an instrument's in the same group has "snapshot_field_x". */
 static uint8_t handOf(const char* name) { return SnapshotFields::axisOf(name, "fxsnapshot_field_"); }
 
-bool setParam(const char* name, float value, uint8_t mask, uint8_t group, uint32_t bloc) {
+NIDMI_COLD bool setParam(const char* name, float value, uint8_t mask, uint8_t group, uint32_t bloc) {
   if (const uint8_t axis = handOf(name)) {
     portENTER_CRITICAL(&mux);
     for (uint8_t s = 0; s < SLOTS; s++) {
@@ -494,7 +494,7 @@ void struck(uint8_t slot, uint8_t group, uint8_t note, uint8_t velocity) {
   }
 }
 
-uint8_t spots(uint8_t slot, SnapshotFields::Spot* out, uint8_t max) {
+NIDMI_COLD uint8_t spots(uint8_t slot, SnapshotFields::Spot* out, uint8_t max) {
   const Slot* s = slotOf(slot);
   if (!s) return 0;
   bool any = false;
@@ -515,7 +515,7 @@ uint8_t spots(uint8_t slot, SnapshotFields::Spot* out, uint8_t max) {
   return n;
 }
 
-uint8_t held(uint8_t slot, SnapshotFields::Held* out, uint8_t max) {
+NIDMI_COLD uint8_t held(uint8_t slot, SnapshotFields::Held* out, uint8_t max) {
   Slot* s = slotOf(slot);
   uint8_t n = 0;
   portENTER_CRITICAL(&mux);
@@ -603,7 +603,7 @@ void processMix(uint8_t slot, float* l, float* r, size_t frames) {
   }
 }
 
-void clear(uint8_t slot) {
+NIDMI_COLD void clear(uint8_t slot) {
   Slot* s = slotOf(slot);
   if (!s) return;
   for (Unit& u : s->unit) {
@@ -629,7 +629,7 @@ void startBackground() {
   }
 }
 
-void shed() {
+NIDMI_COLD void shed() {
   /* Of the kinds that run now, the dearest: measured (ProcessCosts), else the heaviest. */
   int8_t pick = -1;
   float worst = -1.0f;
@@ -695,7 +695,7 @@ uint32_t psramBytes() {
   return n;
 }
 
-bool releaseKind(uint8_t kind) {
+NIDMI_COLD bool releaseKind(uint8_t kind) {
   if (kind <= NONE || kind > KINDS) return true;
   BackgroundLock bg;
   lockWriters();
@@ -723,7 +723,7 @@ bool releaseKind(uint8_t kind) {
   return !used;
 }
 
-String status(uint8_t slot) {
+NIDMI_COLD String status(uint8_t slot) {
   const Slot* s = slotOf(slot);
   if (!s) return "null";
   Chain c;
