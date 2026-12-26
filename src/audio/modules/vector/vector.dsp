@@ -5,6 +5,10 @@
 // One voice: freq, gate, gain are the note. No library call a sample (MESURES §390): the sine a
 // corrected parabola, the saw and the square smoothed by a polyBLEP, the noise Faust's.
 import("stdfaust.lib");
+// A free voice does not run: its smoothed settings stay where the last note left them. The card raises `snap` for the
+// first block of a note on such a voice: they start where they are asked, and glide from there (Instruments.h).
+snap    = nentry("snap[nidmi:hidden]", 0, 0, 1, 1);
+glide   = si.smooth((1 - snap) * (1 - 44.1 / ma.SR));
 
 freq    = hslider("freq", 220, 20, 20000, 0.01);
 gate    = button("gate");
@@ -14,18 +18,18 @@ wave_b  = nentry("wave_b", 1, 0, 4, 1);
 wave_c  = nentry("wave_c", 2, 0, 4, 1);
 wave_d  = nentry("wave_d", 3, 0, 4, 1);
 detune  = hslider("detune", 0.08, 0, 1, 0.01);              // semitones, up to one
-x0      = hslider("x", 0.5, 0, 1, 0.01) : si.smoo;
-y0      = hslider("y", 0.5, 0, 1, 0.01) : si.smoo;
-x1      = hslider("x_end", 0.5, 0, 1, 0.01) : si.smoo;
-y1      = hslider("y_end", 0.5, 0, 1, 0.01) : si.smoo;
+x0      = hslider("x", 0.5, 0, 1, 0.01) : glide;
+y0      = hslider("y", 0.5, 0, 1, 0.01) : glide;
+x1      = hslider("x_end", 0.5, 0, 1, 0.01) : glide;
+y1      = hslider("y_end", 0.5, 0, 1, 0.01) : glide;
 vtime   = hslider("vec_time[unit:s][scale:log]", 1, 0.01, 10, 0.01);
 lrate   = hslider("lfo_rate[unit:Hz][scale:log]", 2, 0.05, 20, 0.01);
-ldepth  = hslider("lfo_depth", 0, 0, 1, 0.01) : si.smoo;
+ldepth  = hslider("lfo_depth", 0, 0, 1, 0.01) : glide;
 attack  = hslider("attack[unit:s][scale:log]", 0.01, 0.001, 3, 0.001);
 decay   = hslider("decay[unit:s][scale:log]", 0.3, 0.001, 10, 0.001);
 sustain = hslider("sustain", 0.8, 0, 1, 0.01);
 release = hslider("release[unit:s][scale:log]", 0.3, 0.005, 10, 0.001);
-level   = hslider("level", 0.5, 0, 1, 0.01) : si.smoo;
+level   = hslider("level", 0.5, 0, 1, 0.01) : glide;
 
 wrap(x) = x - (x >= 1);
 phasor(f) = (+(f / ma.SR) : wrap) ~ _;

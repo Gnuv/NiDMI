@@ -5,6 +5,8 @@
 
 #include "../server/ServerCore.h"   // nidmi_ws_quelqu_un_ecoute, nidmi_ws_pousser
 #include "../audio/AudioEngine.h"   // les cretes des voix, pour les vu-metres (§169)
+#include "../audio/Instruments.h"   // where the notes fall on their blocks' snapshot fields
+#include "../audio/Effects.h"       // … and where the effects are on theirs
 #include "../config/Live.h"         // locked: nothing published (§363)
 
 /* Voir Activite.h. Trois mots de 32 bits : les OU 32 bits sont sans verrou
@@ -74,6 +76,23 @@ void publier(uint32_t maintenant) {
       for (uint8_t i = 0; i < np && k > 0 && k < (int)sizeof pos - 16; i++)
         k += snprintf(pos + k, sizeof pos - k, "%s%lu:%u", i ? "," : "", (unsigned long)pb[i], (unsigned)pp[i]);
       nidmi_ws_pousser(pos);   // a full queue drops it: the next one comes in 100 ms
+    }
+  }
+  /* WHERE THE NOTES ARE ON THEIR BLOCKS' SNAPSHOT FIELDS (SnapshotFieldCore.h), while they sound: the dots of the app's plane. */
+  if (ecoute) {
+    Instruments::Spot spot[12];
+    uint8_t ns = 0;
+    for (uint8_t c = 0; c < AudioEngine::CUE_SLOTS; c++) {
+      ns += Effects::spots(c, spot + ns, (uint8_t)(6 - (ns < 6 ? ns : 6)));      // half of them at most
+      ns += Instruments::spots(c, spot + ns, (uint8_t)(12 - ns));
+    }
+    if (ns) {
+      char at[300];
+      int k = snprintf(at, sizeof at, "NIDMI_SNAPSHOT_FIELD:");
+      for (uint8_t i = 0; i < ns && k > 0 && k < (int)sizeof at - 26; i++)
+        k += snprintf(at + k, sizeof at - k, "%s%lu:%u:%d:%d", i ? "," : "", (unsigned long)spot[i].bloc, (unsigned)spot[i].voice,
+                      (int)(spot[i].x * 1000.0f), (int)(spot[i].y * 1000.0f));
+      nidmi_ws_pousser(at);
     }
   }
   if ((!s && !n) || !ecoute) return;

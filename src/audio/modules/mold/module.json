@@ -424,5 +424,26 @@
         ]
       }
     ]
+  },
+  "snapshotField": {
+    "still": [
+      "place",
+      "keytrack",
+      "veltrack",
+      "level",
+      "hard",
+      "velhard"
+    ],
+    "out": [
+      "morph",
+      "keymorph",
+      "registers",
+      "bendrange"
+    ],
+    "keep": [
+      "level",
+      "keytrack",
+      "veltrack"
+    ]
   }
 }

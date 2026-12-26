@@ -181,6 +181,8 @@ typedef struct {
     float f_ref;                                      /* the first slot's frequency as struck: stretch and brightness pivot */
     float stretch_e;                                  /* the stretch, an exponent on f / f_ref (1: as recorded) */
     float bright, btilt[MOLD_MAX_MODES];             /* the brightness, and the tilt each mode has now */
+    float bturn[MOLD_MAX_MODES];                     /* … the part of it not yet in what rings: taken over the next render */
+    uint8_t bturns;
     const mold_table *wt;                            /* the wavetable layer: null off */
     float tb_level, tb_gain, tb_ratio, tb_phase, tb_T;
     float tb_pos, tb_speed, tb_loop, tb_dir;

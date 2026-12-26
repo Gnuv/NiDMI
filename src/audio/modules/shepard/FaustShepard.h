@@ -65,9 +65,9 @@ class FaustShepard : public FaustDsp {
 	float fRec1[2];
 	float fConst3;
 	float fRec0[2];
-	float fConst4;
 	FAUSTFLOAT fHslider3;
-	float fConst5;
+	float fConst4;
+	FAUSTFLOAT fEntry0;
 	float fRec2[2];
 	float fRec3[2];
 	float fRec4[2];
@@ -134,8 +134,7 @@ class FaustShepard : public FaustDsp {
 		fConst1 = 1.0f / fConst0;
 		fConst2 = 0.125f / fConst0;
 		fConst3 = 0.45f * fConst0;
-		fConst4 = 44.1f / fConst0;
-		fConst5 = 1.0f - fConst4;
+		fConst4 = 1.0f - 44.1f / fConst0;
 	}
 	
 	virtual void instanceResetUserInterface() {
@@ -143,6 +142,7 @@ class FaustShepard : public FaustDsp {
 		fHslider1 = static_cast<FAUSTFLOAT>(2.2e+02f);
 		fHslider2 = static_cast<FAUSTFLOAT>(0.1f);
 		fHslider3 = static_cast<FAUSTFLOAT>(0.0f);
+		fEntry0 = static_cast<FAUSTFLOAT>(0.0f);
 		fHslider4 = static_cast<FAUSTFLOAT>(0.2f);
 		fButton0 = static_cast<FAUSTFLOAT>(0.0f);
 		fHslider5 = static_cast<FAUSTFLOAT>(1.0f);
@@ -225,6 +225,8 @@ class FaustShepard : public FaustDsp {
 		ui_interface->declare(&fHslider5, "scale", "log");
 		ui_interface->declare(&fHslider5, "unit", "s");
 		ui_interface->addHorizontalSlider("release", &fHslider5, FAUSTFLOAT(1.0f), FAUSTFLOAT(0.005f), FAUSTFLOAT(1e+01f), FAUSTFLOAT(0.001f));
+		ui_interface->declare(&fEntry0, "nidmi", "hidden");
+		ui_interface->addNumEntry("snap", &fEntry0, FAUSTFLOAT(0.0f), FAUSTFLOAT(0.0f), FAUSTFLOAT(1.0f), FAUSTFLOAT(1.0f));
 		ui_interface->addHorizontalSlider("speed", &fHslider2, FAUSTFLOAT(0.1f), FAUSTFLOAT(-2.0f), FAUSTFLOAT(2.0f), FAUSTFLOAT(0.001f));
 		ui_interface->addHorizontalSlider("tilt", &fHslider3, FAUSTFLOAT(0.0f), FAUSTFLOAT(-1.0f), FAUSTFLOAT(1.0f), FAUSTFLOAT(0.01f));
 		ui_interface->closeBox();
@@ -236,18 +238,20 @@ class FaustShepard : public FaustDsp {
 		float fSlow1 = static_cast<float>(fHslider1);
 		float fSlow2 = 0.0625f * fSlow1;
 		float fSlow3 = fConst2 * static_cast<float>(fHslider2);
-		float fSlow4 = fConst4 * static_cast<float>(fHslider3);
-		float fSlow5 = 0.125f * fSlow1;
-		float fSlow6 = 0.25f * fSlow1;
-		float fSlow7 = 0.5f * fSlow1;
-		float fSlow8 = 2.0f * fSlow1;
-		float fSlow9 = 4.0f * fSlow1;
-		float fSlow10 = 8.0f * fSlow1;
-		float fSlow11 = 1.0f / std::max<float>(1.0f, fConst0 * static_cast<float>(fHslider4));
-		float fSlow12 = static_cast<float>(fButton0);
-		float fSlow13 = 1.0f / std::max<float>(1.0f, fConst0 * static_cast<float>(fHslider5));
-		int iSlow14 = fSlow12 == 0.0f;
-		float fSlow15 = fConst4 * static_cast<float>(fHslider6);
+		float fSlow4 = fConst4 * (1.0f - static_cast<float>(fEntry0));
+		float fSlow5 = 1.0f - fSlow4;
+		float fSlow6 = static_cast<float>(fHslider3) * fSlow5;
+		float fSlow7 = 0.125f * fSlow1;
+		float fSlow8 = 0.25f * fSlow1;
+		float fSlow9 = 0.5f * fSlow1;
+		float fSlow10 = 2.0f * fSlow1;
+		float fSlow11 = 4.0f * fSlow1;
+		float fSlow12 = 8.0f * fSlow1;
+		float fSlow13 = 1.0f / std::max<float>(1.0f, fConst0 * static_cast<float>(fHslider4));
+		float fSlow14 = static_cast<float>(fButton0);
+		float fSlow15 = 1.0f / std::max<float>(1.0f, fConst0 * static_cast<float>(fHslider5));
+		int iSlow16 = fSlow14 == 0.0f;
+		float fSlow17 = static_cast<float>(fHslider6) * fSlow5;
 		for (int i0 = 0; i0 < count; i0 = faust_wrap_add(i0, 1)) {
 			float fTemp0 = fSlow3 + fRec1[1];
 			float fTemp1 = fSlow3 - static_cast<float>(fTemp0 >= 1.0f) + fRec1[1] + static_cast<float>(fTemp0 < 0.0f);
@@ -263,12 +267,12 @@ class FaustShepard : public FaustDsp {
 			fRec0[0] = ((*reinterpret_cast<int*>(&fTemp9) & 2139095040) ? fTemp9 : 0.0f);
 			float fTemp10 = -1.0f + 2.0f * fRec0[0];
 			float fTemp11 = fTemp10 * (1.0f - std::fabs(fTemp10));
-			float fTemp12 = fSlow4 + fConst5 * fRec2[1];
+			float fTemp12 = fSlow6 + fSlow4 * fRec2[1];
 			fRec2[0] = ((*reinterpret_cast<int*>(&fTemp12) & 2139095040) ? fTemp12 : 0.0f);
 			float fTemp13 = 0.25f * fRec2[0];
 			float fTemp14 = std::min<float>(1.0f, std::max<float>(0.0f, fRec1[0] - (static_cast<float>(iTemp6) + fTemp13)));
 			int iTemp15 = (0.125f + fRec1[0]) >= 1.0f;
-			float fTemp16 = fSlow5 * fTemp5 * (1.0f - 0.00390625f * static_cast<float>(faust_wrap_mul(255, iTemp15)));
+			float fTemp16 = fSlow7 * fTemp5 * (1.0f - 0.00390625f * static_cast<float>(faust_wrap_mul(255, iTemp15)));
 			float fTemp17 = fRec3[1] + fConst1 * std::min<float>(fTemp16, fConst3);
 			float fTemp18 = fTemp17 + static_cast<float>(fTemp17 < 0.0f) - static_cast<float>(fTemp17 >= 1.0f);
 			fRec3[0] = ((*reinterpret_cast<int*>(&fTemp18) & 2139095040) ? fTemp18 : 0.0f);
@@ -276,7 +280,7 @@ class FaustShepard : public FaustDsp {
 			float fTemp20 = fTemp19 * (1.0f - std::fabs(fTemp19));
 			float fTemp21 = std::min<float>(1.0f, std::max<float>(0.0f, 0.125f - (fTemp13 + static_cast<float>(iTemp15)) + fRec1[0]));
 			int iTemp22 = (0.25f + fRec1[0]) >= 1.0f;
-			float fTemp23 = fSlow6 * fTemp5 * (1.0f - 0.00390625f * static_cast<float>(faust_wrap_mul(255, iTemp22)));
+			float fTemp23 = fSlow8 * fTemp5 * (1.0f - 0.00390625f * static_cast<float>(faust_wrap_mul(255, iTemp22)));
 			float fTemp24 = fRec4[1] + fConst1 * std::min<float>(fTemp23, fConst3);
 			float fTemp25 = fTemp24 + static_cast<float>(fTemp24 < 0.0f) - static_cast<float>(fTemp24 >= 1.0f);
 			fRec4[0] = ((*reinterpret_cast<int*>(&fTemp25) & 2139095040) ? fTemp25 : 0.0f);
@@ -284,7 +288,7 @@ class FaustShepard : public FaustDsp {
 			float fTemp27 = fTemp26 * (1.0f - std::fabs(fTemp26));
 			float fTemp28 = std::min<float>(1.0f, std::max<float>(0.0f, fRec1[0] + 0.25f * (1.0f - fRec2[0]) - static_cast<float>(iTemp22)));
 			int iTemp29 = (0.375f + fRec1[0]) >= 1.0f;
-			float fTemp30 = fSlow7 * fTemp5 * (1.0f - 0.00390625f * static_cast<float>(faust_wrap_mul(255, iTemp29)));
+			float fTemp30 = fSlow9 * fTemp5 * (1.0f - 0.00390625f * static_cast<float>(faust_wrap_mul(255, iTemp29)));
 			float fTemp31 = fRec5[1] + fConst1 * std::min<float>(fTemp30, fConst3);
 			float fTemp32 = fTemp31 + static_cast<float>(fTemp31 < 0.0f) - static_cast<float>(fTemp31 >= 1.0f);
 			fRec5[0] = ((*reinterpret_cast<int*>(&fTemp32) & 2139095040) ? fTemp32 : 0.0f);
@@ -300,7 +304,7 @@ class FaustShepard : public FaustDsp {
 			float fTemp41 = fTemp40 * (1.0f - std::fabs(fTemp40));
 			float fTemp42 = std::min<float>(1.0f, std::max<float>(0.0f, 0.5f - (fTemp13 + static_cast<float>(iTemp36)) + fRec1[0]));
 			int iTemp43 = (0.625f + fRec1[0]) >= 1.0f;
-			float fTemp44 = fSlow8 * fTemp5 * (1.0f - 0.00390625f * static_cast<float>(faust_wrap_mul(255, iTemp43)));
+			float fTemp44 = fSlow10 * fTemp5 * (1.0f - 0.00390625f * static_cast<float>(faust_wrap_mul(255, iTemp43)));
 			float fTemp45 = fRec7[1] + fConst1 * std::min<float>(fTemp44, fConst3);
 			float fTemp46 = fTemp45 + static_cast<float>(fTemp45 < 0.0f) - static_cast<float>(fTemp45 >= 1.0f);
 			fRec7[0] = ((*reinterpret_cast<int*>(&fTemp46) & 2139095040) ? fTemp46 : 0.0f);
@@ -308,7 +312,7 @@ class FaustShepard : public FaustDsp {
 			float fTemp48 = fTemp47 * (1.0f - std::fabs(fTemp47));
 			float fTemp49 = std::min<float>(1.0f, std::max<float>(0.0f, 0.625f - (fTemp13 + static_cast<float>(iTemp43)) + fRec1[0]));
 			int iTemp50 = (0.75f + fRec1[0]) >= 1.0f;
-			float fTemp51 = fSlow9 * fTemp5 * (1.0f - 0.00390625f * static_cast<float>(faust_wrap_mul(255, iTemp50)));
+			float fTemp51 = fSlow11 * fTemp5 * (1.0f - 0.00390625f * static_cast<float>(faust_wrap_mul(255, iTemp50)));
 			float fTemp52 = fRec8[1] + fConst1 * std::min<float>(fTemp51, fConst3);
 			float fTemp53 = fTemp52 + static_cast<float>(fTemp52 < 0.0f) - static_cast<float>(fTemp52 >= 1.0f);
 			fRec8[0] = ((*reinterpret_cast<int*>(&fTemp53) & 2139095040) ? fTemp53 : 0.0f);
@@ -316,20 +320,20 @@ class FaustShepard : public FaustDsp {
 			float fTemp55 = fTemp54 * (1.0f - std::fabs(fTemp54));
 			float fTemp56 = std::min<float>(1.0f, std::max<float>(0.0f, 0.75f - (fTemp13 + static_cast<float>(iTemp50)) + fRec1[0]));
 			int iTemp57 = (0.875f + fRec1[0]) >= 1.0f;
-			float fTemp58 = fSlow10 * fTemp5 * (1.0f - 0.00390625f * static_cast<float>(faust_wrap_mul(255, iTemp57)));
+			float fTemp58 = fSlow12 * fTemp5 * (1.0f - 0.00390625f * static_cast<float>(faust_wrap_mul(255, iTemp57)));
 			float fTemp59 = fRec9[1] + fConst1 * std::min<float>(fTemp58, fConst3);
 			float fTemp60 = fTemp59 + static_cast<float>(fTemp59 < 0.0f) - static_cast<float>(fTemp59 >= 1.0f);
 			fRec9[0] = ((*reinterpret_cast<int*>(&fTemp60) & 2139095040) ? fTemp60 : 0.0f);
 			float fTemp61 = -1.0f + 2.0f * fRec9[0];
 			float fTemp62 = fTemp61 * (1.0f - std::fabs(fTemp61));
 			float fTemp63 = std::min<float>(1.0f, std::max<float>(0.0f, 0.875f - (fTemp13 + static_cast<float>(iTemp57)) + fRec1[0]));
-			fVec0[0] = fSlow12;
-			float fTemp64 = fSlow12 + fRec10[1] * static_cast<float>(fVec0[1] >= fSlow12);
+			fVec0[0] = fSlow14;
+			float fTemp64 = fSlow14 + fRec10[1] * static_cast<float>(fVec0[1] >= fSlow14);
 			fRec10[0] = ((*reinterpret_cast<int*>(&fTemp64) & 2139095040) ? fTemp64 : 0.0f);
-			iRec11[0] = faust_wrap_mul(iSlow14, faust_wrap_add(1, iRec11[1]));
-			float fTemp65 = fSlow15 + fConst5 * fRec12[1];
+			iRec11[0] = faust_wrap_mul(iSlow16, faust_wrap_add(1, iRec11[1]));
+			float fTemp65 = fSlow17 + fSlow4 * fRec12[1];
 			fRec12[0] = ((*reinterpret_cast<int*>(&fTemp65) & 2139095040) ? fTemp65 : 0.0f);
-			output0[i0] = static_cast<FAUSTFLOAT>(fSlow0 * (fTemp11 * (-4.0f + 0.9f * (1.0f - std::fabs(-(4.0f * fTemp11)))) * FaustShepard_faustpower2_f(fTemp14) * FaustShepard_faustpower2_f(1.0f - fTemp14) * static_cast<float>(fTemp7 < fConst3) + fTemp20 * (-4.0f + 0.9f * (1.0f - std::fabs(-(4.0f * fTemp20)))) * FaustShepard_faustpower2_f(fTemp21) * FaustShepard_faustpower2_f(1.0f - fTemp21) * static_cast<float>(fTemp16 < fConst3) + fTemp27 * (-4.0f + 0.9f * (1.0f - std::fabs(-(4.0f * fTemp27)))) * FaustShepard_faustpower2_f(fTemp28) * FaustShepard_faustpower2_f(1.0f - fTemp28) * static_cast<float>(fTemp23 < fConst3) + fTemp34 * (-4.0f + 0.9f * (1.0f - std::fabs(-(4.0f * fTemp34)))) * FaustShepard_faustpower2_f(fTemp35) * FaustShepard_faustpower2_f(1.0f - fTemp35) * static_cast<float>(fTemp30 < fConst3) + fTemp41 * (-4.0f + 0.9f * (1.0f - std::fabs(-(4.0f * fTemp41)))) * FaustShepard_faustpower2_f(fTemp42) * FaustShepard_faustpower2_f(1.0f - fTemp42) * static_cast<float>(fTemp37 < fConst3) + fTemp48 * (-4.0f + 0.9f * (1.0f - std::fabs(-(4.0f * fTemp48)))) * FaustShepard_faustpower2_f(fTemp49) * FaustShepard_faustpower2_f(1.0f - fTemp49) * static_cast<float>(fTemp44 < fConst3) + fTemp55 * (-4.0f + 0.9f * (1.0f - std::fabs(-(4.0f * fTemp55)))) * FaustShepard_faustpower2_f(fTemp56) * FaustShepard_faustpower2_f(1.0f - fTemp56) * static_cast<float>(fTemp51 < fConst3) + fTemp62 * (-4.0f + 0.9f * (1.0f - std::fabs(-(4.0f * fTemp62)))) * FaustShepard_faustpower2_f(fTemp63) * FaustShepard_faustpower2_f(1.0f - fTemp63) * static_cast<float>(fTemp58 < fConst3)) * std::max<float>(0.0f, std::min<float>(fSlow11 * fRec10[0], 1.0f) - fSlow13 * static_cast<float>(iRec11[0])) * fRec12[0]);
+			output0[i0] = static_cast<FAUSTFLOAT>(fSlow0 * (fTemp11 * (-4.0f + 0.9f * (1.0f - std::fabs(-(4.0f * fTemp11)))) * FaustShepard_faustpower2_f(fTemp14) * FaustShepard_faustpower2_f(1.0f - fTemp14) * static_cast<float>(fTemp7 < fConst3) + fTemp20 * (-4.0f + 0.9f * (1.0f - std::fabs(-(4.0f * fTemp20)))) * FaustShepard_faustpower2_f(fTemp21) * FaustShepard_faustpower2_f(1.0f - fTemp21) * static_cast<float>(fTemp16 < fConst3) + fTemp27 * (-4.0f + 0.9f * (1.0f - std::fabs(-(4.0f * fTemp27)))) * FaustShepard_faustpower2_f(fTemp28) * FaustShepard_faustpower2_f(1.0f - fTemp28) * static_cast<float>(fTemp23 < fConst3) + fTemp34 * (-4.0f + 0.9f * (1.0f - std::fabs(-(4.0f * fTemp34)))) * FaustShepard_faustpower2_f(fTemp35) * FaustShepard_faustpower2_f(1.0f - fTemp35) * static_cast<float>(fTemp30 < fConst3) + fTemp41 * (-4.0f + 0.9f * (1.0f - std::fabs(-(4.0f * fTemp41)))) * FaustShepard_faustpower2_f(fTemp42) * FaustShepard_faustpower2_f(1.0f - fTemp42) * static_cast<float>(fTemp37 < fConst3) + fTemp48 * (-4.0f + 0.9f * (1.0f - std::fabs(-(4.0f * fTemp48)))) * FaustShepard_faustpower2_f(fTemp49) * FaustShepard_faustpower2_f(1.0f - fTemp49) * static_cast<float>(fTemp44 < fConst3) + fTemp55 * (-4.0f + 0.9f * (1.0f - std::fabs(-(4.0f * fTemp55)))) * FaustShepard_faustpower2_f(fTemp56) * FaustShepard_faustpower2_f(1.0f - fTemp56) * static_cast<float>(fTemp51 < fConst3) + fTemp62 * (-4.0f + 0.9f * (1.0f - std::fabs(-(4.0f * fTemp62)))) * FaustShepard_faustpower2_f(fTemp63) * FaustShepard_faustpower2_f(1.0f - fTemp63) * static_cast<float>(fTemp58 < fConst3)) * std::max<float>(0.0f, std::min<float>(fSlow13 * fRec10[0], 1.0f) - fSlow15 * static_cast<float>(iRec11[0])) * fRec12[0]);
 			fRec1[1] = fRec1[0];
 			fRec0[1] = fRec0[0];
 			fRec2[1] = fRec2[0];

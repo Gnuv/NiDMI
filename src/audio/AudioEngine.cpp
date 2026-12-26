@@ -1287,6 +1287,7 @@ void appliquer(const Evenement& e) {
       Effects::message(s, e.group, status, e.note, e.velo);
     }
   if (e.sorte == SORTE_MIDI) return;
+  if (e.velo) for (uint8_t s = 0; s < CUE_SLOTS; s++) if (e.slots & (1u << s)) Effects::struck(s, e.group, e.note, e.velo);
   if (lecteurPret()) {
     /* EACH INSTRUMENT ON ITS TRACK'S CHANNEL (§210), as in the browser: the
      * lists (a note picks the clip of each armed list), the instrument modules, the

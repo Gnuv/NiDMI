@@ -5,15 +5,19 @@
 // seconds while the note is held, and dies in Release once it is let go.
 // The line holds 4 096 samples: down to ~11 Hz, 16 KB a voice.
 import("stdfaust.lib");
+// A free voice does not run: its smoothed settings stay where the last note left them. The card raises `snap` for the
+// first block of a note on such a voice: they start where they are asked, and glide from there (Instruments.h).
+snap    = nentry("snap[nidmi:hidden]", 0, 0, 1, 1);
+glide   = si.smooth((1 - snap) * (1 - 44.1 / ma.SR));
 
 freq    = hslider("freq", 220, 20, 8000, 0.01);
 gate    = button("gate");
 gain    = hslider("gain", 0.5, 0, 1, 0.01);
 decay   = hslider("decay[unit:s][scale:log]", 3, 0.05, 20, 0.01);
-bright  = hslider("brightness", 0.5, 0, 1, 0.01) : si.smoo;
+bright  = hslider("brightness", 0.5, 0, 1, 0.01) : glide;
 color   = hslider("color", 0.7, 0, 1, 0.01);
 release = hslider("release[unit:s][scale:log]", 0.15, 0.005, 5, 0.001);
-level   = hslider("level", 0.7, 0, 1, 0.01) : si.smoo;
+level   = hslider("level", 0.7, 0, 1, 0.01) : glide;
 
 period = ma.SR / freq;                                  // samples a period (freq: once a block)
 // The loop's filter, a mix of the sample and the two-point mean: brightness 1 keeps every

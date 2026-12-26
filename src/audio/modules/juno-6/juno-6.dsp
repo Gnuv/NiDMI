@@ -5,6 +5,10 @@
 // what the card plays `voices` times.
 // freq, gate, gain are the note (the Faust convention, MESURES §378).
 import("stdfaust.lib");
+// A free voice does not run: its smoothed settings stay where the last note left them. The card raises `snap` for the
+// first block of a note on such a voice: they start where they are asked, and glide from there (Instruments.h).
+snap    = nentry("snap[nidmi:hidden]", 0, 0, 1, 1);
+glide   = si.smooth((1 - snap) * (1 - 44.1 / ma.SR));
 
 freq    = hslider("freq", 440, 20, 20000, 0.01);
 gate    = button("gate");
@@ -15,25 +19,25 @@ lfo_rate  = hslider("lfo_rate[unit:Hz][scale:log]", 3, 0.1, 20, 0.01);
 lfo_delay = hslider("lfo_delay[unit:s]", 0, 0, 3, 0.01);
 // DCO
 range     = nentry("range", 1, 0, 2, 1);                       // 16' 8' 4'
-dco_lfo   = hslider("dco_lfo", 0, 0, 1, 0.01) : si.smoo;      // vibrato, up to 2 semitones
-pwm       = hslider("pwm", 0, 0, 1, 0.01) : si.smoo;
+dco_lfo   = hslider("dco_lfo", 0, 0, 1, 0.01) : glide;      // vibrato, up to 2 semitones
+pwm       = hslider("pwm", 0, 0, 1, 0.01) : glide;
 pwm_mode  = nentry("pwm_mode", 0, 0, 1, 1);                    // LFO, manual
 saw_on    = nentry("saw", 1, 0, 1, 1);
 pulse_on  = nentry("pulse", 0, 0, 1, 1);
-sub       = hslider("sub", 0, 0, 1, 0.01) : si.smoo;
-noise     = hslider("noise", 0, 0, 1, 0.01) : si.smoo;
+sub       = hslider("sub", 0, 0, 1, 0.01) : glide;
+noise     = hslider("noise", 0, 0, 1, 0.01) : glide;
 // HPF
 hpf       = hslider("hpf[unit:Hz][scale:log]", 20, 20, 2000, 0.1);   // no smoothing: its coefficients once a block
 // VCF
-cutoff    = hslider("cutoff[unit:Hz][scale:log]", 3000, 50, 12000, 0.1) : si.smoo;
-q         = hslider("resonance", 1, 0.5, 10, 0.01) : si.smoo;
-vcf_env   = hslider("vcf_env", 0, 0, 1, 0.01) : si.smoo;      // up to 7 octaves
+cutoff    = hslider("cutoff[unit:Hz][scale:log]", 3000, 50, 12000, 0.1) : glide;
+q         = hslider("resonance", 1, 0.5, 10, 0.01) : glide;
+vcf_env   = hslider("vcf_env", 0, 0, 1, 0.01) : glide;      // up to 7 octaves
 vcf_pol   = nentry("vcf_pol", 0, 0, 1, 1);                // positive, inverted
-vcf_lfo   = hslider("vcf_lfo", 0, 0, 1, 0.01) : si.smoo;      // up to 3 octaves
+vcf_lfo   = hslider("vcf_lfo", 0, 0, 1, 0.01) : glide;      // up to 3 octaves
 vcf_kybd  = hslider("vcf_kybd", 0, 0, 1, 0.01);
 // VCA
 vca_mode  = nentry("vca_mode", 0, 0, 1, 1);                    // envelope, gate
-level     = hslider("level", 0.4, 0, 1, 0.01) : si.smoo;
+level     = hslider("level", 0.4, 0, 1, 0.01) : glide;
 // ENV
 attack    = hslider("attack[unit:s][scale:log]", 0.005, 0.001, 3, 0.001);
 decay     = hslider("decay[unit:s][scale:log]", 0.3, 0.001, 10, 0.001);

@@ -102,5 +102,10 @@
     "license": "mit",
     "author": "Chris Johnson",
     "notes": "Ported by AIRWINDOWS_CATALOGUE §3: float, no fpd dither, the rate the card's."
+  },
+  "snapshotField": {
+    "still": [
+      "presence"
+    ]
   }
 }

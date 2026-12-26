@@ -18,6 +18,10 @@
  *
  *     NIDMI_POS:<bloc>:<position>,…        (decimal, thousandths of the sound or clip)
  *
+ * And while notes sound on a block that has a snapshot field (Instruments::spots):
+ *
+ *     NIDMI_SNAPSHOT_FIELD:<bloc>:<voice, 255 the place itself>:<x>:<y>,…  (decimal, thousandths; x to 1600, both past the edges at times)
+ *
  * En headless, noter coute un OU, et rien n'est mesure ni publie. Avec un
  * onglet ouvert : au plus 10 petites trames par seconde, et seulement pendant
  * qu'il y a du trafic ou du son. Un resume, pas un flux.

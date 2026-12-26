@@ -47,5 +47,10 @@
     "license": "mit",
     "author": "Chris Johnson",
     "notes": "Ported by AIRWINDOWS_CATALOGUE §3: float, no fpd dither, the rate the card's. Its level says dB directly (upstream: 0-1, ×70 + 70); its delay lines are rescaled when it changes (Discontinuity, §424). Like upstream, its first stage never updates its last sample."
+  },
+  "snapshotField": {
+    "still": [
+      "top_db"
+    ]
   }
 }

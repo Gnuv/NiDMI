@@ -14,6 +14,9 @@
  *   fxmix=<the MIX zone's group>
  * in the order the signal takes them; the group is the app's rank (1 for the first group, the
  * MIX zone after them — the numbering of the instruments' grp= and of the learnt-CC table, §221).
+ *   snapshotField=<block>~…,…   (SnapshotFieldCore.h) snapshots of an effect's settings and a place that moves among them — fixed,
+ *   along a path, wandering, held by hand ("fxsnapshot_field_x", "fxsnapshot_field_y") —, its spring pushed by the notes of the group
+ *   (of every group, for the MIX zone). One effect has one set of settings: no note has its own, as an instrument's do.
  * A cue without `fx` has no effect. Live: POST /api/audio/fx, the same two keys — the whole
  * chain of the cue that plays. A learnt CC (CcMap, §228) moves the effects of its kind in the
  * FX block's group, by its card name: the module's prefix, "_", the parameter ("lp_cutoff").
@@ -29,6 +32,7 @@
  * 20 Hz and killed the cue's sound). Four reverbs in a cue: up to 60 % of core 1 — the guard
  * (shed) drops the dearest kind measured, then the next, until the next cue. */
 #include <Arduino.h>
+#include "SnapshotFields.h"
 
 namespace Effects {
 
@@ -62,6 +66,8 @@ uint32_t psramBytes();                       // the effects allocated, kept once
 uint32_t bytesOf(const char* kind);          // what one effect of `kind` holds in PSRAM, 0 unknown (§235)
 /* The loop, every turn: what the modules SAY (§380 — module.json "bus", a follower's envelope),
  * into the scripts' registry as r("<id>.<output>"), at most every BUS_PERIOD_MS, only what moved. */
+/* Where the effects that move are on their snapshot fields (NIDMI_SNAPSHOT_FIELD): how many. */
+uint8_t spots(uint8_t slot, SnapshotFields::Spot* out, uint8_t max);
 constexpr uint32_t BUS_PERIOD_MS = 10;
 void publishBus();
 
@@ -71,6 +77,8 @@ void beginBlock(uint8_t slot);
 /* One MIDI message as it is (Module.h, midiPacked) for the effects of `group` that hear them; the groups that have one. */
 void message(uint8_t slot, uint8_t group, uint8_t status, uint8_t a, uint8_t b);
 uint32_t midiGroups(uint8_t slot);
+/* A note struck in `group`: it pushes the place of the effects that have a snapshot field there. */
+void struck(uint8_t slot, uint8_t group, uint8_t note, uint8_t velocity);
 /* The groups (bit g) whose sum goes through effects of their own — the MIX zone's not among
  * them: their instruments are summed apart, then processGroup. */
 uint32_t groupMask(uint8_t slot);

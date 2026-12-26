@@ -7,7 +7,7 @@
 // card is the instrument; what it is prepared with lives on it, like its sounds:
 //
 //   /library/scripts/<name>.nms              a script model
-//   /library/presets/<engine>/<name>.json    a preset: {"plugin","name","params"}
+//   /library/presets/<engine>/<name>.json    a preset: {"plugin","name","params","snapshotField"}
 //
 // Common to every composition (what a BLOCK runs is frozen in its composition: the library
 // is where blocks start from, never what a cue reads). Written at silence (Differe, §157):
@@ -19,7 +19,7 @@ namespace Library {
 
 constexpr const char* SCRIPTS = "/library/scripts";
 constexpr const char* PRESETS = "/library/presets";
-constexpr size_t FILE_MAX = 8192;          // a .nms is bounded by ScriptStore at 8 KB; a preset is smaller
+constexpr size_t FILE_MAX = 24576;         // a .nms is bounded by ScriptStore at 8 KB; a preset may hold a snapshot field, sixteen snapshots
 
 /** The storage path of an entry; "" (and `why`) when the name or the engine is not one. */
 String scriptPath(const String& name, String& why);

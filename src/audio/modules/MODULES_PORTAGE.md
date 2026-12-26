@@ -194,6 +194,13 @@ La voix doit **retomber au silence** après `gate` 0 : une voix fermée sous −
 bloc puis la rouvre : l'enveloppe doit repartir sur un front de `gate`. Ligne de cue :
 `inst=<id>:<bloc>:<groupe>:<canal>:<voix>:<gain>:<réglages…>` (`Instruments.h`).
 
+**Le champ de captures** (MESURES §508) : `"snapshotField"` du module.json, trois listes d'ids, toutes facultatives — `still` (lu à la frappe
+seulement : une enveloppe, une longueur), `out` (jamais une affaire de captures), `keep` (ce que « Semer » laisse). Sans elle,
+l'app se fie aux noms (attack, decay, sustain, release, level). Un réglage LISSÉ en Faust fait partir la note du timbre d'avant :
+déclarer `snap` (`"hidden": true`), qui saute les lissages quand la voix s'ouvre — modèle : `juno-6.dsp`.
+**Pour un effet**, `still` veut dire que le champ ne bouge pas ce réglage : à poser sur ceux qui sautent quand on les tourne.
+Le banc les trouve, dans le dépôt de l'app : `node hardware/bench/snapshot-field/effects.mjs <id>`.
+
 **La pression d'une note** (MESURES §459) : un instrument qui a un réglage d'id **`pressure`** (0..1) la reçoit VOIX
 PAR VOIX. La pression polyphonique d'une note (aftertouch par touche) est posée sur la voix qui la joue ; celle du
 canal, sur toutes ses voix. Elle passe d'abord par les scripts de son groupe, comme une note. La voix reçoit la plus

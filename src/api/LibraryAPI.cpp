@@ -51,7 +51,7 @@ void setupLibraryAPI(AsyncWebServer& server) {
             const String path = pathOf(request, why);
             if (!path.length()) { refuse(request, 400, why); return; }
             const size_t n = request->contentLength();
-            if (n > Library::FILE_MAX) { refuse(request, 413, "trop gros (8 Ko au plus)"); return; }
+            if (n > Library::FILE_MAX) { refuse(request, 413, "trop gros (" + String((unsigned)(Library::FILE_MAX / 1024)) + " Ko au plus)"); return; }
             const char* body = (const char*)request->_tempObject;
             if (n && !body) { refuse(request, 507, "memoire"); return; }
             if (!Library::write(path, body ? body : "", n, why)) { refuse(request, 507, why); return; }

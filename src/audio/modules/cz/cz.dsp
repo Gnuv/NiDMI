@@ -5,19 +5,23 @@
 // One voice: freq, gate, gain are the note. The cosine is a parabola, corrected once (0.1 %):
 // no library call a sample (MESURES §390); one division, by the knee.
 import("stdfaust.lib");
+// A free voice does not run: its smoothed settings stay where the last note left them. The card raises `snap` for the
+// first block of a note on such a voice: they start where they are asked, and glide from there (Instruments.h).
+snap    = nentry("snap[nidmi:hidden]", 0, 0, 1, 1);
+glide   = si.smooth((1 - snap) * (1 - 44.1 / ma.SR));
 
 freq    = hslider("freq", 440, 20, 20000, 0.01);
 gate    = button("gate");
 gain    = hslider("gain", 0.5, 0, 1, 0.01);
 wave    = nentry("wave", 0, 0, 3, 1);                  // saw, square, pulse, resonance
-dcw     = hslider("dcw", 0.6, 0, 1, 0.01) : si.smoo;
-dcw_env = hslider("dcw_env", 0.3, 0, 1, 0.01) : si.smoo;
+dcw     = hslider("dcw", 0.6, 0, 1, 0.01) : glide;
+dcw_env = hslider("dcw_env", 0.3, 0, 1, 0.01) : glide;
 dcw_dec = hslider("dcw_decay[unit:s][scale:log]", 0.4, 0.01, 10, 0.01);
 attack  = hslider("attack[unit:s][scale:log]", 0.005, 0.001, 3, 0.001);
 decay   = hslider("decay[unit:s][scale:log]", 0.3, 0.001, 10, 0.001);
 sustain = hslider("sustain", 0.7, 0, 1, 0.01);
 release = hslider("release[unit:s][scale:log]", 0.3, 0.005, 10, 0.001);
-level   = hslider("level", 0.5, 0, 1, 0.01) : si.smoo;
+level   = hslider("level", 0.5, 0, 1, 0.01) : glide;
 
 inverse = ffunction(float nidmi_inverse(float), "FaustArch.h", "");
 wrap(x) = x - (x >= 1);

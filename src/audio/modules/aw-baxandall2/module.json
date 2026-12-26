@@ -38,5 +38,10 @@
     "license": "mit",
     "author": "Chris Johnson",
     "notes": "Ported by AIRWINDOWS_CATALOGUE §3: float, no fpd dither, the rate the card's. Its gains glide over each block and its frequencies by a factor of 1.1 at most per block: jumped, the\n * interleaved biquads overshot to +44 dB."
+  },
+  "snapshotField": {
+    "still": [
+      "treble"
+    ]
   }
 }

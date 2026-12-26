@@ -272,7 +272,7 @@ void mold_voice_init(mold_voice *v) {
     v->bend_r = 1.0f;
     v->attack = 1.0f;
     v->stretch_e = 1.0f;
-    for (int j = 0; j < MOLD_MAX_MODES; j++) v->btilt[j] = 1.0f;
+    for (int j = 0; j < MOLD_MAX_MODES; j++) v->btilt[j] = v->bturn[j] = 1.0f;
     v->tb_speed = 1.0f; v->tb_dir = 1.0f;
     v->nz_rng = 0x6d2b79f5u;
     v->buzz_tone = 2100.0f; v->buzz_spread = 1.6f; v->buzz_decay = 0.06f; v->buzz_jit = 0.3f; v->buzz_gain = 1.0f;
@@ -443,8 +443,10 @@ static void strike(mold_voice *v, const mold_object *o, int ia, int ib, float x,
         }
         const float bg = bright_gain(v, f);                      /* the brightness: the old part keeps its tilt, */
         a *= bg;                                                 /*   the new one takes the current (§468) */
-        const float s0 = j < n_old ? v->s[j] * keep * (bg / v->btilt[j]) : 0.0f;
-        const float q0 = j < n_old ? v->q[j] * keep * (bg / v->btilt[j]) : 0.0f;
+        const float turn = j < n_old ? keep * v->bturn[j] * (bg / v->btilt[j]) : 0.0f;
+        const float s0 = j < n_old ? v->s[j] * turn : 0.0f;
+        const float q0 = j < n_old ? v->q[j] * turn : 0.0f;
+        v->bturn[n] = 1.0f;
         v->btilt[n] = bg;
         v->amp[n] = gain > 0.0f ? fabsf(a) / gain : 0.0f;
         v->fa[n] = fa * ratio; v->fb[n] = fb * ratio; v->ta[n] = ta; v->tb[n] = tb;
@@ -457,7 +459,7 @@ static void strike(mold_voice *v, const mold_object *o, int ia, int ib, float x,
     }
     while (n & 3) {
         v->s[n] = v->q[n] = v->c[n] = v->k[n] = v->cw[n] = v->sw[n] = v->t60[n] = 0.0f;
-        v->amp[n] = v->rub[n] = 0.0f; v->btilt[n] = 1.0f;
+        v->amp[n] = v->rub[n] = 0.0f; v->btilt[n] = v->bturn[n] = 1.0f;
         v->fa[n] = v->fb[n] = v->ta[n] = v->tb[n] = 0.0f; n++;
     }
     v->n = n;
@@ -655,8 +657,27 @@ void mold_voice_bright(mold_voice *v, float bright) {
         float f, t60;
         glide(v->fa[j], v->fb[j], v->ta[j], v->tb[j], v->glides ? v->morph : 0.0f, &f, &t60);
         const float g = bright_gain(v, f), m = g / v->btilt[j];
-        v->s[j] *= m; v->q[j] *= m; v->amp[j] *= m; v->rub[j] *= m;
+        v->bturn[j] *= m; v->bturns = 1;                         /* what rings takes it over the next render */
+        v->amp[j] *= m; v->rub[j] *= m;
         v->btilt[j] = g;
+    }
+}
+
+/* x^(1/n) for a gain near 1, exact enough to be taken n times: no drift however long the dial turns. */
+static float root_of(float x, int n) {
+    if (x < 0.5f || x > 2.0f) return m_exp(0.693147181f * m_log2(x) / (float)n);
+    const float y = (x - 1.0f) / (x + 1.0f), y2 = y * y;         /* ln x = 2 atanh y */
+    const float e = 2.0f * y * (1.0f + y2 * (1.0f / 3 + y2 * (0.2f + y2 * (1.0f / 7 + y2 / 9)))) / (float)n;
+    return 1.0f + e * (1.0f + e * (0.5f + e * (1.0f / 6)));
+}
+/* The brightness turned: at once, every mode that rings stepped, a zipper on a bright object. Taken sample by sample
+ * instead, in the turn itself — each mode's coefficients scaled for the length of one render: nothing more a sample. */
+static void bright_turn(mold_voice *v, int frames, float *c, float *k) {
+    for (int j = 0; j < v->n; j++) {
+        c[j] = v->c[j]; k[j] = v->k[j];
+        if (v->bturn[j] == 1.0f) continue;
+        const float g = root_of(v->bturn[j], frames);
+        v->c[j] *= g; v->k[j] *= g; v->bturn[j] = 1.0f;
     }
 }
 
@@ -760,8 +781,20 @@ static void tb_pair(const mold_table *t, int lvl, int ka, int kb, float phn, flo
     }
 }
 
+static int render(mold_voice *v, float *out, int frames);
 int mold_voice_render(mold_voice *v, float *out, int frames) {
-    if (!v->sounding) return 0;
+    if (!v->sounding || frames <= 0) return 0;
+    if (!v->bturns) return render(v, out, frames);
+    float c[MOLD_MAX_MODES], k[MOLD_MAX_MODES];
+    const int n = v->n;
+    v->bturns = 0;
+    bright_turn(v, frames, c, k);
+    const int r = render(v, out, frames);
+    memcpy(v->c, c, sizeof(float) * (size_t)n); memcpy(v->k, k, sizeof(float) * (size_t)n);
+    return r;
+}
+
+static int render(mold_voice *v, float *out, int frames) {
     const int env_moves = v->rel_mul < 1.0f;
     const int buzzes = v->buzz_g > 0.0f && v->buzz_ref > 1e-9f && v->n > 0;
     const int rubs = (v->press > 0.0f || v->press_now > 1e-5f) && v->n > 0;

@@ -169,6 +169,13 @@ def check(m, folder=None):
             for role in PICTURES[pic["type"]]:
                 if pic.get(role) not in seen:
                     e.append("picture.%s : l'id d'un paramètre du module" % role)
+    # THE SNAPSHOT FIELD (SnapshotFieldCore.h): which settings a note takes at its strike only ("still": moved while it sounds, they jump),
+    # which are the block's alone ("out"), which a drawn snapshot leaves as they are ("keep"). Unsaid: the app's rule.
+    for k, ids in (m.get("snapshotField") or {}).items():
+        if k not in ("still", "out", "keep") or not isinstance(ids, list):
+            e.append("snapshotField.%s : still, out ou keep, une liste de paramètres" % k)
+        else:
+            e += ["snapshotField.%s : « %s » n'est pas un paramètre du module" % (k, i) for i in ids if i not in seen]
     prov = m.get("provenance") or {}
     lic = str(prov.get("license", "")).lower()
     if lic not in LICENSES:

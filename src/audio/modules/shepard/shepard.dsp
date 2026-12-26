@@ -5,15 +5,19 @@
 // One voice: freq, gate, gain are the note. No library call a sample: the sines and the bell are
 // parabolas corrected once (0.1 %), 2^x a power of two times a cubic, once a sample (MESURES §390, §394).
 import("stdfaust.lib");
+// A free voice does not run: its smoothed settings stay where the last note left them. The card raises `snap` for the
+// first block of a note on such a voice: they start where they are asked, and glide from there (Instruments.h).
+snap    = nentry("snap[nidmi:hidden]", 0, 0, 1, 1);
+settle  = si.smooth((1 - snap) * (1 - 44.1 / ma.SR));
 
 freq    = hslider("freq", 220, 20, 20000, 0.01);
 gate    = button("gate");
 gain    = hslider("gain", 0.5, 0, 1, 0.01);
 speed   = hslider("speed", 0.1, -2, 2, 0.001);
-tilt    = hslider("tilt", 0, -1, 1, 0.01) : si.smoo;
+tilt    = hslider("tilt", 0, -1, 1, 0.01) : settle;
 attack  = hslider("attack[unit:s][scale:log]", 0.2, 0.001, 5, 0.001);
 release = hslider("release[unit:s][scale:log]", 1, 0.005, 10, 0.001);
-level   = hslider("level", 0.5, 0, 1, 0.01) : si.smoo;
+level   = hslider("level", 0.5, 0, 1, 0.01) : settle;
 
 K = 8;
 wrap(x) = x - (x >= 1) + (x < 0);

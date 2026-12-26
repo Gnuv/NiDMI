@@ -270,6 +270,16 @@
         "II",
         "I+II"
       ]
+    },
+    {
+      "id": "snap",
+      "zone": "snap",
+      "label": "snap",
+      "min": 0,
+      "max": 1,
+      "def": 0,
+      "step": 1,
+      "hidden": true
     }
   ],
   "voices": {
@@ -357,5 +367,20 @@
     "license": "mit",
     "author": "NiDMI",
     "compiler": "FAUST Version 2.88.0"
+  },
+  "snapshotField": {
+    "still": [
+      "attack",
+      "decay",
+      "sustain",
+      "release",
+      "lfo_delay"
+    ],
+    "keep": [
+      "level",
+      "range",
+      "vca_mode",
+      "lfo_delay"
+    ]
   }
 }

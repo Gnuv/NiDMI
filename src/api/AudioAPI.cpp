@@ -79,6 +79,28 @@ static bool compositionAttendue(AsyncWebServerRequest* r) {
  * tas interne libre et surtout LE PLUS GROS BLOC CONTIGU, le seul chiffre de
  * la RAM interne qui decide (RESSOURCES_CARTE.md).
  */
+/* The keys of a cue sent beside a live chain, as "key=…;": the request's, else the playing cue's. */
+static String alsoFromCue(AsyncWebServerRequest* r, std::initializer_list<const char*> wanted) {
+  String keys;
+  Cues::Cue c;
+  bool read = false;
+  for (const char* key : wanted) {
+    if (r->hasParam(key, true)) {
+      keys += String(key) + "=" + r->getParam(key, true)->value() + ";";
+      continue;
+    }
+    if (!read) { read = true; Cues::lire(Cues::indexCourant(), c); }
+    const String k = String(key) + "=";
+    int at = c.params.indexOf(k);
+    while (at > 0 && c.params[at - 1] != ';') at = c.params.indexOf(k, at + 1);
+    if (at < 0) continue;
+    int end = c.params.indexOf(';', at);
+    if (end < 0) end = c.params.length();
+    keys += c.params.substring(at, end) + ";";
+  }
+  return keys;
+}
+
 void setupAudioAPI(AsyncWebServer& server) {
 
     server.on("/api/audio/status", HTTP_GET, [](AsyncWebServerRequest *request){
@@ -358,6 +380,8 @@ void setupAudioAPI(AsyncWebServer& server) {
         }
         String keys = "fx=" + request->getParam("fx", true)->value() + ";";
         if (request->hasParam("fxmix", true)) keys += "fxmix=" + request->getParam("fxmix", true)->value() + ";";
+        /* THE SNAPSHOT FIELDS of the effects, sent with them; unsaid, the playing cue's: the chain is rebuilt from these keys. */
+        keys += alsoFromCue(request, {"snapshotField"});
         String reason;
         const int8_t sc = AudioEngine::slotCourant();
         const uint8_t ici = (sc >= 0) ? (uint8_t)sc : 0;
@@ -389,22 +413,10 @@ void setupAudioAPI(AsyncWebServer& server) {
             return;
         }
         String keys = "inst=" + request->getParam("inst", true)->value() + ";";
-        /* WHAT THE MODULES READ (§448, §452): `instdata`, sent with the instruments. Without it, the playing
-         * cue's — the instruments are rebuilt from these keys, and a dial turned by a sender that omits it
+        /* WHAT THE MODULES READ (§448, §452) and THE SNAPSHOT FIELDS of the blocks: sent with the instruments. Without one, the
+         * playing cue's — the instruments are rebuilt from these keys, and a dial turned by a sender that omits it
          * took the mold's model away: silence at the first turn. */
-        if (request->hasParam("instdata", true)) {
-            keys += "instdata=" + request->getParam("instdata", true)->value() + ";";
-        } else {
-            Cues::Cue c;
-            if (Cues::lire(Cues::indexCourant(), c)) {
-                const int at = c.params.indexOf("instdata=");
-                if (at >= 0 && (at == 0 || c.params[at - 1] == ';')) {
-                    int end = c.params.indexOf(';', at);
-                    if (end < 0) end = c.params.length();
-                    keys += c.params.substring(at, end) + ";";
-                }
-            }
-        }
+        keys += alsoFromCue(request, {"instdata", "snapshotField"});
         String reason;
         const int8_t sc = AudioEngine::slotCourant();
         const uint8_t ici = (sc >= 0) ? (uint8_t)sc : 0;

@@ -6,6 +6,10 @@
 // note. Part of the card's base (MESURES §409).
 declare name "nidmi-simple-synth";
 import("stdfaust.lib");
+// A free voice does not run: its smoothed settings stay where the last note left them. The card raises `snap` for the
+// first block of a note on such a voice: they start where they are asked, and glide from there (Instruments.h).
+snap    = nentry("snap[nidmi:hidden]", 0, 0, 1, 1);
+glide   = si.smooth((1 - snap) * (1 - 44.1 / ma.SR));
 
 freq    = hslider("freq", 440, 20, 20000, 0.01);
 gate    = button("gate");
@@ -18,7 +22,7 @@ attack  = hslider("attack[unit:s][scale:log]", 0.005, 0.001, 4, 0.001);
 decay   = hslider("decay[unit:s][scale:log]", 0.3, 0.005, 4, 0.001);
 sustain = hslider("sustain", 0.6, 0, 1, 0.01);
 release = hslider("release[unit:s][scale:log]", 0.3, 0.005, 6, 0.001);
-level   = hslider("level", 0.5, 0, 1, 0.01) : si.smoo;
+level   = hslider("level", 0.5, 0, 1, 0.01) : glide;
 
 inverse = ffunction(float nidmi_inverse(float), "FaustArch.h", "");
 env = en.adsr(attack, decay, sustain, release, gate);
@@ -35,9 +39,9 @@ sqr = select2(ph < 0.5, -1, 1) + blep(ph) - blep(frac(ph + 0.5));
 osc = ba.selectn(3, wave, saw, sqr, os.oscs(freq));
 
 top = 0.45 * ma.SR;
-fc  = min(top, (cutoff : si.smoo) + envamt * env * (top - cutoff));
+fc  = min(top, (cutoff : glide) + envamt * env * (top - cutoff));
 g   = ma.PI * fc / ma.SR;
-k   = 1 / reso : si.smoo;
+k   = 1 / reso : glide;
 
 lowpass(x) = (tick ~ si.bus(2)) : (!, !, _)
 with {

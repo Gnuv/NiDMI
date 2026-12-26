@@ -15,6 +15,8 @@
 #include "Effects.h"
 #include "PsramArray.h"
 #include "InstData.h"
+#include "SnapshotFields.h"
+#include <esp_random.h>
 
 namespace Instruments {
 namespace {
@@ -30,6 +32,9 @@ inline const Modules::Module* moduleOf(uint8_t kind) {
   return (kind > NONE && kind <= KINDS) ? Modules::instAt(kind - 1) : nullptr;   // the externals too (§397)
 }
 
+/* THE SNAPSHOT FIELD OF A BLOCK (SnapshotFields.h): its snapshots, each note its own settings. */
+using SnapshotFieldDef = SnapshotFields::Def;
+
 struct Entry {
   uint8_t  kind = NONE, group = 0, channel = 0, voices = 1;
   uint32_t bloc = 0;
@@ -38,9 +43,12 @@ struct Entry {
   uint32_t dataKey = 0;                     // what the module reads (§448): InstData::keyOf(<path>), 0 none
   const uint8_t* dataPtr = nullptr;         // … once the sd-card task has read it; null: silence until then
   uint32_t dataBytes = 0;
+  const SnapshotFieldDef* snapshotField = nullptr;          // its snapshots: each note has its own settings; null: those of `p`
+  SnapshotFields::Hand hand;                      // the place held live (snapshot_field_x, snapshot_field_y)
 };
 struct Set {
   uint8_t n = 0, refused = 0;
+  uint8_t lost = 0;          // the snapshot fields that could not be read: their blocks play their settings alone
   uint8_t over = 0;          // of the refused: past the PER_SLOT a cue holds
   char    unknown[96] = {};  // of the refused: the ids neither the firmware carries nor an external loaded (§467)
   Entry   e[PER_SLOT];
@@ -62,6 +70,18 @@ struct Voice {
   uint32_t age = 0;
 };
 
+/* What the notes of one instrument have of its snapshot field: the audio task's only. */
+struct SnapshotFieldVoice {
+  SnapshotField::Note n;
+  float   now[Modules::PARAMS_MAX], goal[Modules::PARAMS_MAX];   // set on the voice, and where it glides
+  uint8_t left = 0;                          // the blocks until there, then it is asked again
+  bool    due = false;                       // a setting moved: asked once, even at rest
+};
+struct SnapshotFieldRun : SnapshotFields::Clock {
+  SnapshotFieldVoice   v[VOICES_MAX];
+};
+using SnapshotFields::STEP;
+
 constexpr uint8_t EXPRS = 5;      // the parameters the MIDI sets by itself (EXPR_ID)
 
 /* THE PLACE OF ONE INSTRUMENT: its voices' DSP per kind (allocated by a writer, never freed) and
@@ -74,6 +94,10 @@ struct Unit {
   float    gainNow = 0.0f;
   uint32_t clock = 0;
   uint8_t  limit = VOICES_MAX;    // the voices the guard leaves it, until the next cue (§383)
+  int8_t   snap = -1;               // its module's "snap", -1 none: 1 for the first block of a note on a free voice — the
+                                    //   settings it smooths start where they are, not where the last note left them
+  uint8_t  snapped = 0;             // … the voices it is raised on
+  SnapshotFieldRun* snapshotField = nullptr;        // allocated by a writer the first time a block of this place has a snapshot field, kept
   int8_t   expr[EXPRS] = {-1, -1, -1, -1, -1};  // its module's "pressure", "bend", "slide", "program", "midi" parameters, -1 none
   float    chanBend[17] = {};       // each channel's last pitch bend, -1..1: a note struck on it starts there
   float    chanSlide[17] = {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1};
@@ -93,6 +117,10 @@ void exprParamsOf(const Modules::Module* m, int8_t (&e)[EXPRS]) {
     for (uint8_t k = 0; m && k < m->paramCount; k++) if (!strcmp(m->params[k].id, EXPR_ID[j])) { e[j] = (int8_t)k; break; }
   }
 }
+int8_t snapOf(const Modules::Module* m) {
+  for (uint8_t k = 0; m && k < m->paramCount; k++) if (!strcmp(m->params[k].id, "snap")) return (int8_t)k;
+  return -1;
+}
 /* What the voice's parameter gets: the pressure, the larger of the block's and its note's; the bend, the block's plus
  * its channel's; the slide, its channel's once heard, else the block's. */
 inline float exprValue(const Entry& x, const Voice& v, uint8_t j, int8_t k) {
@@ -106,6 +134,46 @@ inline void setExpr(const Modules::Module* m, const Unit& un, const Entry& x, co
 inline bool isExpr(const Unit& un, uint8_t k) {
   for (const int8_t e : un.expr) if (e == (int8_t)k) return true;
   return false;
+}
+/* ── THE SNAPSHOT FIELD, in the audio task ── */
+using SnapshotFields::governs;
+/* Voice k's settings now. `strike`: all of them, set at once; else those that live, aimed at. */
+void snapshotFieldAsk(const Modules::Module* m, Unit& un, const Entry& x, uint8_t k, void* h, bool strike) {
+  const SnapshotFieldDef& sp = *x.snapshotField;
+  const SnapshotField::Def& d = sp.d;
+  SnapshotFieldRun& run = *un.snapshotField;
+  SnapshotFieldVoice& sv = run.v[k];
+  float f[SnapshotField::GOV_MAX];
+  SnapshotField::felt(d, run.s, sv.n, run.t, f, !strike);
+  for (uint8_t i = 0; i < d.n; i++) {
+    const uint8_t a = d.at[i];
+    if ((!strike && !SnapshotField::isLive(d.flag[i])) || isExpr(un, a)) continue;
+    const float v = SnapshotFields::valueOf(sp, i, f[i], x.p);
+    sv.goal[a] = v;
+    if (strike || d.flag[i] == 'i') {
+      if (strike || v != sv.now[a]) m->set(h, a, v);
+      sv.now[a] = v;
+    }
+  }
+  sv.due = false;
+}
+/* One block of voice k: asked again every STEP while something moves, glided in between. */
+inline void snapshotFieldStep(const Modules::Module* m, Unit& un, const Entry& x, uint8_t k, void* h) {
+  SnapshotFieldRun& run = *un.snapshotField;
+  SnapshotFieldVoice& sv = run.v[k];
+  if (!sv.left) {
+    if (!sv.due && !SnapshotField::awake(x.snapshotField->d, run.s, sv.n, run.t)) return;
+    snapshotFieldAsk(m, un, x, k, h, false);
+    sv.left = STEP;
+  }
+  const SnapshotField::Def& d = x.snapshotField->d;
+  for (uint8_t i = 0; i < d.n; i++) {
+    const uint8_t a = d.at[i];
+    if (d.flag[i] != 'a' || sv.now[a] == sv.goal[a]) continue;
+    sv.now[a] = sv.left == 1 ? sv.goal[a] : sv.now[a] + (sv.goal[a] - sv.now[a]) / (float)sv.left;
+    if (!isExpr(un, a)) m->set(h, a, sv.now[a]);
+  }
+  sv.left--;
 }
 /* A unit is left: a module that may hold notes outside (Module.h, nidmi_midi_out) lets them go. */
 inline void leave(Unit& un) {
@@ -181,9 +249,10 @@ bool parseEntry(const String& item, Entry& x) {
   return true;
 }
 
+void parseSnapshotFields(const String& params, Set& c);
 void parse(const String& params, Set& c) {
   c.n = 0; c.refused = 0;                              // in place: no Set temporary on the stack (§451)
-  c.over = 0; c.unknown[0] = 0;
+  c.over = 0; c.unknown[0] = 0; c.lost = 0;
   for (Entry& x : c.e) x = Entry();
   const String list = valueOf(params, "inst");
   for (int at = 0; at < (int)list.length();) {
@@ -220,6 +289,33 @@ void parse(const String& params, Set& c) {
     }
     at = end + 1;
   }
+  parseSnapshotFields(params, c);
+}
+
+/* A snapshot field's place in the pool: one no set holds. Under the writers' lock; null: no PSRAM left. */
+SnapshotFieldDef* freeSnapshotField(const Set& c) {
+  static SnapshotFieldDef* pool[2 * SLOTS * PER_SLOT + PER_SLOT] = {};      // posted, running, and the set being made
+  return SnapshotFields::freeOne(pool, [&](const SnapshotFieldDef* p) {
+    bool used = false;
+    for (uint8_t j = 0; j < c.n; j++) used |= c.e[j].snapshotField == p;
+    portENTER_CRITICAL(&mux);
+    for (const Slot& s : slots)
+      for (uint8_t j = 0; j < PER_SLOT; j++) used |= s.posted.e[j].snapshotField == p || s.running.e[j].snapshotField == p;
+    portEXIT_CRITICAL(&mux);
+    return used;
+  });
+}
+void parseSnapshotFields(const String& params, Set& c) {
+  SnapshotFields::each(params, [&](uint32_t bloc, const char* text, uint32_t len) {
+    for (uint8_t j = 0; j < c.n; j++) {
+      Entry& x = c.e[j];
+      const Modules::Module* m = moduleOf(x.kind);
+      if (!m || x.bloc != bloc || x.snapshotField) continue;
+      SnapshotFieldDef* s = freeSnapshotField(c);
+      if (SnapshotFields::read<0>(s, text, len, m, x.p)) x.snapshotField = s;
+      else c.lost++;
+    }
+  });
 }
 
 /* An entry's data: ready, its address; not yet, null (asked for by parse; dataReady gives it). */
@@ -296,6 +392,18 @@ bool post(Slot& s, Set& c, String& reason) {
     if (!ensure(s.unit[u], byUnit[u].kind, byUnit[u].voices, reason)) { ok = false; out.refused++; out.e[u] = Entry(); continue; }
     out.e[u] = byUnit[u];
     resolveData(out.e[u]);
+    Entry& x = out.e[u];
+    if (!x.snapshotField) continue;
+    if (!s.unit[u].snapshotField) {
+      void* raw = heap_caps_malloc(sizeof(SnapshotFieldRun), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+      if (!raw) { x.snapshotField = nullptr; reason = "snapshotField: no PSRAM left"; ok = false; continue; }
+      SnapshotFieldRun* run = new (raw) SnapshotFieldRun();
+      __sync_synchronize();
+      s.unit[u].snapshotField = run;
+    }
+    /* The place held live stays while its block is edited — unless the edit is of the place. */
+    const Entry& was = prev.e[u];
+    if (was.kind == x.kind && was.bloc == x.bloc) x.hand.keep(was.hand, was.snapshotField, x.snapshotField);
   }
   out.n = PER_SLOT;                 // by position: an empty entry (kind NONE) is a free unit
   portENTER_CRITICAL(&mux);
@@ -311,13 +419,17 @@ bool setSet(uint8_t slot, const String& params, String& reason) {
   lockWriters();                                       // the set lives off the stack, under the lock (§451)
   static Set& c = psramArray<Set, 1>()[0];          // PSRAM, as post()'s (§478)
   parse(params, c);
-  const uint8_t said = c.refused;
+  const uint8_t said = c.refused, lost = c.lost;
   const String why = Modules::refusedSaid("instrument", c.unknown, c.over, PER_SLOT);
   const bool ok = post(*s, c, reason);
   unlockWriters();
   if (said) {
     if (reason.length()) reason += "; ";
     reason += why;
+  }
+  if (lost) {
+    if (reason.length()) reason += "; ";
+    reason += String(lost) + " snapshotField(s) not of this module: played without";
   }
   return ok && !said;
 }
@@ -330,6 +442,7 @@ void silence(Unit& u) {
   u.bloc = 0;
   u.gainNow = 0.0f;
   u.limit = VOICES_MAX;
+  u.snapped = 0;
 }
 
 /* The voices a unit may use: its block's, fewer if the guard took some. */
@@ -349,7 +462,25 @@ void off(uint8_t slot) {
   portEXIT_CRITICAL(&mux);
 }
 
+/* The place of the snapshot fields, held live. */
+inline uint8_t handOf(const char* name) { return SnapshotFields::axisOf(name, "snapshot_field_"); }
+
 bool setParam(const char* name, float value, uint8_t mask, uint8_t group, uint32_t bloc) {
+  if (const uint8_t axis = handOf(name)) {
+    portENTER_CRITICAL(&mux);
+    for (uint8_t s = 0; s < SLOTS; s++) {
+      if (!(mask & (1u << s))) continue;
+      bool any = false;
+      for (Entry& x : slots[s].posted.e)
+        if (x.snapshotField && (group == 0 || x.group == group) && (bloc == 0 || x.bloc == bloc)) {
+          x.hand.hold(x.snapshotField, axis, value);
+          any = true;
+        }
+      if (any) slots[s].postedSeq = slots[s].postedSeq + 1;
+    }
+    portEXIT_CRITICAL(&mux);
+    return true;
+  }
   uint8_t mi = 0, i = 0;
   if (!Modules::findInstParam(name, mi, i)) return false;
   const uint8_t kind = mi + 1;
@@ -371,7 +502,7 @@ bool setParam(const char* name, float value, uint8_t mask, uint8_t group, uint32
 
 bool isParam(const char* name) {
   uint8_t mi, i;
-  return Modules::findInstParam(name, mi, i);
+  return handOf(name) || Modules::findInstParam(name, mi, i);
 }
 
 bool inOctaves(const char* name) {
@@ -438,12 +569,30 @@ void beginBlock(uint8_t slot) {
       un.gainNow = x.gain;
     }
     exprParamsOf(m, un.expr);
+    un.snap = snapOf(m);
+    if (fresh && x.snapshotField) {
+      SnapshotFieldRun& run = *un.snapshotField;
+      run = SnapshotFieldRun();
+      run.s.seed = esp_random() | 1u;
+    }
+    if (x.snapshotField) {
+      SnapshotFieldRun& run = *un.snapshotField;
+      run.adopt(x.snapshotField, x.hand);
+      if (run.seen != x.snapshotField) {              // another snapshot field, or none before: what it did not govern is as the block says
+        for (SnapshotFieldVoice& sv : run.v)
+          for (uint8_t k = 0; k < m->paramCount; k++)
+            if (!run.seen || !governs(run.seen, k)) sv.now[k] = sv.goal[k] = x.p[k];
+        run.seen = x.snapshotField;
+      }
+      for (SnapshotFieldVoice& sv : run.v) sv.due = true;
+    } else if (un.snapshotField) un.snapshotField->seen = nullptr;
     if (un.expr[MIDI] >= 0 && un.limit) un.v[0].open = un.v[0].sounding = true;   // it runs, played or not (the guard's cut stays)
     for (uint8_t i = 0; i < x.voices; i++) {
       void* d = un.dsp[x.kind - 1][i];
       if (!d) continue;
       if (fresh && un.expr[PROGRAM] >= 0) m->set(d, (uint8_t)un.expr[PROGRAM], 0.0f);
-      for (uint8_t k = 0; k < m->paramCount; k++) if (!isExpr(un, k)) m->set(d, k, x.p[k]);
+      for (uint8_t k = 0; k < m->paramCount; k++)
+        if (k != un.snap && !isExpr(un, k) && !governs(x.snapshotField, k)) m->set(d, k, x.p[k]);
       for (uint8_t j = 0; j < 3; j++) setExpr(m, un, x, un.v[i], d, j);   // what each voice's note says is kept
     }
     for (uint8_t i = x.voices; i < VOICES_MAX; i++) {        // fewer voices than before: they go
@@ -493,6 +642,7 @@ void note(uint8_t slot, uint8_t group, uint8_t channel, uint8_t n, uint8_t veloc
     Voice& v = un.v[pick];
     void* d = un.dsp[x.kind - 1][pick];
     const bool wasOpen = v.open && !v.fading;
+    if (un.snap >= 0 && !v.sounding) { m->set(d, (uint8_t)un.snap, 1.0f); un.snapped |= (uint8_t)(1u << pick); }
     v.fading = false;
     v.note = n;
     v.freq = hzOf(n);
@@ -504,6 +654,13 @@ void note(uint8_t slot, uint8_t group, uint8_t channel, uint8_t n, uint8_t veloc
     v.press = 0.0f;                                                    // a new note starts unpressed (§459)
     v.channel = channel;                                               // … where its channel's bend and slide are (§462)
     { const uint8_t c = channel <= 16 ? channel : 0; v.bend = un.chanBend[c]; v.slide = un.chanSlide[c]; }
+    if (x.snapshotField) {                                                     // where it lands, and its settings there
+      SnapshotFieldRun& run = *un.snapshotField;
+      SnapshotFieldVoice& sv = run.v[pick];
+      SnapshotField::land(x.snapshotField->d, run.s, sv.n, n, v.vel, run.t);
+      snapshotFieldAsk(m, un, x, (uint8_t)pick, d, true);
+      sv.left = (uint8_t)(pick % STEP);                          // a chord's voices asked in turn, not together
+    }
     for (uint8_t j = 0; j < 3; j++) setExpr(m, un, x, v, d, j);        // before the note: it strikes with them
     if (wasOpen) { v.reopen = true; m->note(d, v.freq, 0.0f, v.vel); }   // closed one block: the envelope starts over
     else         { v.reopen = false; m->note(d, v.freq, 1.0f, v.vel); }
@@ -584,6 +741,7 @@ bool render(uint8_t slot, uint8_t i, float* l, float* r, size_t frames, float e0
   if (fabsf(x.gain - un.gainNow) < 1e-4f) un.gainNow = x.gain;
   const float dg = (un.gainNow - g0) / float(frames);
   bool any = false;
+  if (x.snapshotField) un.snapshotField->advance(frames, AudioEngine::SAMPLE_RATE, x.hand);
   renderingData = x.dataPtr;
   renderingBytes = x.dataBytes;
   for (uint8_t k = 0; k < x.voices; k++) {
@@ -593,7 +751,9 @@ bool render(uint8_t slot, uint8_t i, float* l, float* r, size_t frames, float e0
     const uint32_t t = ESP.getCycleCount();
     float* in[2]  = {tmpL, tmpR};
     float* out[2] = {tmpL, tmpR};
+    if (x.snapshotField) snapshotFieldStep(m, un, x, k, d);
     m->compute(d, (int)frames, in, out);
+    if (un.snapped & (1u << k)) { un.snapped &= (uint8_t)~(1u << k); m->set(d, (uint8_t)un.snap, 0.0f); }
     if (v.reopen) { v.reopen = false; m->note(d, v.freq, 1.0f, v.vel); }
     const float* b = m->outputs > 1 ? tmpR : tmpL;
     float e = e0, gg = g0, vp = 0.0f;
@@ -772,6 +932,34 @@ bool releaseKind(uint8_t kind) {
   return !used;
 }
 
+uint8_t spots(uint8_t slot, Spot* out, uint8_t max) {
+  const Slot* s = slotOf(slot);
+  if (!s) return 0;
+  uint8_t n = 0;
+  bool any = false;
+  for (const Entry& x : s->running.e) any |= x.snapshotField != nullptr;
+  /* No snapshot field of the pool is written meanwhile; a note half written is a wrong dot, once. A writer at work: next time. */
+  if (!any || !max || !writers || xSemaphoreTake(writers, 0) != pdTRUE) return 0;
+  for (uint8_t u = 0; u < PER_SLOT; u++) {
+    const Entry& x = s->running.e[u];
+    const Unit& un = s->unit[u];
+    const SnapshotFieldDef* sp = x.snapshotField;
+    if (!sp || !un.snapshotField || un.kind != x.kind) continue;
+    const uint8_t first = n;
+    for (uint8_t k = 0; k < x.voices && n < max; k++) {
+      if (!un.v[k].sounding) continue;
+      const SnapshotField::Pt p = SnapshotField::where(sp->d, un.snapshotField->s, un.snapshotField->v[k].n, un.snapshotField->t);
+      out[n++] = {x.bloc, k, p.x, p.y};
+    }
+    if (n > first && n < max) {                       // the place itself, beside its notes
+      const SnapshotField::Pt p = SnapshotField::base(sp->d, un.snapshotField->s, un.snapshotField->t);
+      out[n++] = {x.bloc, 255, p.x, p.y};
+    }
+  }
+  unlockWriters();
+  return n;
+}
+
 String status(uint8_t slot) {
   const Slot* s = slotOf(slot);
   if (!s) return "null";
@@ -796,6 +984,11 @@ String status(uint8_t slot) {
     if (x.dataKey) {
       snprintf(b, sizeof b, ",\"data\":\"%s\",\"data_ready\":%s", InstData::pathOf(x.dataKey).c_str(),
                x.dataPtr ? "true" : "false");
+      j += b;
+    }
+    if (x.snapshotField) {
+      snprintf(b, sizeof b, ",\"snapshotField\":{\"snapshots\":%u,\"settings\":%u,\"held\":%s}", (unsigned)x.snapshotField->d.snapshots,
+               (unsigned)x.snapshotField->d.n, x.hand.on ? "true" : "false");
       j += b;
     }
     /* Its settings apart, under "params": a setting named as a field of the entry ("kind") hid it (§430). */

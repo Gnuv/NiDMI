@@ -381,6 +381,8 @@ def main():
             p["scale"] = "log"
         if was.get("options"):              # a menu written by hand: one name per integer, min to max
             p["options"] = was["options"]
+        if meta.get("nidmi") == "hidden":     # the card's own (snap: a free voice struck starts at its settings), never a knob
+            p["hidden"] = True
         if zone in midi_ids:
             p["midi"] = True
             if zone.startswith("cc"):
@@ -390,7 +392,7 @@ def main():
                     print(json.dumps({"ok": False, "id": mid, "errors": ["ctl.in(%s) : un contrôleur va de 0 à 127" % zone[2:]]}, ensure_ascii=False))
                     return 1
         params.append(p)
-    params.sort(key=lambda p: bool(p.get("midi")))           # the rack's first
+    params.sort(key=lambda p: bool(p.get("midi") or p.get("hidden")))           # the rack's first
     # The order is the cue's (fx=<id>:<block>:<group>:<v1>:<v2>…): imported again, a module keeps
     # its own; Faust lists its sliders by label. New sliders go after.
     order = [p.get("zone") or p["id"] for p in old.get("params", [])]
@@ -441,7 +443,7 @@ def main():
     m["provenance"] = old.get("provenance") or {
         "tool": "faust", "origin": o.origin, "license": o.license, "author": o.author}
     m["provenance"]["compiler"] = version
-    for k in ("upstream", "generator"):
+    for k in ("upstream", "generator", "snapshotField"):
         if k in old:
             m[k] = old[k]
 

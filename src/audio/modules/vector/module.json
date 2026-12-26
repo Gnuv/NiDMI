@@ -201,6 +201,16 @@
       "max": 1,
       "def": 0.5,
       "step": 0.01
+    },
+    {
+      "id": "snap",
+      "zone": "snap",
+      "label": "snap",
+      "min": 0,
+      "max": 1,
+      "def": 0,
+      "step": 1,
+      "hidden": true
     }
   ],
   "voices": {

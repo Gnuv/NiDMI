@@ -8,6 +8,7 @@
  * The cue says them (engine -2), at most PER_SLOT per cue slot (§212):
  *   inst=<module>:<block>:<group>:<channel>:<voices>:<gain>:<setting 1>:<setting 2>…,…
  *   instdata=<block>:<path>,…   the file a block's module reads (§448: a mold's model, /mold/…)
+ *   snapshotField=<block>~…,…           the snapshots a block's notes fall among (SnapshotFieldCore.h): each note its own settings
  * (settings in module.json order; channel 0 = all; gain the block's, faders included). A cue
  * without `inst` has no instrument module. Live: the block's fader (fixerGainBloc), a learnt CC
  * or an automation by the card name of a parameter (<prefix>_<param>, "sin_attack").
@@ -27,6 +28,7 @@
  * in the arriving slot (the leaving one keeps its ringing voices through its Release) — the kits
  * are handed over (§238), these not yet. */
 #include <Arduino.h>
+#include "SnapshotFields.h"
 
 namespace Instruments {
 
@@ -42,6 +44,7 @@ void off(uint8_t slot);
 /* One parameter, by its card name ("sin_attack"), in the slots of `slots`, on the instruments of
  * its kind in `group` (0: all) or of `bloc` alone (0: any). False: unknown name. */
 bool setParam(const char* name, float value, uint8_t slots = 0xFF, uint8_t group = 0, uint32_t bloc = 0);
+/* "snapshot_field_x" (0..1.6) and "snapshot_field_y" (0..1) too: the place of the blocks' snapshot fields, held live — a CC, an automation. */
 bool isParam(const char* name);
 bool inOctaves(const char* name);
 /* The fader of a block (every slot, or `slot` alone): its gain, glided. How many it reached. */
@@ -51,6 +54,9 @@ bool armed(uint8_t slot);
 /* The groups (bit g) of the slot's instruments (AudioEngine::instrumentGroups). */
 uint32_t groups(uint8_t slot);
 String status(uint8_t slot);          // JSON
+/* Where the sounding notes are on their blocks' snapshot fields (NIDMI_SNAPSHOT_FIELD): how many. */
+using SnapshotFields::Spot;
+uint8_t spots(uint8_t slot, Spot* out, uint8_t max);
 uint32_t psramBytes();                // the voices allocated, kept once allocated
 uint32_t bytesOf(const char* kind);   // what one voice of `kind` holds in PSRAM, 0 unknown
 
