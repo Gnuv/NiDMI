@@ -202,7 +202,7 @@ namespace {
   constexpr uint8_t kMaxCourbes = 12;
   constexpr uint8_t kMaxPoints  = 128;   // one every 0.25 s, the app sends 32 to 128 (§274)
   struct Courbe {
-    char     param[12] = {0};
+    char     param[32] = {0};           // the registry's 31 characters (§349): a longer name was dropped, unsaid
     uint32_t bloc = 0;                   // after "@": the block it drives, 0 = the card's own (volume)
     uint8_t  n = 0;
     float    v[kMaxPoints] = {0};
