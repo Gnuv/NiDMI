@@ -68,6 +68,8 @@ uint32_t bytesOf(const char* kind);          // what one effect of `kind` holds 
  * into the scripts' registry as r("<id>.<output>"), at most every BUS_PERIOD_MS, only what moved. */
 /* Where the effects that move are on their snapshot fields (NIDMI_SNAPSHOT_FIELD): how many. */
 uint8_t spots(uint8_t slot, SnapshotFields::Spot* out, uint8_t max);
+/* The settings a CC or an automation holds on the snapshot fields of `slot`'s effects. */
+uint8_t held(uint8_t slot, SnapshotFields::Held* out, uint8_t max);
 constexpr uint32_t BUS_PERIOD_MS = 10;
 void publishBus();
 

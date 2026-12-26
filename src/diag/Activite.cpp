@@ -27,6 +27,11 @@ void noter(uint32_t sources) {
   g_sources.fetch_or(sources, std::memory_order_relaxed);
 }
 
+/* The held settings last said (NIDMI_HELD): 0, none. */
+constexpr uint8_t HELD_MAX = 14;
+static uint32_t g_heldSaid = 0;
+static uint8_t  g_heldAge = 0;
+
 void noterBroche(uint8_t gpio) {
   if (gpio < 32)      g_brochesBas.fetch_or(1u << gpio, std::memory_order_relaxed);
   else if (gpio < 64) g_brochesHaut.fetch_or(1u << (gpio - 32), std::memory_order_relaxed);
@@ -87,12 +92,36 @@ void publier(uint32_t maintenant) {
       ns += Instruments::spots(c, spot + ns, (uint8_t)(12 - ns));
     }
     if (ns) {
-      char at[300];
-      int k = snprintf(at, sizeof at, "NIDMI_SNAPSHOT_FIELD:");
-      for (uint8_t i = 0; i < ns && k > 0 && k < (int)sizeof at - 26; i++)
-        k += snprintf(at + k, sizeof at - k, "%s%lu:%u:%d:%d", i ? "," : "", (unsigned long)spot[i].bloc, (unsigned)spot[i].voice,
+      char at[216];                                   // a frame of the queue (ServerCore, kTrameMax): cut into two, never inside a dot
+      static constexpr char KEY[] = "NIDMI_SNAPSHOT_FIELD:";
+      constexpr int K = sizeof KEY - 1;
+      int k = 0;
+      for (uint8_t i = 0; i < ns; i++) {
+        if (k > (int)sizeof at - 28) { nidmi_ws_pousser(at); k = 0; }
+        if (!k) { memcpy(at, KEY, K); k = K; }
+        k += snprintf(at + k, sizeof at - k, "%s%lu:%u:%d:%d", k > K ? "," : "", (unsigned long)spot[i].bloc, (unsigned)spot[i].voice,
                       (int)(spot[i].x * 1000.0f), (int)(spot[i].y * 1000.0f));
+      }
       nidmi_ws_pousser(at);
+    }
+    /* THE SETTINGS A CC OR AN AUTOMATION HOLDS on those fields, of the cue that plays: « NIDMI_HELD:<block>:<setting>:<value>,… »,
+     * all of them (the setting by its place in module.json); empty once when none is left. On a change, and once a second for
+     * a page just opened. */
+    SnapshotFields::Held h[HELD_MAX];
+    const int8_t playing = AudioEngine::slotCourant();
+    uint8_t nh = 0;
+    if (playing >= 0) {
+      nh = Instruments::held((uint8_t)playing, h, HELD_MAX);
+      nh += Effects::held((uint8_t)playing, h + nh, (uint8_t)(HELD_MAX - nh));
+    }
+    char held[216];
+    int k = snprintf(held, sizeof held, "NIDMI_HELD:");
+    for (uint8_t i = 0; i < nh && k > 0 && k < (int)sizeof held - 28; i++)
+      k += snprintf(held + k, sizeof held - k, "%s%lu:%u:%.5g", i ? "," : "", (unsigned long)h[i].bloc, (unsigned)h[i].param, (double)h[i].value);
+    uint32_t sum = 2166136261u;
+    for (const char* c = held; *c; c++) sum = (sum ^ (uint8_t)*c) * 16777619u;
+    if ((sum != g_heldSaid && (nh || g_heldSaid)) || (nh && ++g_heldAge >= 10)) {
+      if (nidmi_ws_pousser(held)) { g_heldSaid = nh ? sum : 0; g_heldAge = 0; }
     }
   }
   if ((!s && !n) || !ecoute) return;

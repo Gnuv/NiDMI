@@ -1,7 +1,7 @@
 #pragma once
 /* THE SNAPSHOT FIELDS OF THE BLOCKS (SnapshotFieldCore.h is the kernel): what the instruments (Instruments.cpp) and the effects
  * (Effects.cpp) share around it — the definition a set or a chain holds by pointer, its place in a pool, its text on the
- * cue line, and what a setting is worth once a CC or an automation has moved it. */
+ * cue line, and the settings a CC or an automation holds. */
 #include <Arduino.h>
 #include <esp_heap_caps.h>
 #include "SnapshotFieldCore.h"
@@ -14,8 +14,7 @@ namespace SnapshotFields {
  * freed: one is written again when no set, posted or running, holds it. */
 struct Def {
   SnapshotField::Def d;
-  float        p0[Modules::PARAMS_MAX];     // the block's settings as the cue says them: a CC or an automation moved since
-};                                          //   carries the whole snapshot field along, by as much
+};
 
 constexpr uint8_t STEP = 4;                 // blocks: the settings are asked every 10 ms, glided in between
 constexpr float   HAND_GLIDE = 0.12f;       // a block: a CC's 128 steps, over ~20 ms
@@ -50,27 +49,49 @@ inline void each(const String& params, F f) {
     t = *end ? end + 1 : end;
   }
 }
-/* A text into `s`, for a block of module `m` whose settings are `p`. Under the writers' lock of `OWNER`. */
+/* A text into `s`, for a block of module `m`. Under the writers' lock of `OWNER`. */
 template <uint8_t OWNER>
-inline bool read(Def* s, const char* text, uint32_t len, const Modules::Module* m, const float* p) {
+inline bool read(Def* s, const char* text, uint32_t len, const Modules::Module* m) {
   static SnapshotField::Setting (&q)[Modules::PARAMS_MAX] = psramArray<SnapshotField::Setting, Modules::PARAMS_MAX>();
   for (uint8_t k = 0; k < m->paramCount; k++) q[k] = {m->params[k].lo, m->params[k].hi, m->params[k].octaves};
-  if (!s || !SnapshotField::decode(text, len, q, m->paramCount, s->d)) return false;
-  memcpy(s->p0, p, sizeof s->p0);
-  return true;
+  return s && SnapshotField::decode(text, len, q, m->paramCount, s->d);
 }
 
 inline bool governs(const Def* s, uint8_t k) {
   for (uint8_t i = 0; s && i < s->d.n; i++) if (s->d.at[i] == k) return true;
   return false;
 }
-/* Governed setting i as it is to be set, `f` its place 0..1 and `p` the block's settings now. */
-inline float valueOf(const Def& s, uint8_t i, float f, const float* p) {
-  const SnapshotField::Def& d = s.d;
-  const uint8_t a = d.at[i];
-  if (p[a] == s.p0[a]) return SnapshotField::realOf(d, i, f);
-  if (d.flag[i] == 'o') return p[a];
-  return SnapshotField::realOf(d, i, SnapshotField::clampf(f + SnapshotField::normOf(d, i, p[a]) - SnapshotField::normOf(d, i, s.p0[a])));
+/* THE SETTINGS A HAND HOLDS (a CC learnt, an automation: setParam): a bit each in the block's entry, their value in its `p`.
+ * The kernel turns the notes around them. For `felt`, in `c` (GOV_MAX of them); null: none is held. */
+static_assert(Modules::PARAMS_MAX <= 64, "a bit a setting");
+inline const float* centers(const SnapshotField::Def& d, const float* p, uint64_t held, float* c) {
+  if (!held) return nullptr;
+  for (uint8_t i = 0; i < d.n; i++) c[i] = held >> d.at[i] & 1 ? SnapshotField::normOf(d, i, p[d.at[i]]) : -1.0f;
+  return c;
+}
+/* They stay while their block is edited, until one turns them there: `was` and `x`, the entries before and now. */
+template <typename E>
+inline void keepHeld(const E& was, E& x) {
+  if (!was.held || !was.snapshotField || !x.snapshotField) return;
+  const SnapshotField::Def &a = was.snapshotField->d, &b = x.snapshotField->d;
+  for (uint8_t i = 0; i < b.n; i++) {
+    const uint8_t k = b.at[i];
+    if (!(was.held >> k & 1) || SnapshotField::turned(a, b, i)) continue;
+    x.held |= 1ull << k;
+    x.p[k] = was.p[k];
+  }
+}
+/* One of them, for the app (NIDMI_HELD): its place in the module's settings, its value. */
+struct Held { uint32_t bloc; uint8_t param; float value; };
+template <typename E>
+inline uint8_t heldOf(const E& x, Held* out, uint8_t max) {
+  uint8_t n = 0;
+  if (x.held && x.snapshotField)
+    for (uint8_t i = 0; i < x.snapshotField->d.n && n < max; i++) {
+      const uint8_t k = x.snapshotField->d.at[i];
+      if (x.held >> k & 1) out[n++] = {x.bloc, k, x.p[k]};
+    }
+  return n;
 }
 
 /* The place held live: `<prefix>x` (0..1.6), `<prefix>y` (0..1) — 1, 2; 0 another name. */

@@ -57,6 +57,8 @@ String status(uint8_t slot);          // JSON
 /* Where the sounding notes are on their blocks' snapshot fields (NIDMI_SNAPSHOT_FIELD): how many. */
 using SnapshotFields::Spot;
 uint8_t spots(uint8_t slot, Spot* out, uint8_t max);
+/* The settings a CC or an automation holds on the snapshot fields of `slot`'s instruments. */
+uint8_t held(uint8_t slot, SnapshotFields::Held* out, uint8_t max);
 uint32_t psramBytes();                // the voices allocated, kept once allocated
 uint32_t bytesOf(const char* kind);   // what one voice of `kind` holds in PSRAM, 0 unknown
 

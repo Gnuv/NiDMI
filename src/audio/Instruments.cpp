@@ -45,6 +45,7 @@ struct Entry {
   uint32_t dataBytes = 0;
   const SnapshotFieldDef* snapshotField = nullptr;          // its snapshots: each note has its own settings; null: those of `p`
   SnapshotFields::Hand hand;                      // the place held live (snapshot_field_x, snapshot_field_y)
+  uint64_t held = 0;                        // the settings a CC or an automation holds: the centre its notes are around
 };
 struct Set {
   uint8_t n = 0, refused = 0;
@@ -139,16 +140,15 @@ inline bool isExpr(const Unit& un, uint8_t k) {
 using SnapshotFields::governs;
 /* Voice k's settings now. `strike`: all of them, set at once; else those that live, aimed at. */
 void snapshotFieldAsk(const Modules::Module* m, Unit& un, const Entry& x, uint8_t k, void* h, bool strike) {
-  const SnapshotFieldDef& sp = *x.snapshotField;
-  const SnapshotField::Def& d = sp.d;
+  const SnapshotField::Def& d = x.snapshotField->d;
   SnapshotFieldRun& run = *un.snapshotField;
   SnapshotFieldVoice& sv = run.v[k];
-  float f[SnapshotField::GOV_MAX];
-  SnapshotField::felt(d, run.s, sv.n, run.t, f, !strike);
+  float f[SnapshotField::GOV_MAX], c[SnapshotField::GOV_MAX];
+  SnapshotField::felt(d, run.s, sv.n, run.t, f, !strike, SnapshotFields::centers(d, x.p, x.held, c));
   for (uint8_t i = 0; i < d.n; i++) {
     const uint8_t a = d.at[i];
     if ((!strike && !SnapshotField::isLive(d.flag[i])) || isExpr(un, a)) continue;
-    const float v = SnapshotFields::valueOf(sp, i, f[i], x.p);
+    const float v = SnapshotField::realOf(d, i, f[i]);
     sv.goal[a] = v;
     if (strike || d.flag[i] == 'i') {
       if (strike || v != sv.now[a]) m->set(h, a, v);
@@ -312,7 +312,7 @@ void parseSnapshotFields(const String& params, Set& c) {
       const Modules::Module* m = moduleOf(x.kind);
       if (!m || x.bloc != bloc || x.snapshotField) continue;
       SnapshotFieldDef* s = freeSnapshotField(c);
-      if (SnapshotFields::read<0>(s, text, len, m, x.p)) x.snapshotField = s;
+      if (SnapshotFields::read<0>(s, text, len, m)) x.snapshotField = s;
       else c.lost++;
     }
   });
@@ -401,9 +401,9 @@ bool post(Slot& s, Set& c, String& reason) {
       __sync_synchronize();
       s.unit[u].snapshotField = run;
     }
-    /* The place held live stays while its block is edited — unless the edit is of the place. */
+    /* The place and the settings held live stay while their block is edited — unless the edit is of them. */
     const Entry& was = prev.e[u];
-    if (was.kind == x.kind && was.bloc == x.bloc) x.hand.keep(was.hand, was.snapshotField, x.snapshotField);
+    if (was.kind == x.kind && was.bloc == x.bloc) { x.hand.keep(was.hand, was.snapshotField, x.snapshotField); SnapshotFields::keepHeld(was, x); }
   }
   out.n = PER_SLOT;                 // by position: an empty entry (kind NONE) is a free unit
   portENTER_CRITICAL(&mux);
@@ -493,6 +493,7 @@ bool setParam(const char* name, float value, uint8_t mask, uint8_t group, uint32
     for (uint8_t j = 0; j < c.n; j++)
       if (c.e[j].kind == kind && (group == 0 || c.e[j].group == group) && (bloc == 0 || c.e[j].bloc == bloc)) {
         c.e[j].p[i] = v; any = true;
+        if (c.e[j].snapshotField) c.e[j].held |= 1ull << i;            // the centre of its notes, now
       }
     if (any) slots[s].postedSeq = slots[s].postedSeq + 1;
   }
@@ -957,6 +958,15 @@ uint8_t spots(uint8_t slot, Spot* out, uint8_t max) {
     }
   }
   unlockWriters();
+  return n;
+}
+
+uint8_t held(uint8_t slot, SnapshotFields::Held* out, uint8_t max) {
+  Slot* s = slotOf(slot);
+  uint8_t n = 0;
+  portENTER_CRITICAL(&mux);
+  for (uint8_t j = 0; s && j < s->posted.n; j++) n += SnapshotFields::heldOf(s->posted.e[j], out + n, (uint8_t)(max - n));
+  portEXIT_CRITICAL(&mux);
   return n;
 }
 

@@ -306,11 +306,14 @@ inline void tremble(const Def& d, const Note& n, double t, float (&o)[3]) {
   }
   o[2] /= g.peak;
 }
-/* The settings of a note at t, 0..1 each, into `out` (d.n of them). `onlyLive`: those taken at the strike are left. */
-inline void felt(const Def& d, const State& s, const Note& n, double t, float* out, bool onlyLive = false) {
+/* The settings of a note at t, 0..1 each, into `out` (d.n of them). `onlyLive`: those taken at the strike are left.
+ * `center`, 0..1 each, below 0 none: a setting A HAND HOLDS (a CC, an automation). It takes the place of the Place, for that
+ * setting alone: what the layers move stays around it, whatever the snapshots say there. A choice is the value itself. */
+inline void felt(const Def& d, const State& s, const Note& n, double t, float* out, bool onlyLive = false, const float* center = nullptr) {
   static const float TURN[4] = {-1.0f, 1.0f / 3, 1.0f, -1.0f / 3};
   const Pt b = base(d, s, t);
-  float q[3] = {}, u[3], tr[3], w[SNAPSHOTS_MAX];
+  float q[3] = {}, u[3], tr[3], w[SNAPSHOTS_MAX], w0[SNAPSHOTS_MAX];
+  bool ready0 = false;                       // the snapshots weighed at the Place, only if a setting is held
   if (d.spring[0].on && s.struck) springAt(d, s, t, q, u);
   const Pt sw = sway(q);
   tremble(d, n, t, tr);
@@ -334,16 +337,29 @@ inline void felt(const Def& d, const State& s, const Note& n, double t, float* o
         weights(d, p.x, p.y, w);
         ready = true;
       }
+      const bool held = center && center[i] >= 0;
+      if (held && d.flag[i] == 'o') { out[i] = center[i]; continue; }
       float v = blend(d, w, i), add = 0;
+      if (held) {
+        if (!ready0) { weights(d, b.x, b.y, w0); ready0 = true; }
+        v += center[i] - blend(d, w0, i);
+      }
       if (d.flag[i] != 'o')
         for (uint8_t l = 0; l < LAYERS; l++) {
           const float r = d.range[l][i];
           if (r == 0) continue;
           add += r * (l != 2 ? by[l] : !n.serial ? 0 : n.round ? TURN[(n.serial + i) & 3] : hash01(n.serial + i * 131u) * 2 - 1);
         }
-      out[i] = add != 0 ? clampf(v + add) : v;
+      out[i] = held || add != 0 ? clampf(v + add) : v;
     }
   }
+}
+/* Was governed setting i turned from `a` to `b`, the same field edited? A snapshot added, moved or chosen is not a turn. */
+inline bool turned(const Def& a, const Def& b, uint8_t i) {
+  if (a.n != b.n) return true;
+  if (a.snapshots != b.snapshots) return false;
+  for (uint8_t k = 0; k < a.snapshots; k++) if (a.snapshot[k].v[i] != b.snapshot[k].v[i]) return true;
+  return false;
 }
 /* Where it is now (the announcement to the pages). */
 inline Pt where(const Def& d, const State& s, const Note& n, double t) {
@@ -364,4 +380,4 @@ inline bool awake(const Def& d, const State& s, const Note& n, double t) {
          (d.spring[1].on && (t - n.at) * d.spring[1].w * d.spring[1].z < 9);
 }
 
-}  // namespace Snapshot Field
+}  // namespace SnapshotField

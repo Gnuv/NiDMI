@@ -36,6 +36,7 @@ struct Entry {
   float    p[Modules::PARAMS_MAX] = {};
   const SnapshotFields::Def* snapshotField = nullptr;   // its snapshots, a place among them; null: its settings alone
   SnapshotFields::Hand hand;                      // that place held live (fxsnapshot_field_x, fxsnapshot_field_y)
+  uint64_t held = 0;                        // the settings a CC or an automation holds (Instruments.cpp)
 };
 struct Chain {
   uint8_t n = 0, mixGroup = NO_GROUP, refused = 0;
@@ -176,7 +177,7 @@ void parse(const String& params, Chain& c) {
       const Modules::Module* m = moduleOf(x.kind);
       if (!m || x.bloc != bloc || x.snapshotField) continue;
       SnapshotFields::Def* s = freeSnapshotField(c);
-      if (SnapshotFields::read<1>(s, text, len, m, x.p)) x.snapshotField = s;
+      if (SnapshotFields::read<1>(s, text, len, m)) x.snapshotField = s;
       else c.lost++;
     }
   });
@@ -255,6 +256,7 @@ bool post(Slot& s, Chain& c, String& reason) {
       if (was.kind == c.e[j].kind && was.bloc == c.e[j].bloc && !used[was.unit]) {
         c.e[j].unit = was.unit;
         c.e[j].hand.keep(was.hand, was.snapshotField, c.e[j].snapshotField);
+        SnapshotFields::keepHeld(was, c.e[j]);
         used[was.unit] = bound[j] = true;
         break;
       }
@@ -319,11 +321,11 @@ void snapshotFieldStep(const Modules::Module* m, void* h, const Entry& x, Snapsh
   const SnapshotField::Def& d = x.snapshotField->d;
   if (now_ || !run.left) {
     if (!now_ && !run.due && !SnapshotField::awake(d, run.s, run.n, run.t)) return;
-    float f[SnapshotField::GOV_MAX];
-    SnapshotField::felt(d, run.s, run.n, run.t, f);
+    float f[SnapshotField::GOV_MAX], c[SnapshotField::GOV_MAX];
+    SnapshotField::felt(d, run.s, run.n, run.t, f, false, SnapshotFields::centers(d, x.p, x.held, c));
     for (uint8_t i = 0; i < d.n; i++) {
       const uint8_t a = d.at[i];
-      const float v = SnapshotFields::valueOf(*x.snapshotField, i, f[i], x.p);
+      const float v = SnapshotField::realOf(d, i, f[i]);
       run.goal[a] = v;
       if (now_ || (d.flag[i] != 'a' && v != run.now[a])) { m->set(h, a, v); run.now[a] = v; }
     }
@@ -435,6 +437,7 @@ bool setParam(const char* name, float value, uint8_t mask, uint8_t group, uint32
     for (uint8_t j = 0; j < c.n; j++)
       if (c.e[j].kind == kind && (group == 0 || c.e[j].group == group) && (bloc == 0 || c.e[j].bloc == bloc)) {
         c.e[j].p[i] = v; any = true;
+        if (c.e[j].snapshotField) c.e[j].held |= 1ull << i;
       }
     if (any) slots[s].postedSeq = slots[s].postedSeq + 1;
   }
@@ -509,6 +512,15 @@ uint8_t spots(uint8_t slot, SnapshotFields::Spot* out, uint8_t max) {
     out[n++] = {x.bloc, 255, b.x, b.y};
   }
   unlockWriters();
+  return n;
+}
+
+uint8_t held(uint8_t slot, SnapshotFields::Held* out, uint8_t max) {
+  Slot* s = slotOf(slot);
+  uint8_t n = 0;
+  portENTER_CRITICAL(&mux);
+  for (uint8_t j = 0; s && j < s->posted.n; j++) n += SnapshotFields::heldOf(s->posted.e[j], out + n, (uint8_t)(max - n));
+  portEXIT_CRITICAL(&mux);
   return n;
 }
 
