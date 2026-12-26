@@ -13,7 +13,7 @@ struct AwChimeyGuitar {
   enum { P_COMPRESS, P_PRESENCE, P_HIGH, P_MID, P_LOW, P_SUB, P_H_SPK, P_L_SPK, P_SPEED, P_OUTPUT, P_COUNT };
   struct State {
     float p[P_COUNT]; float rate;
-    float aS[2][20][9], aA[2][20][9]; float bP[2][36], bA[2][36], hP[2][36], hA[2][36]; float bz[2][4][9], cy[2][9]; float rA, rB; bool init;
+    float aS[2][20][9], aA[2][20][9]; float bP[2][36], bA[2][36], hP[2][36], hA[2][36]; float bz[2][9][4], cy[2][9]; float rA, rB; bool init;
   };
 
   static constexpr uint32_t bytes() { return sizeof(State); }

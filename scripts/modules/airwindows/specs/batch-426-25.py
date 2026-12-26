@@ -43,7 +43,7 @@ dict(upstream='ChimeyGuitar', prefix='awchg', mesures='§426',
       ' * the five tone controls their gains, a Bézier-smoothed compression inside each band (« Vitesse » its speed), a\n'
       ' * sine, then the speaker: a low cut and a high cut of up to 35 poles. Heavy.',
   params=PARAMS, helpers=CGH,
-  fields=FIELDS + ' float bz[2][4][9], cy[2][9]; float rA, rB; bool init;',
+  fields=FIELDS + ' float bz[2][9][4], cy[2][9]; float rA, rB; bool init;',
   pre=GPRE + '''
     const int poles = (int)(compress * compress * 20.0f);
     z.rA = z.rB; z.rB = ((powf(speed, 4.0f) * 0.5f) + 0.0002f) / overallscale; if (z.rB > 1.0f) z.rB = 1.0f;
