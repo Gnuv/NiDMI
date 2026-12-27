@@ -4,6 +4,7 @@
  * from its module.json) and the text the card declares. The loader relocates it like the rest. */
 /* -O3, the regime of the registry that compiles the built-in (Modules.gen.cpp). */
 #pragma GCC optimize ("O3")
+#define NIDMI_EXTERNAL_IMAGE 1
 #include "Module.h"
 #include "FaustModule.h"
 #include MODULE_HEADER

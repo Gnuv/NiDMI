@@ -33,6 +33,9 @@
  * written by hand. */
 #include <stdint.h>
 class String;   // Arduino's (json()); a module image, built without Arduino, needs no more
+#ifdef NIDMI_EXTERNAL_IMAGE
+extern "C" const char* nidmi_card_text(int what);   // an import (Imports.cpp), see cardText below
+#endif
 
 namespace Modules {
 
@@ -96,9 +99,14 @@ inline float midiPacked(uint8_t status, uint8_t a, uint8_t b) { return (float)((
 
 /* What the card can SAY of itself (talk, MESURES §410): a text by choice, or null. Set by the firmware
  * (src/audio/CardText.cpp, published by the loop: what it returns stays valid while the module reads it);
- * null in the bench, the browser and an external image. */
+ * null in the bench and the browser. An external asks the firmware's by the import nidmi_card_text (§515):
+ * these four texts, to be read, and nothing else of the card. */
 enum CardText : int { CARD_IP = 1, CARD_MAC = 2, CARD_CHIP = 3, CARD_COMPOSITION = 4 };
+#ifdef NIDMI_EXTERNAL_IMAGE
+inline const char* (*cardText)(int what) = nidmi_card_text;
+#else
 inline const char* (*cardText)(int what) = nullptr;
+#endif
 
 }  // namespace Modules
 

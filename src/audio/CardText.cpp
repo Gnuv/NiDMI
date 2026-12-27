@@ -52,3 +52,6 @@ void refresh() {
   current.store(spare, std::memory_order_release);
 }
 }  // namespace CardText
+
+/* The same, for an external (Imports.cpp): Talk (MESURES §515). */
+extern "C" const char* nidmi_card_text(int what) { return CardText::text(what); }

@@ -10,8 +10,12 @@
  * 5 ms fade in and out. Off, it costs the audio task one atomic load a block.
  *
  * Preparation, not playing: refused under the live lock (not a GESTE, §197 — 423), and stopped by the loop
- * as soon as the card is locked. Only the firmware's own modules: an external can be removed while it plays.
- * Its state in PSRAM, allocated the first time a module needs it, and kept.
+ * as soon as the card is locked. A built-in's state is allocated in PSRAM the first time, and kept.
+ *
+ * AN EXTERNAL (Talk, MESURES §515) is loaded for the time it plays: read from storage or the SD card by the
+ * storage task (core 0, §242) into a place of the lane's own (External::laneLoad), which nothing else can
+ * take back, then freed. Nobody waits for it: start() returns at once, the status says "loading", then what plays — or
+ * the "error".
  *
  * Announced: NIDMI_TEST:<status>, on each start, stop and end (the loop, poll()). */
 #include <Arduino.h>
@@ -22,11 +26,12 @@ constexpr float DEFAULT_SECONDS = 30.0f;
 constexpr float MAX_SECONDS = 600.0f;
 
 // ── The web server ───────────────────────────────────────────────────────────
-/* Start (or retune, the same module playing: its settings change, it is not restarted) module `id`:
- * `values` its settings in module.json order — NAN keeps the module's default; for `seconds`. */
-bool start(const char* id, const float* values, uint8_t count, float seconds, String& reason);
+/* Its settings, "level=-18;what=1": by name, the others at their default; "=2" sets the first one. */
+/* Start (or retune, the same module playing: its settings change, it is not restarted) module `id`, for `seconds`.
+ * False, with the reason: locked, or neither the firmware nor the card's externals have it. */
+bool start(const char* id, const String& settings, float seconds, String& reason);
 void stop();
-/* {"active":…,"module":"…","remaining_s":…} — what plays and how long it has left. */
+/* {"active":…,"loading":…,"module":"…","remaining_s":…,"error":"…"} — what plays and how long it has left. */
 String status();
 
 // ── The loop ─────────────────────────────────────────────────────────────────

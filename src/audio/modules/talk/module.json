@@ -10,6 +10,8 @@
   "inputs": 2,
   "outputs": 2,
   "generator": true,
+  "external": true,
+  "every_card": true,
   "params": [
     { "id": "what", "label": "Dire", "min": 0, "max": 4, "def": 0, "step": 1,
       "options": ["Numéro", "Adresse IP", "Adresse MAC", "Puce", "Composition"] },

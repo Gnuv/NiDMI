@@ -8,7 +8,7 @@ starts), its whole size (zeros past the file's bytes: its .bss), the count of wo
 the offset of the module's header, the count of imports, the size of its source —, then the image's
 bytes, the offsets of the words to relocate (u32 each), the names of its imports (NUL-terminated, in
 their rank), and its SOURCE (§405): the module's folder, a ZIP — module.json, the .dsp, the class.
-The card never reads it; it travels with the image (storage, .composition, .instrument) so that an
+(Its module.json alone for a module that says "every_card".) The card never reads it; it travels with the image (storage, .composition, .instrument) so that an
 external a later firmware refuses can be rebuilt (rebuild.sh). `unzip -l x.external` lists it.
 And its version for the BROWSER (§406), `web/<id>.wasm` and `web/<id>.json` in the same ZIP —
 the same source compiled by the app's build-web.py: a simulated card, the relay, a WAM host play it.
@@ -16,13 +16,13 @@ Every word to relocate is an absolute R_XTENSA_32: into the image (the loader mo
 PSRAM's code or data alias), or to an import's placeholder (IMPORT_BASE + 0x1000 * rank: the
 loader writes the firmware's address of that name). Nothing else is allowed: an image holds no
 address of a firmware. PC-relative relocations need nothing: the code moves as one."""
-import io, os, struct, sys, zipfile
+import io, json, os, struct, sys, zipfile
 
 R_XTENSA_32 = 1
 IMPORT_BASE, IMPORT_STEP = 0x43000000, 0x1000
 
 
-def source_zip(folder, web=None):
+def source_zip(folder, web=None, only=None):
     """The module's folder, its subfolders too (a C++ module's sources, mi/…: §408) — no hidden file, no
     build output, not its web/ (that travels apart, below) —, DEFLATED (Elements' sources: 2.1 MB stored,
     more than an AMYboard's storage; the card never reads them), at a fixed date and in a sorted order: the
@@ -35,6 +35,8 @@ def source_zip(folder, web=None):
         rel = os.path.relpath(top, folder)
         names += [n if rel == "." else rel.replace(os.sep, "/") + "/" + n for n in files
                   if not n.startswith(".") and not n.endswith((".o", ".elf", ".external"))]
+    if only:
+        names, web = [only], None
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
         for name in sorted(names):
             info = zipfile.ZipInfo(name, date_time=(2026, 1, 1, 0, 0, 0))
@@ -83,7 +85,10 @@ def main(src, imports_file, abi, folder, out, web=None):
         if base <= v <= image_end: inside += 1      # <=: a pointer one past the end of an array
         elif IMPORT_BASE <= v < IMPORT_BASE + IMPORT_STEP * len(imports): calls += 1
         else: sys.exit("mot absolu 0x%x à +0x%x : ni dans l'image ni un import" % (v, r))
-    source = source_zip(folder, web)
+    # "every_card" (§515): an external put on every card goes with its module.json alone, which the app and the server read —
+    # Talk's word bank would travel three times. Its source and its browser build stay in the repositories.
+    bare = json.load(open(os.path.join(folder, "module.json"), encoding="utf-8")).get("every_card")
+    source = source_zip(folder, web, only="module.json") if bare else source_zip(folder, web)
     head = struct.pack("<4sHHIIIIIII", b"NMIM", 3, int(abi), base, text_end - base, image_end - base,
                        len(relocs), sym["nidmi_module_header"] - base, len(imports), len(source))
     names = b"".join(n.encode() + b"\0" for n in imports)

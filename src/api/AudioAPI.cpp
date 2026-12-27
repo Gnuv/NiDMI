@@ -720,16 +720,16 @@ void setupAudioAPI(AsyncWebServer& server) {
             return;
         }
         const String id = request->getParam("module", true)->value();
-        const Modules::Module* m = Modules::find(id.c_str());
-        float values[32];
-        const uint8_t n = m ? (m->paramCount < 32 ? m->paramCount : 32) : 0;
-        for (uint8_t i = 0; i < n; i++)
-            values[i] = request->hasParam(m->params[i].id, true)
-                ? request->getParam(m->params[i].id, true)->value().toFloat() : NAN;
+        String settings;                       // by name: an external's are known once it is loaded (§515)
+        for (size_t i = 0; i < request->params(); i++) {
+            const AsyncWebParameter* p = request->getParam(i);
+            if (p->isPost() && p->name() != "module" && p->name() != "seconds" && settings.length() < 1024)
+                settings += p->name() + "=" + p->value() + ";";
+        }
         const float seconds = request->hasParam("seconds", true)
             ? request->getParam("seconds", true)->value().toFloat() : TestLane::DEFAULT_SECONDS;
         String reason;
-        if (!TestLane::start(id.c_str(), values, n, seconds, reason)) {
+        if (!TestLane::start(id.c_str(), settings, seconds, reason)) {
             request->send(422, "application/json",
                 "{\"status\":\"error\",\"message\":\"" + SfzStore::echapper(reason) + "\"}");
             return;

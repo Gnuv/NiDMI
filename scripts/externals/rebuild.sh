@@ -23,6 +23,8 @@ if not source:
     sys.exit("cet external ne porte pas sa source")
 import io, json, os
 z = zipfile.ZipFile(io.BytesIO(b[len(b) - source:]))
+if z.namelist() == ["module.json"]:                    # "every_card" (§515): Talk
+    sys.exit("cet external voyage sans sa source — bash scripts/externals/build.sh %s <sortie>, depuis le depot" % json.loads(z.read("module.json"))["id"])
 mid = json.loads(z.read("module.json"))["id"]          # build.sh wants the folder named after it
 z.extractall(os.path.join(sys.argv[2], mid))
 print(os.path.join(sys.argv[2], mid))

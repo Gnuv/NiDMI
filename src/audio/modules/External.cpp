@@ -85,6 +85,7 @@ struct Slot {
   uint32_t      usedMs = 0;         // the last time the cue that plays or the armed cue named it (§431)
 };
 Slot (&slots)[EXTERNALS_MAX] = psramArray<Slot, EXTERNALS_MAX>();   // in PSRAM (§431)
+Slot (&laneSlots)[1] = psramArray<Slot, 1>();   // the test lane's own place (§515): the registry never sees it
 const Module* volatile standingInst[INST_COUNT > 0 ? INST_COUNT : 1] = {};
 const Module* volatile standingFx[FX_COUNT > 0 ? FX_COUNT : 1] = {};
 
@@ -201,7 +202,8 @@ uint32_t declaredCrc(Role role, uint32_t crc) {
 
 namespace {
 
-bool loadImage(const uint8_t* image, size_t len, String& id, String& reason) {
+/* `lane`: into that place instead of the registry's (§515) — an effect, no name to defend, nothing published. */
+bool loadImage(const uint8_t* image, size_t len, String& id, String& reason, Slot* lane = nullptr) {
   Head h;
   if (len < sizeof h) { reason = "image trop courte"; return false; }
   memcpy(&h, image, sizeof h);
@@ -297,9 +299,11 @@ bool loadImage(const uint8_t* image, size_t len, String& id, String& reason) {
   const int64_t workUs = esp_timer_get_time() - t0;   // the work, not the waits for the audio below
 
   uint8_t index = 0;
-  const Module* builtin = builtinOf(m.id, index);
-  Slot* s = slotOf(m.id);
-  if (builtin) {
+  const Module* builtin = lane ? nullptr : builtinOf(m.id, index);
+  Slot* s = lane ? lane : slotOf(m.id);
+  if (lane) {
+    if (m.role != FX_ROLE) return refuse(id + " : un instrument, pas un signal de test");
+  } else if (builtin) {
     // A STAND-IN: the built-in's descriptor, this image's operations.
     if (builtin->role != m.role || builtin->bytes != m.bytes)
       return refuse(id + " : pas le même module que l'intégré (" + m.bytes + " o d'état, l'intégré " + builtin->bytes + ")");
@@ -337,7 +341,7 @@ bool loadImage(const uint8_t* image, size_t len, String& id, String& reason) {
   s->imports = h.imports;
   s->loadUs = workUs;
   s->psramTaken = psramTaken;
-  if (!builtin) {
+  if (!builtin && !lane) {
     const uint8_t kind = kindOf(*s) - 1;
     ProcessCosts::forget(m.role == INST_ROLE ? ProcessCosts::INST + kind : ProcessCosts::FX + kind);
     __sync_synchronize();
@@ -604,13 +608,19 @@ bool readSd(const String& file, std::shared_ptr<char>& image, size_t& n, String&
   return true;
 }
 
+/* A stored external's image, from storage or the SD card. In the storage task. */
+bool readStored(const Stored& x, std::shared_ptr<char>& image, size_t& n, String& reason) {
+  if (x.sd) return readSd(x.file, image, n, reason);
+  if (Differe::lire((String(FOLDER) + "/" + x.file).c_str(), image, n)) return true;
+  reason = "illisible";
+  return false;
+}
 /* A stored external, loaded from its file. Under the Guard. */
 bool loadStored(Stored& x) {
   std::shared_ptr<char> image;
   size_t n = 0;
   String id, reason;
-  const bool read = x.sd ? readSd(x.file, image, n, reason) : Differe::lire((String(FOLDER) + "/" + x.file).c_str(), image, n);
-  const bool ok = read && loadImage((const uint8_t*)image.get(), n, id, reason);
+  const bool ok = readStored(x, image, n, reason) && loadImage((const uint8_t*)image.get(), n, id, reason);
   if (!ok && !reason.length()) reason = "illisible";
   x.failed = ok ? String() : reason;
   if (Slot* s = ok ? slotOf(id.c_str()) : nullptr) s->stored = true;
@@ -791,11 +801,13 @@ bool roomFor(size_t len, const String& id, String& why) {
   const std::vector<String> want = named();
   // Passes: unloaded ones the SD keeps too, then unloaded ones, then loaded ones (an upload loads its external at
   // once): unloaded first, if no voice holds them — never one a cue names.
-  for (int pass = 0; pass < 3 && !fits(); pass++)
+  // A GENERATOR (Talk, §515) is asked for outside the cues, by hand: only once nothing else can go.
+  auto tool = [](const Stored& y) { return y.declared && strstr(y.declared.get(), "\"generator\":true"); };
+  for (int pass = 0; pass < 4 && !fits(); pass++)
     for (size_t i = 0; i < shelf.size() && !fits();) {
       Stored& y = shelf[i];
       Slot* s = slotOf(y.id.c_str());
-      const bool spare = !y.sd && y.id != id && (pass == 2 ? (s && !s->builtin) : !s) &&
+      const bool spare = !y.sd && y.id != id && tool(y) == (pass == 3) && (pass == 2 ? (s && !s->builtin) : !s) &&
                          std::find(want.begin(), want.end(), y.id) == want.end() && (pass != 0 || y.alsoSd);
       if (!spare) { i++; continue; }
       if (s) {
@@ -986,6 +998,39 @@ void forget(const char* id) {
   forgetLocked(id);
 }
 
+/* ── the test lane's place (§515) ── */
+bool laneKnows(const char* id) {
+  if (xSemaphoreTake(lock(), pdMS_TO_TICKS(20)) != pdTRUE) return true;   // busy loading: the job will say
+  const Stored* x = shelved(id);
+  const bool yes = x && !x->refused.length();
+  xSemaphoreGive(lock());
+  return yes;
+}
+const Module* laneModule() { return &laneSlots[0].loaded; }
+bool laneLoaded(const char* id) { return laneSlots[0].data && (!id || !strcmp(laneSlots[0].loaded.id, id)); }
+const Module* laneLoad(const char* id, String& reason) {
+  constexpr size_t MARGIN = 256 * 1024;   // a loaded card must still be able to say who it is
+  Guard g;
+  const Stored* x = shelved(id);
+  if (!x || x->refused.length()) {
+    reason = x ? x->refused : String(id) + " n'est pas sur la carte — l'y envoyer (/externals)";
+    return nullptr;
+  }
+  if (heap_caps_get_free_size(MALLOC_CAP_SPIRAM) < 2 * x->bytes + MARGIN) {   // the file, then its image
+    reason = String("PSRAM : pas la place de charger ") + id;
+    return nullptr;
+  }
+  std::shared_ptr<char> image;
+  size_t n = 0;
+  String got;
+  if (!readStored(*x, image, n, reason) || !loadImage((const uint8_t*)image.get(), n, got, reason, &laneSlots[0])) return nullptr;
+  return laneModule();
+}
+void laneRelease() {
+  Guard g;
+  if (laneSlots[0].data) release(laneSlots[0]);
+}
+
 void begin(bool restoreStored) {
   lock();
   if (!restoreStored) {
@@ -1158,7 +1203,7 @@ String status() {
     if (x.other.length())       j += ",\"other\":\"" + x.other + "\"";
     j += "}";
   }
-  j += "],\"named\":[";
+  j += "],\"lane\":" + (laneSlots[0].data ? "\"" + String(laneSlots[0].loaded.id) + "\"" : String("null")) + ",\"named\":[";
   first = true;
   for (const String& id : named()) { j += (first ? "\"" : ",\"") + id + "\""; first = false; }
   j += "],\"wanted\":[";   // the cue that plays, the armed one, a jump's target (§431)

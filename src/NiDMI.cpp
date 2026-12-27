@@ -2193,8 +2193,8 @@ void nidmi_loop() {
         String reason;
         if (what == 3) TestLane::stop();
         else {
-            float v[1] = {(float)(n - 1)};       // the first setting: test's signal, talk's what
-            if (!TestLane::start(what == 1 ? "test" : "talk", v, 1, 0, reason))
+            // the first setting: test's signal, talk's what
+            if (!TestLane::start(what == 1 ? "test" : "talk", "=" + String(n - 1), 0, reason))
                 Serial.printf("[test] %s refused: %s\n", what == 1 ? "sys.test" : "sys.talk", reason.c_str());
         }
     }

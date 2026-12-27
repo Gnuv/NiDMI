@@ -16,6 +16,7 @@
  * 9 999 (110 → one hundred ten), spelled digit by digit beyond, or with a leading 0, or touching a letter
  * (c7 → see seven); letters spelled; . : - said dot, colon, dash.
  *
+ * AN EXTERNAL (MESURES §515): not in the firmware; loaded when a cue names it, or by the test lane while it speaks.
  * The card's addresses come from Modules::cardText (Module.h; the firmware's CardText.cpp, published by
  * the loop); without it (the bench, the browser) every choice says the number. */
 #include <new>
@@ -68,7 +69,8 @@ struct TalkModule {
   static void read(State* s, const char* t) {
     using namespace TalkBank;
     s->ntok = 0;
-    const int len = (int)strlen(t);
+    int len = 0;
+    while (t[len]) len++;                   // strlen is not an import
     for (int i = 0; i < len;) {
       char c = t[i];
       if (c >= 'A' && c <= 'Z') c = (char)(c - 'A' + 'a');

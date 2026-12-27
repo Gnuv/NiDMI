@@ -27,7 +27,8 @@ LICENSES = {"proprietary", "mit", "bsd-2-clause", "bsd-3-clause", "isc", "zlib",
 # The pictures the app's grid knows how to draw (js/ui/block-view.js), and the parameters each reads.
 PICTURES = {"lowpass": ("f", "q"), "decay": ("decay", "damp", "wet")}
 # What the card declares of a module (GET /api/audio/modules): module.json without the build's fields.
-BUILD_ONLY = {"kind", "source", "class", "header", "sources", "stmlib", "needs", "background", "heavy", "faust", "web_memory"}
+BUILD_ONLY = {"kind", "source", "class", "header", "sources", "stmlib", "needs", "background", "heavy", "faust", "web_memory",
+              "every_card"}
 # A C++ module may carry sources of its own ("sources": globs in its folder, compiled with it) and use
 # the stmlib of Mutable Instruments ("stmlib": true) — the firmware's own copy, src/stmlib/ (it was the
 # PlaitsDSP library's until Plaits left the firmware, §414), built with -DTEST (its portable C:
@@ -199,6 +200,9 @@ def contract_seen(header, sources):
         return header                         # not the header we know: all of it counts
     text = re.sub(r'("(?:[^"\\\n]|\\.)*")|/\*.*?\*/|//[^\n]*', lambda m: m.group(1) or " ", header[:cut], flags=re.S)
     text = re.sub(r"^[ \t]*#pragma once.*$", "", text, flags=re.M)
+    # What only the image of an external compiles (§515): the browser takes the other branch.
+    text = re.sub(r"^#ifdef NIDMI_EXTERNAL_IMAGE\b.*?(?:^#else\b[^\n]*\n(.*?))?^#endif[^\n]*$",
+                  lambda m: m.group(1) or "", text, flags=re.S | re.M)
     items, depth, start = [], 0, 0
     body = re.sub(r"}\s*$", "", text.strip())       # the namespace: its items one by one
     body = re.sub(r"\bnamespace Modules\s*{", ";", body)

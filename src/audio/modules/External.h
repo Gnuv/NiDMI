@@ -114,6 +114,16 @@ String compare(const char* id, uint16_t rounds);
 /* What is loaded, what is stored (each: loaded or not, refused and why), what the boot did, and
  * what the firmware offers to import: JSON. */
 String status();
+/* THE TEST LANE'S OWN PLACE (§515): one effect more, beside the EXTERNALS_MAX of the cues — Talk, loaded while it speaks
+ * and freed after. The registry does not see it: no cue names it, and the same external may be loaded for a cue
+ * as well. laneKnows: does the card keep it (storage, SD)? — any task, 20 ms at most, true when it cannot tell.
+ * laneLoad and laneRelease: in the storage task only, once the audio task no longer plays what was there. */
+bool laneKnows(const char* id);
+const Module* laneLoad(const char* id, String& reason);
+void laneRelease();
+bool laneLoaded(const char* id = nullptr);   // the storage task: is one there (this one)?
+const Module* laneModule();                  // its address, always the same: to be compared, not read
+
 /* What an image must be to load here — its format, the ABI, the names the firmware offers (§405):
  * declared with the modules, for the app to say BEFORE sending that one will not load. */
 String offer();
