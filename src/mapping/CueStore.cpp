@@ -1520,7 +1520,7 @@ static void _serveDated() {
 }
 static void _publishGrid();
 /* What the other tasks read of the measured cue, said again when a turn ends: a cue applied in this very turn, its
- * first barline put back on the instant it was due, is known at once. Declared before the lock: said under it. */
+ * first barline put back on the instant it was due, is known at once. Declared after the lock: said under it. */
 struct GridAtTheEnd { ~GridAtTheEnd() { _publishGrid(); } };
 void boucle() {
   VerrouSeq verrou;

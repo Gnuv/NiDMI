@@ -323,6 +323,7 @@ void MidiRouter::sendOutside(uint8_t status, uint8_t a, uint8_t b) {
 }
 
 void MidiRouter::sendClock() {
+    noterTrafic();   // a clock that runs is no silence: a flash write would stop it 40 ms (MESURES 524)
     if (rtpEnabled) {
         deposerRtp(RtpHorloge);
     }
@@ -336,6 +337,7 @@ void MidiRouter::sendClock() {
 }
 
 void MidiRouter::sendStart() {
+    noterTrafic();
     if (rtpEnabled) {
         deposerRtp(RtpStart);
     }
@@ -349,6 +351,7 @@ void MidiRouter::sendStart() {
 }
 
 void MidiRouter::sendStop() {
+    noterTrafic();
     if (rtpEnabled) {
         deposerRtp(RtpStop);
     }
