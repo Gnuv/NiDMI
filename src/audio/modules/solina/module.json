@@ -1,0 +1,270 @@
+{
+  "id": "solina",
+  "label": "Solina",
+  "role": "inst",
+  "family": "subtractive",
+  "external": true,
+  "kind": "cpp",
+  "class": "Solina",
+  "header": "Solina.h",
+  "prefix": "sol",
+  "inputs": 0,
+  "outputs": 2,
+  "voices": {
+    "def": 1,
+    "max": 1
+  },
+  "params": [
+    {
+      "id": "contrabass",
+      "label": "Contrabass",
+      "min": 0,
+      "max": 1,
+      "def": 0.6,
+      "step": 0.01
+    },
+    {
+      "id": "cello",
+      "label": "Cello",
+      "min": 0,
+      "max": 1,
+      "def": 0.7,
+      "step": 0.01
+    },
+    {
+      "id": "viola",
+      "label": "Viola",
+      "min": 0,
+      "max": 1,
+      "def": 0.7,
+      "step": 0.01
+    },
+    {
+      "id": "violin",
+      "label": "Violin",
+      "min": 0,
+      "max": 1,
+      "def": 0.8,
+      "step": 0.01
+    },
+    {
+      "id": "trumpet",
+      "label": "Trumpet",
+      "min": 0,
+      "max": 1,
+      "def": 0,
+      "step": 0.01
+    },
+    {
+      "id": "horn",
+      "label": "Horn",
+      "min": 0,
+      "max": 1,
+      "def": 0,
+      "step": 0.01
+    },
+    {
+      "id": "split",
+      "label": "Coupure",
+      "min": 0,
+      "max": 127,
+      "def": 48,
+      "step": 1
+    },
+    {
+      "id": "crescendo",
+      "label": "Crescendo",
+      "min": 5,
+      "max": 2000,
+      "def": 60,
+      "step": 1,
+      "unit": "ms",
+      "scale": "log"
+    },
+    {
+      "id": "sustain",
+      "label": "Sustain Length",
+      "min": 20,
+      "max": 6000,
+      "def": 500,
+      "step": 1,
+      "unit": "ms",
+      "scale": "log"
+    },
+    {
+      "id": "bright",
+      "label": "Brillance",
+      "min": -1,
+      "max": 1,
+      "def": 0,
+      "step": 0.01
+    },
+    {
+      "id": "wobble",
+      "label": "Flottement",
+      "min": 0,
+      "max": 1,
+      "def": 0.2,
+      "step": 0.01
+    },
+    {
+      "id": "ensemble",
+      "label": "Ensemble",
+      "min": 0,
+      "max": 1,
+      "def": 1,
+      "step": 1
+    },
+    {
+      "id": "slow",
+      "label": "Vitesse",
+      "min": 0.1,
+      "max": 2,
+      "def": 0.6,
+      "step": 0.01,
+      "unit": "Hz"
+    },
+    {
+      "id": "slow_depth",
+      "label": "Profondeur",
+      "min": 0,
+      "max": 1,
+      "def": 0.7,
+      "step": 0.01
+    },
+    {
+      "id": "fast",
+      "label": "Vitesse",
+      "min": 2,
+      "max": 12,
+      "def": 5.8,
+      "step": 0.01,
+      "unit": "Hz"
+    },
+    {
+      "id": "fast_depth",
+      "label": "Profondeur",
+      "min": 0,
+      "max": 1,
+      "def": 0.4,
+      "step": 0.01
+    },
+    {
+      "id": "width",
+      "label": "Largeur",
+      "min": 0,
+      "max": 1,
+      "def": 0.8,
+      "step": 0.01
+    },
+    {
+      "id": "tuning",
+      "label": "Accord",
+      "min": -100,
+      "max": 100,
+      "def": 0,
+      "step": 1,
+      "unit": "ct"
+    },
+    {
+      "id": "midi",
+      "label": "MIDI",
+      "min": 0,
+      "max": 16777215,
+      "def": 0,
+      "step": 1,
+      "midi": true
+    }
+  ],
+  "snapshotField": {
+    "still": [
+      "split",
+      "ensemble"
+    ],
+    "out": [],
+    "keep": []
+  },
+  "ui": {
+    "sections": [
+      {
+        "label": "Bass",
+        "params": [
+          "contrabass",
+          "cello",
+          "split"
+        ]
+      },
+      {
+        "label": "Strings",
+        "params": [
+          "viola",
+          "violin"
+        ]
+      },
+      {
+        "label": "Brass",
+        "params": [
+          "trumpet",
+          "horn"
+        ]
+      },
+      {
+        "label": "Accord",
+        "params": [
+          "wobble",
+          {
+            "id": "tuning",
+            "label": "Hauteur"
+          }
+        ]
+      },
+      {
+        "label": "Jeu",
+        "params": [
+          "crescendo",
+          "sustain",
+          "bright"
+        ]
+      },
+      {
+        "label": "Ensemble",
+        "view": {
+          "type": "ensemble",
+          "f": "slow",
+          "s": "slow_depth",
+          "r": "fast",
+          "t": "fast_depth"
+        },
+        "params": [
+          {
+            "id": "ensemble",
+            "label": "On"
+          },
+          "width"
+        ]
+      },
+      {
+        "label": "Lent",
+        "params": [
+          "slow",
+          "slow_depth"
+        ]
+      },
+      {
+        "label": "Rapide",
+        "params": [
+          "fast",
+          "fast_depth"
+        ]
+      }
+    ]
+  },
+  "provenance": {
+    "tool": "cpp",
+    "origin": "upstream",
+    "upstream": "https://github.com/jpcima/string-machine",
+    "license": "bsl-1.0",
+    "author": "Jean Pierre Cimalando (string-machine)",
+    "notes": "Its ensemble; the divider, the keyers and the stops are ours."
+  }
+}

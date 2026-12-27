@@ -1,0 +1,150 @@
+{
+  "id": "leslie",
+  "label": "Cabine tournante",
+  "role": "fx",
+  "family": "modulation",
+  "external": true,
+  "kind": "cpp",
+  "class": "Leslie",
+  "header": "Leslie.h",
+  "prefix": "les",
+  "needs": [
+    "organ"
+  ],
+  "inputs": 2,
+  "outputs": 2,
+  "params": [
+    {
+      "id": "speed",
+      "label": "Vitesse",
+      "min": 0,
+      "max": 2,
+      "def": 1,
+      "step": 1,
+      "options": [
+        "Arrêt",
+        "Lente",
+        "Rapide"
+      ]
+    },
+    {
+      "id": "slow",
+      "label": "Lent",
+      "min": 0.1,
+      "max": 3,
+      "def": 0.8,
+      "step": 0.01,
+      "unit": "Hz"
+    },
+    {
+      "id": "fast",
+      "label": "Rapide",
+      "min": 2,
+      "max": 12,
+      "def": 6.7,
+      "step": 0.01,
+      "unit": "Hz"
+    },
+    {
+      "id": "inertia",
+      "label": "Inertie",
+      "min": 0,
+      "max": 3,
+      "def": 1,
+      "step": 0.01
+    },
+    {
+      "id": "horn",
+      "label": "Pavillon",
+      "min": 0,
+      "max": 1.5,
+      "def": 1,
+      "step": 0.01
+    },
+    {
+      "id": "drum",
+      "label": "Tambour",
+      "min": 0,
+      "max": 1.5,
+      "def": 1,
+      "step": 0.01
+    },
+    {
+      "id": "width",
+      "label": "Micros",
+      "min": 0,
+      "max": 1,
+      "def": 0.6,
+      "step": 0.01
+    },
+    {
+      "id": "doppler",
+      "label": "Doppler",
+      "min": 0,
+      "max": 2,
+      "def": 1,
+      "step": 0.01
+    },
+    {
+      "id": "depth",
+      "label": "Profondeur",
+      "min": 0,
+      "max": 1,
+      "def": 1,
+      "step": 0.01
+    },
+    {
+      "id": "drive",
+      "label": "Saturation",
+      "min": 0,
+      "max": 1,
+      "def": 0,
+      "step": 0.01
+    }
+  ],
+  "snapshotField": {
+    "still": [
+      "speed"
+    ],
+    "out": [],
+    "keep": []
+  },
+  "ui": {
+    "sections": [
+      {
+        "label": "Vitesse",
+        "params": [
+          {
+            "id": "speed",
+            "label": ""
+          },
+          "slow",
+          "fast",
+          "inertia"
+        ],
+        "view": {
+          "type": "rotary",
+          "f": "width"
+        }
+      },
+      {
+        "label": "Cabine",
+        "params": [
+          "horn",
+          "drum",
+          "depth",
+          "doppler",
+          "width",
+          "drive"
+        ]
+      }
+    ]
+  },
+  "provenance": {
+    "tool": "cpp",
+    "origin": "own",
+    "license": "mit",
+    "author": "NiDMI",
+    "notes": "The organ's cabinet."
+  }
+}

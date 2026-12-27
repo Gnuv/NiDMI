@@ -1,0 +1,384 @@
+{
+  "id": "organ",
+  "label": "Orgue à roues",
+  "role": "inst",
+  "family": "additive",
+  "external": true,
+  "kind": "cpp",
+  "class": "Organ",
+  "header": "Organ.h",
+  "prefix": "org",
+  "inputs": 0,
+  "outputs": 2,
+  "voices": {
+    "def": 1,
+    "max": 1
+  },
+  "params": [
+    {
+      "id": "bar1",
+      "label": "16'",
+      "min": 0,
+      "max": 8,
+      "def": 8,
+      "step": 0.01
+    },
+    {
+      "id": "bar2",
+      "label": "5⅓'",
+      "min": 0,
+      "max": 8,
+      "def": 8,
+      "step": 0.01
+    },
+    {
+      "id": "bar3",
+      "label": "8'",
+      "min": 0,
+      "max": 8,
+      "def": 8,
+      "step": 0.01
+    },
+    {
+      "id": "bar4",
+      "label": "4'",
+      "min": 0,
+      "max": 8,
+      "def": 0,
+      "step": 0.01
+    },
+    {
+      "id": "bar5",
+      "label": "2⅔'",
+      "min": 0,
+      "max": 8,
+      "def": 0,
+      "step": 0.01
+    },
+    {
+      "id": "bar6",
+      "label": "2'",
+      "min": 0,
+      "max": 8,
+      "def": 0,
+      "step": 0.01
+    },
+    {
+      "id": "bar7",
+      "label": "1⅗'",
+      "min": 0,
+      "max": 8,
+      "def": 0,
+      "step": 0.01
+    },
+    {
+      "id": "bar8",
+      "label": "1⅓'",
+      "min": 0,
+      "max": 8,
+      "def": 0,
+      "step": 0.01
+    },
+    {
+      "id": "bar9",
+      "label": "1'",
+      "min": 0,
+      "max": 8,
+      "def": 0,
+      "step": 0.01
+    },
+    {
+      "id": "click",
+      "label": "Clic",
+      "min": 0,
+      "max": 1,
+      "def": 0.6,
+      "step": 0.01
+    },
+    {
+      "id": "leak",
+      "label": "Fuites",
+      "min": 0,
+      "max": 1,
+      "def": 0.3,
+      "step": 0.01
+    },
+    {
+      "id": "perc",
+      "label": "Percussion",
+      "min": 0,
+      "max": 1,
+      "def": 0,
+      "step": 1
+    },
+    {
+      "id": "perc_vol",
+      "label": "Volume",
+      "min": 0,
+      "max": 1,
+      "def": 0,
+      "step": 1,
+      "options": [
+        "Normal",
+        "Soft"
+      ]
+    },
+    {
+      "id": "perc_fast",
+      "label": "Decay",
+      "min": 0,
+      "max": 1,
+      "def": 1,
+      "step": 1,
+      "options": [
+        "Slow",
+        "Fast"
+      ]
+    },
+    {
+      "id": "perc_harm",
+      "label": "Harmonic",
+      "min": 0,
+      "max": 1,
+      "def": 1,
+      "step": 1,
+      "options": [
+        "Second",
+        "Third"
+      ]
+    },
+    {
+      "id": "vibrato",
+      "label": "Vibrato",
+      "min": 0,
+      "max": 6,
+      "def": 0,
+      "step": 1,
+      "options": [
+        "Aucun",
+        "V1",
+        "C1",
+        "V2",
+        "C2",
+        "V3",
+        "C3"
+      ]
+    },
+    {
+      "id": "swell",
+      "label": "Expression",
+      "min": 0,
+      "max": 1,
+      "def": 0.8,
+      "step": 0.01
+    },
+    {
+      "id": "drive",
+      "label": "Saturation",
+      "min": 0,
+      "max": 1,
+      "def": 0.15,
+      "step": 0.01
+    },
+    {
+      "id": "rotor",
+      "label": "Cabine",
+      "min": 0,
+      "max": 3,
+      "def": 2,
+      "step": 1,
+      "options": [
+        "Sans",
+        "Arrêt",
+        "Lente",
+        "Rapide"
+      ]
+    },
+    {
+      "id": "slow",
+      "label": "Lent",
+      "min": 0.1,
+      "max": 3,
+      "def": 0.8,
+      "step": 0.01,
+      "unit": "Hz"
+    },
+    {
+      "id": "fast",
+      "label": "Rapide",
+      "min": 2,
+      "max": 12,
+      "def": 6.7,
+      "step": 0.01,
+      "unit": "Hz"
+    },
+    {
+      "id": "inertia",
+      "label": "Inertie",
+      "min": 0,
+      "max": 3,
+      "def": 1,
+      "step": 0.01
+    },
+    {
+      "id": "balance",
+      "label": "Équilibre",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "width",
+      "label": "Micros",
+      "min": 0,
+      "max": 1,
+      "def": 0.6,
+      "step": 0.01
+    },
+    {
+      "id": "doppler",
+      "label": "Doppler",
+      "min": 0,
+      "max": 2,
+      "def": 1,
+      "step": 0.01
+    },
+    {
+      "id": "tuning",
+      "label": "Accord",
+      "min": -100,
+      "max": 100,
+      "def": 0,
+      "step": 1,
+      "unit": "ct"
+    },
+    {
+      "id": "midi",
+      "label": "MIDI",
+      "min": 0,
+      "max": 16777215,
+      "def": 0,
+      "step": 1,
+      "midi": true
+    }
+  ],
+  "snapshotField": {
+    "still": [
+      "perc",
+      "perc_vol",
+      "perc_fast",
+      "perc_harm",
+      "vibrato",
+      "rotor"
+    ],
+    "out": [],
+    "keep": []
+  },
+  "ui": {
+    "sections": [
+      {
+        "label": "Tirettes",
+        "faders": true,
+        "view": {
+          "type": "organ",
+          "b1": "bar1",
+          "b2": "bar2",
+          "b3": "bar3",
+          "b4": "bar4",
+          "b5": "bar5",
+          "b6": "bar6",
+          "b7": "bar7",
+          "b8": "bar8",
+          "b9": "bar9"
+        },
+        "params": [
+          {
+            "id": "bar1",
+            "tag": "amber"
+          },
+          {
+            "id": "bar2",
+            "tag": "amber"
+          },
+          "bar3",
+          "bar4",
+          "bar5",
+          "bar6",
+          "bar7",
+          "bar8",
+          "bar9"
+        ]
+      },
+      {
+        "label": "Percussion",
+        "params": [
+          {
+            "id": "perc",
+            "label": "On"
+          },
+          "perc_vol",
+          "perc_fast",
+          "perc_harm"
+        ]
+      },
+      {
+        "label": "Clavier",
+        "params": [
+          "click",
+          "leak"
+        ]
+      },
+      {
+        "label": "Vibrato",
+        "params": [
+          {
+            "id": "vibrato",
+            "label": ""
+          }
+        ]
+      },
+      {
+        "label": "Ampli",
+        "params": [
+          "swell",
+          "drive"
+        ]
+      },
+      {
+        "label": "Cabine tournante",
+        "view": {
+          "type": "rotary",
+          "f": "width",
+          "b": "balance"
+        },
+        "params": [
+          {
+            "id": "rotor",
+            "label": ""
+          },
+          "slow",
+          "fast",
+          "inertia",
+          "balance",
+          "width",
+          "doppler"
+        ]
+      },
+      {
+        "label": "",
+        "params": [
+          "tuning"
+        ]
+      }
+    ]
+  },
+  "provenance": {
+    "tool": "cpp",
+    "origin": "upstream",
+    "upstream": "https://github.com/pteichman/roto",
+    "license": "mit",
+    "author": "Peter Teichman (roto)",
+    "notes": "Its wheels, wiring and tapering; the synthesis, percussion, vibrato and cabinet are ours."
+  }
+}

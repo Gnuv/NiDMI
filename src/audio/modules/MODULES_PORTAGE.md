@@ -165,7 +165,8 @@ muet jusqu'à ce que `idle()` ait fait le reste.
    formule du moteur, et sa poignée règle les deux réglages qu'il montre ; leurs boutons restent à côté (CC, automation).
 6. **Les couleurs du panneau** : sur le nom du réglage quand l'original colore ses noms (Mutable), sur le bandeau de la section
    quand il colore ses sections (Juno, Prophet VS, CZ). Pas de couleur inventée : Rings et Plaits n'en ont pas.
-7. **Des curseurs** (`faders`) quand l'appareil en a, comme le Juno ; des boutons sinon. C'est un choix par moteur.
+7. **Des curseurs** (`faders`) quand l'appareil en a, comme le Juno ; des boutons sinon. C'est un choix par moteur, ou par section
+   (`"faders": true` dans une section : les tirettes de l'orgue).
 8. **La fiche** : un lien « Documentation » vers le manuel quand il existe ; le crédit à part, en texte.
 
 Comment on l'écrit, dans `ui` (la forme de `PROC_UI`, js/constants.js de l'app) :
