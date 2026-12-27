@@ -1,0 +1,200 @@
+{
+  "id": "tb-303",
+  "label": "TB-303",
+  "role": "inst",
+  "family": "subtractive",
+  "external": true,
+  "kind": "cpp",
+  "class": "Tb303",
+  "header": "Tb303.h",
+  "prefix": "tb",
+  "inputs": 0,
+  "outputs": 1,
+  "voices": {
+    "def": 1,
+    "max": 1
+  },
+  "params": [
+    {
+      "id": "wave",
+      "label": "Waveform",
+      "min": 0,
+      "max": 1,
+      "def": 0,
+      "step": 0.01
+    },
+    {
+      "id": "tuning",
+      "label": "Tuning",
+      "min": -500,
+      "max": 500,
+      "def": 0,
+      "step": 1,
+      "unit": "ct"
+    },
+    {
+      "id": "cutoff",
+      "label": "Cut Off Freq",
+      "min": 314,
+      "max": 2394,
+      "def": 700,
+      "step": 1,
+      "unit": "Hz",
+      "scale": "log"
+    },
+    {
+      "id": "resonance",
+      "label": "Resonance",
+      "min": 0.0,
+      "max": 1.0,
+      "def": 0.75,
+      "step": 0.01
+    },
+    {
+      "id": "env_mod",
+      "label": "Env Mod",
+      "min": 0.0,
+      "max": 1.0,
+      "def": 0.45,
+      "step": 0.01
+    },
+    {
+      "id": "decay",
+      "label": "Decay",
+      "min": 200,
+      "max": 2000,
+      "def": 500,
+      "step": 1,
+      "unit": "ms",
+      "scale": "log"
+    },
+    {
+      "id": "accent",
+      "label": "Accent",
+      "min": 0.0,
+      "max": 1.0,
+      "def": 0.6,
+      "step": 0.01
+    },
+    {
+      "id": "accent_at",
+      "label": "Vélocité min.",
+      "min": 1,
+      "max": 127,
+      "def": 110,
+      "step": 1
+    },
+    {
+      "id": "accent_decay",
+      "label": "Déclin",
+      "min": 30,
+      "max": 2000,
+      "def": 200,
+      "step": 1,
+      "unit": "ms",
+      "scale": "log"
+    },
+    {
+      "id": "amp_decay",
+      "label": "Déclin",
+      "min": 30,
+      "max": 6000,
+      "def": 1230,
+      "step": 1,
+      "unit": "ms",
+      "scale": "log"
+    },
+    {
+      "id": "slide",
+      "label": "Slide",
+      "min": 0,
+      "max": 500,
+      "def": 60,
+      "step": 1,
+      "unit": "ms"
+    },
+    {
+      "id": "midi",
+      "label": "MIDI",
+      "min": 0,
+      "max": 16777215,
+      "def": 0,
+      "step": 1,
+      "midi": true
+    }
+  ],
+  "snapshotField": {
+    "still": [
+      "amp_decay"
+    ],
+    "out": [
+      "midi"
+    ]
+  },
+  "ui": {
+    "sections": [
+      {
+        "label": "",
+        "view": {
+          "type": "acid",
+          "f": "wave"
+        },
+        "params": [
+          "wave",
+          "tuning"
+        ]
+      },
+      {
+        "label": "",
+        "view": {
+          "type": "filter",
+          "f": "cutoff",
+          "q": "resonance",
+          "res": true
+        },
+        "params": [
+          "cutoff",
+          "resonance"
+        ]
+      },
+      {
+        "label": "",
+        "view": {
+          "type": "fall",
+          "f": "decay",
+          "q": "env_mod"
+        },
+        "params": [
+          "env_mod",
+          "decay"
+        ]
+      },
+      {
+        "label": "Accent",
+        "params": [
+          {
+            "id": "accent",
+            "label": "Quantité"
+          },
+          "accent_decay",
+          "accent_at"
+        ]
+      },
+      {
+        "label": "Ampli",
+        "params": [
+          "amp_decay",
+          "slide"
+        ]
+      }
+    ]
+  },
+  "provenance": {
+    "tool": "port",
+    "origin": "upstream",
+    "upstream": "https://github.com/RobinSchmidt/Open303",
+    "license": "mit",
+    "author": "Robin Schmidt (Open303)",
+    "notes": "Single precision, a corrected saw in place of the wavetables, half-band decimation."
+  }
+}
