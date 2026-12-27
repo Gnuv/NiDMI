@@ -1,0 +1,361 @@
+{
+  "id": "winds",
+  "label": "Vents",
+  "role": "inst",
+  "family": "physical-modeling",
+  "external": true,
+  "kind": "cpp",
+  "class": "Winds",
+  "header": "Winds.h",
+  "sources": [],
+  "prefix": "wnd",
+  "inputs": 0,
+  "outputs": 1,
+  "voices": {
+    "def": 2,
+    "max": 4
+  },
+  "params": [
+    {
+      "id": "model",
+      "label": "Instrument",
+      "min": 0,
+      "max": 5,
+      "def": 0,
+      "step": 1,
+      "options": [
+        {
+          "label": "Clarinette",
+          "family": "Anche"
+        },
+        {
+          "label": "Clarinette percée",
+          "family": "Anche"
+        },
+        {
+          "label": "Saxophone",
+          "family": "Anche"
+        },
+        {
+          "label": "Flûte",
+          "family": "Air et lèvres"
+        },
+        {
+          "label": "Cuivre",
+          "family": "Air et lèvres"
+        },
+        {
+          "label": "Bouteille",
+          "family": "Air et lèvres"
+        }
+      ]
+    },
+    {
+      "id": "breath",
+      "label": "Souffle",
+      "min": 0,
+      "max": 1,
+      "def": 0.6,
+      "step": 0.01
+    },
+    {
+      "id": "reed",
+      "label": "Embouchure",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "aperture",
+      "label": "Ouverture de l’anche",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "position",
+      "label": "Point de souffle",
+      "min": 0,
+      "max": 1,
+      "def": 0.2,
+      "step": 0.01
+    },
+    {
+      "id": "hole",
+      "label": "Trou latéral",
+      "min": 0,
+      "max": 1,
+      "def": 0,
+      "step": 0.01
+    },
+    {
+      "id": "vent",
+      "label": "Clé d’octave",
+      "min": 0,
+      "max": 1,
+      "def": 0,
+      "step": 0.01
+    },
+    {
+      "id": "noise",
+      "label": "Bruit du souffle",
+      "min": 0,
+      "max": 1,
+      "def": 0.35,
+      "step": 0.01
+    },
+    {
+      "id": "vib",
+      "label": "Vibrato",
+      "min": 0,
+      "max": 1,
+      "def": 0.1,
+      "step": 0.01
+    },
+    {
+      "id": "vibrate",
+      "label": "Vitesse du vibrato",
+      "min": 0.1,
+      "max": 12,
+      "def": 5.7,
+      "step": 0.01,
+      "unit": "Hz"
+    },
+    {
+      "id": "rise",
+      "label": "Montée",
+      "min": 0,
+      "max": 2,
+      "def": 0.04,
+      "step": 0.01,
+      "unit": "s"
+    },
+    {
+      "id": "release",
+      "label": "Relâchement",
+      "min": 0,
+      "max": 2,
+      "def": 0.08,
+      "step": 0.01,
+      "unit": "s"
+    },
+    {
+      "id": "tune",
+      "label": "Hauteur",
+      "min": -24,
+      "max": 24,
+      "def": 0,
+      "step": 0.01,
+      "unit": "st"
+    },
+    {
+      "id": "velocity",
+      "label": "Vélocité",
+      "min": 0,
+      "max": 1,
+      "def": 0.7,
+      "step": 0.01
+    },
+    {
+      "id": "pressure",
+      "label": "Pression",
+      "min": 0,
+      "max": 1,
+      "def": 0,
+      "step": 0.01
+    },
+    {
+      "id": "bend",
+      "label": "Pitch bend",
+      "min": -1,
+      "max": 1,
+      "def": 0,
+      "step": 0.01
+    },
+    {
+      "id": "bendrange",
+      "label": "Étendue du pitch bend",
+      "min": 0,
+      "max": 24,
+      "def": 2,
+      "step": 1,
+      "unit": "st"
+    }
+  ],
+  "snapshotField": {
+    "still": [
+      "model"
+    ],
+    "out": [],
+    "keep": [
+      "model"
+    ]
+  },
+  "ui": {
+    "sections": [
+      {
+        "label": "",
+        "view": {
+          "type": "winds",
+          "f": "reed",
+          "q": "breath",
+          "m": "model",
+          "a": "aperture",
+          "t": "position",
+          "c": "hole",
+          "b": "vent"
+        },
+        "params": [
+          {
+            "id": "model",
+            "label": "",
+            "w": 112
+          }
+        ]
+      },
+      {
+        "label": "Anche",
+        "when": {
+          "model": [
+            0,
+            1,
+            2
+          ]
+        },
+        "params": [
+          {
+            "id": "reed",
+            "label": "Rigidité"
+          },
+          {
+            "id": "aperture",
+            "label": "Ouverture"
+          }
+        ]
+      },
+      {
+        "label": "Trous",
+        "when": {
+          "model": [
+            1
+          ]
+        },
+        "params": [
+          {
+            "id": "hole",
+            "label": "Trou"
+          },
+          {
+            "id": "vent",
+            "label": "Octave"
+          }
+        ]
+      },
+      {
+        "label": "",
+        "when": {
+          "model": [
+            2
+          ]
+        },
+        "params": [
+          {
+            "id": "position",
+            "label": "Position"
+          }
+        ]
+      },
+      {
+        "label": "",
+        "when": {
+          "model": [
+            3
+          ]
+        },
+        "params": [
+          {
+            "id": "reed",
+            "label": "Jet"
+          }
+        ]
+      },
+      {
+        "label": "",
+        "when": {
+          "model": [
+            4
+          ]
+        },
+        "params": [
+          {
+            "id": "reed",
+            "label": "Lèvres"
+          }
+        ]
+      },
+      {
+        "label": "Souffle",
+        "params": [
+          {
+            "id": "breath",
+            "label": "Force"
+          },
+          {
+            "id": "noise",
+            "label": "Bruit"
+          },
+          {
+            "id": "rise",
+            "label": "Montée"
+          },
+          {
+            "id": "release",
+            "label": "Relâch."
+          },
+          "velocity",
+          "pressure"
+        ]
+      },
+      {
+        "label": "Vibrato",
+        "params": [
+          {
+            "id": "vib",
+            "label": "Prof."
+          },
+          {
+            "id": "vibrate",
+            "label": "Vitesse"
+          }
+        ]
+      },
+      {
+        "label": "",
+        "params": [
+          "tune"
+        ]
+      },
+      {
+        "label": "Jeu",
+        "params": [
+          "bend",
+          {
+            "id": "bendrange",
+            "label": "Étendue"
+          }
+        ]
+      }
+    ]
+  },
+  "provenance": {
+    "tool": "cpp",
+    "origin": "upstream",
+    "upstream": "https://github.com/thestk/stk",
+    "upstreamModule": "Clarinet, BlowHole, Saxofony, Flute, Brass, BlowBotl",
+    "license": "mit",
+    "author": "Perry R. Cook, Gary P. Scavone",
+    "notes": "In single precision, tuned for the rate; the numbers of the brass are ours: those of STK speak only from C5 up."
+  }
+}

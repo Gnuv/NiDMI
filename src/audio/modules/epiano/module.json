@@ -1,0 +1,240 @@
+{
+  "id": "epiano",
+  "label": "Pianos FM",
+  "role": "inst",
+  "family": "fm-pm-pd",
+  "external": true,
+  "kind": "cpp",
+  "class": "EPiano",
+  "header": "EPiano.h",
+  "sources": [],
+  "prefix": "epn",
+  "inputs": 0,
+  "outputs": 1,
+  "voices": {
+    "def": 6,
+    "max": 8
+  },
+  "params": [
+    {
+      "id": "model",
+      "label": "Instrument",
+      "min": 0,
+      "max": 5,
+      "def": 0,
+      "step": 1,
+      "options": [
+        {
+          "label": "Rhodes",
+          "family": "Claviers"
+        },
+        {
+          "label": "Wurlitzer",
+          "family": "Claviers"
+        },
+        {
+          "label": "Orgue",
+          "family": "Claviers"
+        },
+        {
+          "label": "Cloches tubulaires",
+          "family": "Autres"
+        },
+        {
+          "label": "Flûte percussive",
+          "family": "Autres"
+        },
+        {
+          "label": "Guitare saturée",
+          "family": "Autres"
+        }
+      ]
+    },
+    {
+      "id": "index",
+      "label": "Modulation",
+      "min": 0,
+      "max": 2,
+      "def": 1,
+      "step": 0.01
+    },
+    {
+      "id": "mix",
+      "label": "Mélange",
+      "min": 0,
+      "max": 1,
+      "def": 1,
+      "step": 0.01
+    },
+    {
+      "id": "feedback",
+      "label": "Retour",
+      "min": 0,
+      "max": 2,
+      "def": 1,
+      "step": 0.01
+    },
+    {
+      "id": "decay",
+      "label": "Déclin",
+      "min": 0.1,
+      "max": 8,
+      "def": 1,
+      "step": 0.01,
+      "unit": "×",
+      "scale": "log"
+    },
+    {
+      "id": "release",
+      "label": "Relâchement",
+      "min": 0.2,
+      "max": 50,
+      "def": 2,
+      "step": 0.01,
+      "unit": "×",
+      "scale": "log"
+    },
+    {
+      "id": "trem",
+      "label": "Trémolo",
+      "min": 0,
+      "max": 1,
+      "def": 0,
+      "step": 0.01
+    },
+    {
+      "id": "tremrate",
+      "label": "Vitesse du trémolo",
+      "min": 0.1,
+      "max": 12,
+      "def": 6,
+      "step": 0.01,
+      "unit": "Hz"
+    },
+    {
+      "id": "tune",
+      "label": "Hauteur",
+      "min": -24,
+      "max": 24,
+      "def": 0,
+      "step": 0.01,
+      "unit": "st"
+    },
+    {
+      "id": "velocity",
+      "label": "Vélocité",
+      "min": 0,
+      "max": 1,
+      "def": 0.7,
+      "step": 0.01
+    },
+    {
+      "id": "pressure",
+      "label": "Pression",
+      "min": 0,
+      "max": 1,
+      "def": 0,
+      "step": 0.01
+    },
+    {
+      "id": "bend",
+      "label": "Pitch bend",
+      "min": -1,
+      "max": 1,
+      "def": 0,
+      "step": 0.01
+    },
+    {
+      "id": "bendrange",
+      "label": "Étendue du pitch bend",
+      "min": 0,
+      "max": 24,
+      "def": 2,
+      "step": 1,
+      "unit": "st"
+    }
+  ],
+  "snapshotField": {
+    "still": [
+      "model"
+    ],
+    "out": [],
+    "keep": [
+      "model"
+    ]
+  },
+  "ui": {
+    "sections": [
+      {
+        "label": "",
+        "view": {
+          "type": "epiano",
+          "f": "index",
+          "q": "mix",
+          "m": "model",
+          "c": "feedback"
+        },
+        "params": [
+          {
+            "id": "model",
+            "label": "",
+            "w": 112
+          },
+          "index",
+          "mix",
+          "feedback"
+        ]
+      },
+      {
+        "label": "Durées",
+        "params": [
+          "decay",
+          {
+            "id": "release",
+            "label": "Relâch."
+          }
+        ]
+      },
+      {
+        "label": "Trémolo",
+        "params": [
+          {
+            "id": "trem",
+            "label": "Prof."
+          },
+          {
+            "id": "tremrate",
+            "label": "Vitesse"
+          }
+        ]
+      },
+      {
+        "label": "",
+        "params": [
+          "velocity",
+          "pressure",
+          "tune"
+        ]
+      },
+      {
+        "label": "Jeu",
+        "params": [
+          "bend",
+          {
+            "id": "bendrange",
+            "label": "Étendue"
+          }
+        ]
+      }
+    ]
+  },
+  "provenance": {
+    "tool": "cpp",
+    "origin": "upstream",
+    "upstream": "https://github.com/thestk/stk",
+    "upstreamModule": "Rhodey, Wurley, BeeThree, TubeBell, PercFlut, HevyMetl",
+    "license": "mit",
+    "author": "Perry R. Cook, Gary P. Scavone",
+    "notes": "In single precision; the percussive flute is brought back to the note asked for."
+  }
+}

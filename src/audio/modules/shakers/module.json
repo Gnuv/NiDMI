@@ -1,0 +1,308 @@
+{
+  "id": "shakers",
+  "label": "Secoués",
+  "role": "inst",
+  "family": "percussion",
+  "external": true,
+  "kind": "cpp",
+  "class": "Shakers",
+  "header": "Shakers.h",
+  "sources": [],
+  "prefix": "shk",
+  "inputs": 0,
+  "outputs": 1,
+  "voices": {
+    "def": 4,
+    "max": 8
+  },
+  "params": [
+    {
+      "id": "model",
+      "label": "Objet",
+      "min": 0,
+      "max": 22,
+      "def": 0,
+      "step": 1,
+      "options": [
+        {
+          "label": "Maracas",
+          "family": "Secoués"
+        },
+        {
+          "label": "Cabasa",
+          "family": "Secoués"
+        },
+        {
+          "label": "Shékéré",
+          "family": "Secoués"
+        },
+        {
+          "label": "Tambourin",
+          "family": "Secoués"
+        },
+        {
+          "label": "Grelots",
+          "family": "Secoués"
+        },
+        {
+          "label": "Carillon de bambou",
+          "family": "Secoués"
+        },
+        {
+          "label": "Papier de verre",
+          "family": "Bruits"
+        },
+        {
+          "label": "Canette",
+          "family": "Bruits"
+        },
+        {
+          "label": "Brindilles",
+          "family": "Bruits"
+        },
+        {
+          "label": "Neige",
+          "family": "Bruits"
+        },
+        {
+          "label": "Gros gravier",
+          "family": "Bruits"
+        },
+        {
+          "label": "Petit gravier",
+          "family": "Bruits"
+        },
+        {
+          "label": "Tasse",
+          "family": "Tasse et pièces"
+        },
+        {
+          "label": "Un penny",
+          "family": "Tasse et pièces"
+        },
+        {
+          "label": "Un nickel",
+          "family": "Tasse et pièces"
+        },
+        {
+          "label": "Un dime",
+          "family": "Tasse et pièces"
+        },
+        {
+          "label": "Un quarter",
+          "family": "Tasse et pièces"
+        },
+        {
+          "label": "Un franc",
+          "family": "Tasse et pièces"
+        },
+        {
+          "label": "Un peso",
+          "family": "Tasse et pièces"
+        },
+        {
+          "label": "Güiro",
+          "family": "Raclés"
+        },
+        {
+          "label": "Clé à cliquet",
+          "family": "Raclés"
+        },
+        {
+          "label": "Gouttes d’eau",
+          "family": "Eau et bambou"
+        },
+        {
+          "label": "Angklung",
+          "family": "Eau et bambou"
+        }
+      ]
+    },
+    {
+      "id": "beans",
+      "label": "Nombre de grains",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "decay",
+      "label": "Déclin",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "shake",
+      "label": "Secousses tenues",
+      "min": 0,
+      "max": 16,
+      "def": 0,
+      "step": 0.01,
+      "unit": "Hz"
+    },
+    {
+      "id": "teeth",
+      "label": "Crans",
+      "min": 1,
+      "max": 60,
+      "def": 16,
+      "step": 1
+    },
+    {
+      "id": "tune",
+      "label": "Hauteur",
+      "min": -24,
+      "max": 24,
+      "def": 0,
+      "step": 0.01,
+      "unit": "st"
+    },
+    {
+      "id": "track",
+      "label": "Suivi du clavier",
+      "min": 0,
+      "max": 1,
+      "def": 0,
+      "step": 0.01
+    },
+    {
+      "id": "choke",
+      "label": "Étouffer au relâché",
+      "min": 0,
+      "max": 1,
+      "def": 0,
+      "step": 1
+    },
+    {
+      "id": "velocity",
+      "label": "Vélocité",
+      "min": 0,
+      "max": 1,
+      "def": 0.7,
+      "step": 0.01
+    },
+    {
+      "id": "pressure",
+      "label": "Pression",
+      "min": 0,
+      "max": 1,
+      "def": 0,
+      "step": 0.01
+    }
+  ],
+  "snapshotField": {
+    "still": [
+      "model",
+      "choke"
+    ],
+    "out": [],
+    "keep": [
+      "model"
+    ]
+  },
+  "ui": {
+    "sections": [
+      {
+        "label": "",
+        "view": {
+          "type": "shakers",
+          "f": "beans",
+          "q": "decay",
+          "m": "model",
+          "c": "teeth"
+        },
+        "params": [
+          {
+            "id": "model",
+            "label": "",
+            "w": 124
+          },
+          {
+            "id": "beans",
+            "label": "Grains"
+          }
+        ]
+      },
+      {
+        "label": "",
+        "when": {
+          "model": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11,
+            12,
+            13,
+            14,
+            15,
+            16,
+            17,
+            18,
+            21,
+            22
+          ]
+        },
+        "params": [
+          "decay"
+        ]
+      },
+      {
+        "label": "",
+        "when": {
+          "model": [
+            19,
+            20
+          ]
+        },
+        "params": [
+          "teeth"
+        ]
+      },
+      {
+        "label": "",
+        "params": [
+          {
+            "id": "shake",
+            "label": "Secousses"
+          },
+          {
+            "id": "choke",
+            "label": "Étouffer"
+          }
+        ]
+      },
+      {
+        "label": "",
+        "params": [
+          "tune",
+          {
+            "id": "track",
+            "label": "Suivi"
+          },
+          "velocity",
+          "pressure"
+        ]
+      }
+    ]
+  },
+  "provenance": {
+    "tool": "cpp",
+    "origin": "upstream",
+    "upstream": "https://github.com/thestk/stk",
+    "upstreamModule": "Shakers",
+    "license": "mit",
+    "author": "Perry R. Cook, Gary P. Scavone",
+    "notes": "In single precision, its decays kept at any rate; the menu chooses the object, no longer the note."
+  }
+}

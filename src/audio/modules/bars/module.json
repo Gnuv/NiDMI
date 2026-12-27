@@ -1,0 +1,348 @@
+{
+  "id": "bars",
+  "label": "Lames et bols",
+  "role": "inst",
+  "family": "physical-modeling",
+  "external": true,
+  "kind": "cpp",
+  "class": "Bars",
+  "header": "Bars.h",
+  "sources": [],
+  "prefix": "brs",
+  "inputs": 0,
+  "outputs": 1,
+  "voices": {
+    "def": 4,
+    "max": 8
+  },
+  "params": [
+    {
+      "id": "model",
+      "label": "Objet",
+      "min": 0,
+      "max": 12,
+      "def": 0,
+      "step": 1,
+      "options": [
+        {
+          "label": "Marimba",
+          "family": "Frappés"
+        },
+        {
+          "label": "Vibraphone",
+          "family": "Frappés"
+        },
+        {
+          "label": "Agogô",
+          "family": "Frappés"
+        },
+        {
+          "label": "Bois",
+          "family": "Frappés"
+        },
+        {
+          "label": "Résonant",
+          "family": "Frappés"
+        },
+        {
+          "label": "Bois creux",
+          "family": "Frappés"
+        },
+        {
+          "label": "Battements",
+          "family": "Frappés"
+        },
+        {
+          "label": "Deux fixes",
+          "family": "Frappés"
+        },
+        {
+          "label": "Amas",
+          "family": "Frappés"
+        },
+        {
+          "label": "Barre droite",
+          "family": "À l’archet aussi"
+        },
+        {
+          "label": "Barre accordée",
+          "family": "À l’archet aussi"
+        },
+        {
+          "label": "Verre",
+          "family": "À l’archet aussi"
+        },
+        {
+          "label": "Bol tibétain",
+          "family": "À l’archet aussi"
+        }
+      ]
+    },
+    {
+      "id": "hard",
+      "label": "Dureté de la baguette",
+      "min": 0,
+      "max": 1,
+      "def": 0.43,
+      "step": 0.01
+    },
+    {
+      "id": "pos",
+      "label": "Point de frappe",
+      "min": 0,
+      "max": 1,
+      "def": 0.45,
+      "step": 0.01
+    },
+    {
+      "id": "stick",
+      "label": "Bruit de la baguette",
+      "min": 0,
+      "max": 1,
+      "def": 0.09,
+      "step": 0.01
+    },
+    {
+      "id": "bow",
+      "label": "Archet",
+      "min": 0,
+      "max": 1,
+      "def": 0,
+      "step": 1
+    },
+    {
+      "id": "force",
+      "label": "Pression de l’archet",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "inertia",
+      "label": "Inertie",
+      "min": 0,
+      "max": 1,
+      "def": 0,
+      "step": 0.01
+    },
+    {
+      "id": "rise",
+      "label": "Montée",
+      "min": 0,
+      "max": 2,
+      "def": 0.1,
+      "step": 0.01,
+      "unit": "s"
+    },
+    {
+      "id": "decay",
+      "label": "Déclin",
+      "min": 0,
+      "max": 1,
+      "def": 0.71,
+      "step": 0.01
+    },
+    {
+      "id": "release",
+      "label": "Relâchement",
+      "min": 0,
+      "max": 8,
+      "def": 0.4,
+      "step": 0.01,
+      "unit": "s"
+    },
+    {
+      "id": "trem",
+      "label": "Trémolo",
+      "min": 0,
+      "max": 1,
+      "def": 0,
+      "step": 0.01
+    },
+    {
+      "id": "tremrate",
+      "label": "Vitesse du trémolo",
+      "min": 0.1,
+      "max": 12,
+      "def": 6,
+      "step": 0.01,
+      "unit": "Hz"
+    },
+    {
+      "id": "tune",
+      "label": "Hauteur",
+      "min": -24,
+      "max": 24,
+      "def": 0,
+      "step": 0.01,
+      "unit": "st"
+    },
+    {
+      "id": "velocity",
+      "label": "Vélocité",
+      "min": 0,
+      "max": 1,
+      "def": 0.7,
+      "step": 0.01
+    },
+    {
+      "id": "pressure",
+      "label": "Pression",
+      "min": 0,
+      "max": 1,
+      "def": 0,
+      "step": 0.01
+    },
+    {
+      "id": "bend",
+      "label": "Pitch bend",
+      "min": -1,
+      "max": 1,
+      "def": 0,
+      "step": 0.01
+    },
+    {
+      "id": "bendrange",
+      "label": "Étendue du pitch bend",
+      "min": 0,
+      "max": 24,
+      "def": 2,
+      "step": 1,
+      "unit": "st"
+    }
+  ],
+  "snapshotField": {
+    "still": [
+      "model",
+      "bow"
+    ],
+    "out": [],
+    "keep": [
+      "model",
+      "bow"
+    ]
+  },
+  "ui": {
+    "sections": [
+      {
+        "label": "",
+        "view": {
+          "type": "bars",
+          "f": "pos",
+          "q": "decay",
+          "m": "model",
+          "b": "bow"
+        },
+        "params": [
+          {
+            "id": "model",
+            "label": "",
+            "w": 112
+          }
+        ]
+      },
+      {
+        "label": "Baguette",
+        "when": {
+          "model": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8
+          ]
+        },
+        "params": [
+          {
+            "id": "hard",
+            "label": "Dureté"
+          },
+          {
+            "id": "pos",
+            "label": "Position"
+          },
+          {
+            "id": "stick",
+            "label": "Bruit"
+          }
+        ]
+      },
+      {
+        "label": "Archet",
+        "when": {
+          "model": [
+            9,
+            10,
+            11,
+            12
+          ]
+        },
+        "params": [
+          {
+            "id": "bow",
+            "label": ""
+          },
+          {
+            "id": "force",
+            "label": "Force"
+          },
+          "inertia",
+          {
+            "id": "rise",
+            "label": "Montée"
+          },
+          "pressure"
+        ]
+      },
+      {
+        "label": "",
+        "params": [
+          "decay",
+          {
+            "id": "release",
+            "label": "Relâch."
+          },
+          "velocity",
+          "tune"
+        ]
+      },
+      {
+        "label": "Trémolo",
+        "params": [
+          {
+            "id": "trem",
+            "label": "Prof."
+          },
+          {
+            "id": "tremrate",
+            "label": "Vitesse"
+          }
+        ]
+      },
+      {
+        "label": "Jeu",
+        "params": [
+          "bend",
+          {
+            "id": "bendrange",
+            "label": "Étendue"
+          }
+        ]
+      }
+    ]
+  },
+  "provenance": {
+    "tool": "cpp",
+    "origin": "upstream",
+    "upstream": "https://github.com/thestk/stk",
+    "upstreamModule": "ModalBar, BandedWG",
+    "license": "mit",
+    "author": "Perry R. Cook, Gary P. Scavone",
+    "notes": "In single precision, its decays kept at any rate; the round trips of BandedWG are one sample shorter, which tunes them."
+  }
+}

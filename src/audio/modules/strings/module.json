@@ -1,0 +1,382 @@
+{
+  "id": "strings",
+  "label": "Cordes",
+  "role": "inst",
+  "family": "physical-modeling",
+  "external": true,
+  "kind": "cpp",
+  "class": "Strings",
+  "header": "Stringed.h",
+  "sources": [],
+  "prefix": "stg",
+  "inputs": 0,
+  "outputs": 1,
+  "voices": {
+    "def": 4,
+    "max": 8
+  },
+  "params": [
+    {
+      "id": "model",
+      "label": "Corde",
+      "min": 0,
+      "max": 5,
+      "def": 0,
+      "step": 1,
+      "options": [
+        {
+          "label": "Pincée",
+          "family": "Pincées"
+        },
+        {
+          "label": "Raide",
+          "family": "Pincées"
+        },
+        {
+          "label": "Guitare",
+          "family": "Pincées"
+        },
+        {
+          "label": "Mandoline",
+          "family": "Pincées"
+        },
+        {
+          "label": "Sitar",
+          "family": "Pincées"
+        },
+        {
+          "label": "Archet",
+          "family": "Frottée"
+        }
+      ]
+    },
+    {
+      "id": "pos",
+      "label": "Point d’attaque",
+      "min": 0,
+      "max": 1,
+      "def": 0.4,
+      "step": 0.01
+    },
+    {
+      "id": "damp",
+      "label": "Tenue",
+      "min": 0,
+      "max": 1,
+      "def": 0.83,
+      "step": 0.01
+    },
+    {
+      "id": "stiff",
+      "label": "Raideur",
+      "min": 0,
+      "max": 1,
+      "def": 0.1,
+      "step": 0.01
+    },
+    {
+      "id": "pick",
+      "label": "Dureté du plectre",
+      "min": 0,
+      "max": 1,
+      "def": 0.2,
+      "step": 0.01
+    },
+    {
+      "id": "detune",
+      "label": "Désaccord de la paire",
+      "min": 0,
+      "max": 1,
+      "def": 0.05,
+      "step": 0.01
+    },
+    {
+      "id": "body",
+      "label": "Taille du corps",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "mic",
+      "label": "Prise de son",
+      "min": 0,
+      "max": 11,
+      "def": 0,
+      "step": 1,
+      "options": [
+        "Prise 1",
+        "Prise 2",
+        "Prise 3",
+        "Prise 4",
+        "Prise 5",
+        "Prise 6",
+        "Prise 7",
+        "Prise 8",
+        "Prise 9",
+        "Prise 10",
+        "Prise 11",
+        "Prise 12"
+      ]
+    },
+    {
+      "id": "force",
+      "label": "Pression de l’archet",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "vib",
+      "label": "Vibrato",
+      "min": 0,
+      "max": 1,
+      "def": 0,
+      "step": 0.01
+    },
+    {
+      "id": "vibrate",
+      "label": "Vitesse du vibrato",
+      "min": 0.1,
+      "max": 12,
+      "def": 5.7,
+      "step": 0.01,
+      "unit": "Hz"
+    },
+    {
+      "id": "rise",
+      "label": "Montée",
+      "min": 0,
+      "max": 2,
+      "def": 0.08,
+      "step": 0.01,
+      "unit": "s"
+    },
+    {
+      "id": "release",
+      "label": "Relâchement",
+      "min": 0,
+      "max": 8,
+      "def": 0.2,
+      "step": 0.01,
+      "unit": "s"
+    },
+    {
+      "id": "tune",
+      "label": "Hauteur",
+      "min": -24,
+      "max": 24,
+      "def": 0,
+      "step": 0.01,
+      "unit": "st"
+    },
+    {
+      "id": "velocity",
+      "label": "Vélocité",
+      "min": 0,
+      "max": 1,
+      "def": 0.7,
+      "step": 0.01
+    },
+    {
+      "id": "pressure",
+      "label": "Pression",
+      "min": 0,
+      "max": 1,
+      "def": 0,
+      "step": 0.01
+    },
+    {
+      "id": "bend",
+      "label": "Pitch bend",
+      "min": -1,
+      "max": 1,
+      "def": 0,
+      "step": 0.01
+    },
+    {
+      "id": "bendrange",
+      "label": "Étendue du pitch bend",
+      "min": 0,
+      "max": 24,
+      "def": 2,
+      "step": 1,
+      "unit": "st"
+    }
+  ],
+  "snapshotField": {
+    "still": [
+      "model",
+      "mic"
+    ],
+    "out": [],
+    "keep": [
+      "model",
+      "mic"
+    ]
+  },
+  "ui": {
+    "sections": [
+      {
+        "label": "",
+        "view": {
+          "type": "strings",
+          "f": "pos",
+          "q": "damp",
+          "m": "model",
+          "c": "force"
+        },
+        "params": [
+          {
+            "id": "model",
+            "label": "",
+            "w": 100
+          }
+        ]
+      },
+      {
+        "label": "",
+        "when": {
+          "model": [
+            1,
+            2,
+            3,
+            5
+          ]
+        },
+        "params": [
+          {
+            "id": "pos",
+            "label": "Position"
+          }
+        ]
+      },
+      {
+        "label": "",
+        "when": {
+          "model": [
+            0,
+            1,
+            2,
+            3,
+            4
+          ]
+        },
+        "params": [
+          "damp"
+        ]
+      },
+      {
+        "label": "",
+        "when": {
+          "model": [
+            1
+          ]
+        },
+        "params": [
+          "stiff"
+        ]
+      },
+      {
+        "label": "",
+        "when": {
+          "model": [
+            2
+          ]
+        },
+        "params": [
+          {
+            "id": "pick",
+            "label": "Plectre"
+          }
+        ]
+      },
+      {
+        "label": "Mandoline",
+        "when": {
+          "model": [
+            3
+          ]
+        },
+        "params": [
+          {
+            "id": "detune",
+            "label": "Désaccord"
+          },
+          {
+            "id": "body",
+            "label": "Corps"
+          },
+          {
+            "id": "mic",
+            "label": ""
+          }
+        ]
+      },
+      {
+        "label": "Archet",
+        "when": {
+          "model": [
+            5
+          ]
+        },
+        "params": [
+          {
+            "id": "force",
+            "label": "Force"
+          },
+          {
+            "id": "rise",
+            "label": "Montée"
+          },
+          "pressure"
+        ]
+      },
+      {
+        "label": "",
+        "params": [
+          {
+            "id": "release",
+            "label": "Relâch."
+          },
+          "velocity",
+          "tune"
+        ]
+      },
+      {
+        "label": "Vibrato",
+        "params": [
+          {
+            "id": "vib",
+            "label": "Prof."
+          },
+          {
+            "id": "vibrate",
+            "label": "Vitesse"
+          }
+        ]
+      },
+      {
+        "label": "Jeu",
+        "params": [
+          "bend",
+          {
+            "id": "bendrange",
+            "label": "Étendue"
+          }
+        ]
+      }
+    ]
+  },
+  "provenance": {
+    "tool": "cpp",
+    "origin": "upstream",
+    "upstream": "https://github.com/thestk/stk",
+    "upstreamModule": "Plucked, StifKarp, Guitar, Twang, Mandolin, Sitar, Bowed",
+    "license": "mit",
+    "author": "Perry R. Cook, Gary P. Scavone",
+    "notes": "In single precision, tuned for the rate; the strings of the guitar do not sound through one another."
+  }
+}

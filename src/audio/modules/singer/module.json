@@ -1,0 +1,391 @@
+{
+  "id": "singer",
+  "label": "Chanteur",
+  "role": "inst",
+  "family": "formant-voice",
+  "external": true,
+  "kind": "cpp",
+  "class": "Singer",
+  "header": "Singer.h",
+  "sources": [],
+  "prefix": "sng",
+  "inputs": 0,
+  "outputs": 1,
+  "voices": {
+    "def": 2,
+    "max": 4
+  },
+  "params": [
+    {
+      "id": "model",
+      "label": "Voix",
+      "min": 0,
+      "max": 1,
+      "def": 0,
+      "step": 1,
+      "options": [
+        "Formants",
+        "FM"
+      ]
+    },
+    {
+      "id": "phoneme",
+      "label": "Phonème",
+      "min": 0,
+      "max": 31,
+      "def": 4,
+      "step": 1,
+      "options": [
+        {
+          "label": "i",
+          "family": "Voyelles"
+        },
+        {
+          "label": "i bref",
+          "family": "Voyelles"
+        },
+        {
+          "label": "é",
+          "family": "Voyelles"
+        },
+        {
+          "label": "è",
+          "family": "Voyelles"
+        },
+        {
+          "label": "a",
+          "family": "Voyelles"
+        },
+        {
+          "label": "o ouvert",
+          "family": "Voyelles"
+        },
+        {
+          "label": "o",
+          "family": "Voyelles"
+        },
+        {
+          "label": "eu",
+          "family": "Voyelles"
+        },
+        {
+          "label": "ou bref",
+          "family": "Voyelles"
+        },
+        {
+          "label": "ou",
+          "family": "Voyelles"
+        },
+        {
+          "label": "r",
+          "family": "Liquides et nasales"
+        },
+        {
+          "label": "l",
+          "family": "Liquides et nasales"
+        },
+        {
+          "label": "m",
+          "family": "Liquides et nasales"
+        },
+        {
+          "label": "n",
+          "family": "Liquides et nasales"
+        },
+        {
+          "label": "n vélaire",
+          "family": "Liquides et nasales"
+        },
+        {
+          "label": "ng",
+          "family": "Liquides et nasales"
+        },
+        {
+          "label": "f",
+          "family": "Souffles"
+        },
+        {
+          "label": "s",
+          "family": "Souffles"
+        },
+        {
+          "label": "th",
+          "family": "Souffles"
+        },
+        {
+          "label": "ch",
+          "family": "Souffles"
+        },
+        {
+          "label": "kh",
+          "family": "Souffles"
+        },
+        {
+          "label": "hi",
+          "family": "Souffles"
+        },
+        {
+          "label": "hou",
+          "family": "Souffles"
+        },
+        {
+          "label": "ha",
+          "family": "Souffles"
+        },
+        {
+          "label": "b",
+          "family": "Consonnes sonores"
+        },
+        {
+          "label": "d",
+          "family": "Consonnes sonores"
+        },
+        {
+          "label": "j",
+          "family": "Consonnes sonores"
+        },
+        {
+          "label": "g",
+          "family": "Consonnes sonores"
+        },
+        {
+          "label": "v",
+          "family": "Consonnes sonores"
+        },
+        {
+          "label": "z",
+          "family": "Consonnes sonores"
+        },
+        {
+          "label": "th doux",
+          "family": "Consonnes sonores"
+        },
+        {
+          "label": "jh",
+          "family": "Consonnes sonores"
+        }
+      ]
+    },
+    {
+      "id": "size",
+      "label": "Taille",
+      "min": 0.6,
+      "max": 1.6,
+      "def": 1,
+      "step": 0.01,
+      "unit": "×"
+    },
+    {
+      "id": "glide",
+      "label": "Glissement",
+      "min": 0,
+      "max": 2,
+      "def": 0.12,
+      "step": 0.01,
+      "unit": "s"
+    },
+    {
+      "id": "breath",
+      "label": "Souffle",
+      "min": 0,
+      "max": 1,
+      "def": 0,
+      "step": 0.01
+    },
+    {
+      "id": "index",
+      "label": "Brillance",
+      "min": 0,
+      "max": 1,
+      "def": 0.8,
+      "step": 0.01
+    },
+    {
+      "id": "vib",
+      "label": "Vibrato",
+      "min": 0,
+      "max": 1,
+      "def": 0.1,
+      "step": 0.01
+    },
+    {
+      "id": "vibrate",
+      "label": "Vitesse du vibrato",
+      "min": 0.1,
+      "max": 12,
+      "def": 5.7,
+      "step": 0.01,
+      "unit": "Hz"
+    },
+    {
+      "id": "wander",
+      "label": "Instabilité",
+      "min": 0,
+      "max": 1,
+      "def": 0.1,
+      "step": 0.01
+    },
+    {
+      "id": "rise",
+      "label": "Montée",
+      "min": 0,
+      "max": 2,
+      "def": 0.06,
+      "step": 0.01,
+      "unit": "s"
+    },
+    {
+      "id": "release",
+      "label": "Relâchement",
+      "min": 0,
+      "max": 4,
+      "def": 0.15,
+      "step": 0.01,
+      "unit": "s"
+    },
+    {
+      "id": "tune",
+      "label": "Hauteur",
+      "min": -24,
+      "max": 24,
+      "def": 0,
+      "step": 0.01,
+      "unit": "st"
+    },
+    {
+      "id": "velocity",
+      "label": "Vélocité",
+      "min": 0,
+      "max": 1,
+      "def": 0.7,
+      "step": 0.01
+    },
+    {
+      "id": "pressure",
+      "label": "Pression",
+      "min": 0,
+      "max": 1,
+      "def": 0,
+      "step": 0.01
+    },
+    {
+      "id": "bend",
+      "label": "Pitch bend",
+      "min": -1,
+      "max": 1,
+      "def": 0,
+      "step": 0.01
+    },
+    {
+      "id": "bendrange",
+      "label": "Étendue du pitch bend",
+      "min": 0,
+      "max": 24,
+      "def": 2,
+      "step": 1,
+      "unit": "st"
+    }
+  ],
+  "snapshotField": {
+    "still": [
+      "model",
+      "phoneme"
+    ],
+    "out": [],
+    "keep": [
+      "model"
+    ]
+  },
+  "ui": {
+    "sections": [
+      {
+        "label": "",
+        "view": {
+          "type": "singer",
+          "f": "phoneme",
+          "q": "size",
+          "m": "model",
+          "c": "breath"
+        },
+        "params": [
+          {
+            "id": "model",
+            "label": "",
+            "w": 84
+          },
+          {
+            "id": "phoneme",
+            "label": "",
+            "w": 96
+          },
+          "size",
+          {
+            "id": "glide",
+            "label": "Glissé"
+          },
+          "breath"
+        ]
+      },
+      {
+        "label": "",
+        "when": {
+          "model": [
+            1
+          ]
+        },
+        "params": [
+          "index"
+        ]
+      },
+      {
+        "label": "Vibrato",
+        "params": [
+          {
+            "id": "vib",
+            "label": "Prof."
+          },
+          {
+            "id": "vibrate",
+            "label": "Vitesse"
+          },
+          {
+            "id": "wander",
+            "label": "Instab."
+          }
+        ]
+      },
+      {
+        "label": "",
+        "params": [
+          "rise",
+          {
+            "id": "release",
+            "label": "Relâch."
+          },
+          "velocity",
+          "pressure",
+          "tune"
+        ]
+      },
+      {
+        "label": "Jeu",
+        "params": [
+          "bend",
+          {
+            "id": "bendrange",
+            "label": "Étendue"
+          }
+        ]
+      }
+    ]
+  },
+  "provenance": {
+    "tool": "cpp",
+    "origin": "upstream",
+    "upstream": "https://github.com/thestk/stk",
+    "upstreamModule": "VoicForm, FMVoices, Phonemes",
+    "license": "mit",
+    "author": "Perry R. Cook, Gary P. Scavone",
+    "notes": "In single precision; the formants glide from one phoneme to the next in both voices."
+  }
+}
