@@ -791,6 +791,7 @@ void forgetLocked(const char* id) {
 long   pending = 0;
 size_t lastUsed = 0;
 size_t blocksOf(size_t bytes) { return ((bytes + 4095) / 4096 + 1) * 4096; }   // its blocks and its entry, roughly
+bool isGenerator(const char* decl) { return strstr(decl, "\"generator\":true") != nullptr; }
 bool roomFor(size_t len, const String& id, String& why) {
   const StorageIndex::Stats st = StorageIndex::stats();
   if (!st.measured || !st.total) return true;                // not measured yet: the write itself says
@@ -802,7 +803,7 @@ bool roomFor(size_t len, const String& id, String& why) {
   // Passes: unloaded ones the SD keeps too, then unloaded ones, then loaded ones (an upload loads its external at
   // once): unloaded first, if no voice holds them — never one a cue names.
   // A GENERATOR (Talk, §515) is asked for outside the cues, by hand: only once nothing else can go.
-  auto tool = [](const Stored& y) { return y.declared && strstr(y.declared.get(), "\"generator\":true"); };
+  auto tool = [](const Stored& y) { return y.declared && isGenerator(y.declared.get()); };
   for (int pass = 0; pass < 4 && !fits(); pass++)
     for (size_t i = 0; i < shelf.size() && !fits();) {
       Stored& y = shelf[i];
@@ -926,7 +927,10 @@ bool load(const uint8_t* image, size_t len, String& id, String& reason, bool* lo
   if ((reason = clash(id, role, names)).length()) return false;
   if (!roomFor(len, id, reason)) return false;
   const bool was = slotOf(id.c_str()) != nullptr;
-  if (was || makeRoom(wanted())) {
+  // A generator no cue names is kept, not loaded (§515): the test lane loads it while it plays.
+  const std::vector<String> want = wanted();
+  const bool idle = isGenerator(decl.c_str()) && std::find(want.begin(), want.end(), id) == want.end();
+  if (was || (!idle && makeRoom(want))) {
     if (!loadImage(image, len, id, reason)) return false;
     if (loaded) *loaded = true;
   }
