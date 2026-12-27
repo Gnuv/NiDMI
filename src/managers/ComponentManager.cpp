@@ -34,6 +34,8 @@
 #include "../diag/HealthLog.h"   // the MIDI turn, worst of the second (§362)
 #include "MuxValidator.h"
 #include "../mapping/MappingEngine.h"
+#include "../mapping/CueStore.h"      // the MIDI clock and the click (§524)
+#include <esp_timer.h>
 #include "../midi/MidiRouter.h"
 #include "../Globals.h"
 #include "../components/motion/Lis3dhDef.h"
@@ -942,6 +944,32 @@ void nidmi_gigue_midi_reset(){
     g_gigueMidiMaxAtMs = g_gigueMidiFirstLateMs = g_gigueMidiLastLateMs = 0;
 }
 
+/* What is due now among the clocks, and in how many ticks to look again (portMAX_DELAY: no date). MidiTask only. */
+static TickType_t servirHorloges() {
+    const int64_t pulse = Cues::servePulses(esp_timer_get_time());
+    uint32_t at = 0, now = millis();
+    if (g_midiRouter.prochainBattement(at) && (int32_t)(now - at) >= 0) {
+        g_midiRouter.battreHorloge(now);
+        MidiRest::giveWay();
+    }
+    if (MappingEngine::prochainDiffere(now, at) && (int32_t)(now - at) >= 0) {
+        MappingEngine::battreDifferes(now, &g_midiRouter);
+        g_midiRouter.appliquerCcEmis();
+        MidiRest::giveWay();
+    }
+    /* A tick at least: a script that is late again at once leaves the queue of messages its place. */
+    now = millis();
+    int64_t wait = INT64_MAX;
+    if (g_midiRouter.prochainBattement(at)) wait = (int32_t)(at - now);
+    if (MappingEngine::prochainDiffere(now, at) && (int32_t)(at - now) < wait) wait = (int32_t)(at - now);
+    if (pulse != INT64_MAX) {
+        const int64_t d = (pulse - esp_timer_get_time() + 999) / 1000;
+        if (d < wait) wait = d;
+    }
+    if (wait == INT64_MAX) return portMAX_DELAY;
+    return pdMS_TO_TICKS(wait < 1 ? 1 : (wait > 1000 ? 1000 : (uint32_t)wait));
+}
+
 void ComponentManager::midiTaskLoop() {
     const TickType_t xFrequency = pdMS_TO_TICKS(10); // 10ms
     TickType_t xLastWakeTime = xTaskGetTickCount();
@@ -968,9 +996,14 @@ void ComponentManager::midiTaskLoop() {
         const TickType_t prochainTour = xLastWakeTime + xFrequency;
         const TickType_t maintenant = xTaskGetTickCount();
         if ((int32_t)(prochainTour - maintenant) > 0) {
-            const TickType_t reste = prochainTour - maintenant;
+            TickType_t reste = prochainTour - maintenant;
+            /* THE CLOCKS DO NOT WAIT FOR THE TURN EITHER (MESURES §524): the MIDI clock and the click of a measured
+             * cue, a metro(), a makenote()'s end were rounded up to it, up to 10 ms late, never twice the same. The
+             * task wakes at their millisecond. */
+            const TickType_t aLHeure = servirHorloges();
+            if (aLHeure < reste) reste = aLHeure;
             serverCore.usbMidi().traiterEntree(reste, (uint32_t)reste * portTICK_PERIOD_MS * 1000u);
-            continue;   // un message, ou l'heure du tour : on re-evalue
+            continue;   // un message, une horloge, ou l'heure du tour : on re-evalue
         }
         /* More than a whole turn late: the missed turns are dropped, not caught up. Caught up without a
          * sleep, they starved everything below on core 0 (the SD readers, then IDLE0: the watchdog). */
@@ -1022,6 +1055,7 @@ void ComponentManager::midiTaskLoop() {
          * etapes, et avant chaque broche : il n'attend plus que l'etape en
          * cours. Les chronos des etapes n'en comptent pas le temps. */
         uint32_t tEtape = micros();
+        Cues::servePulses(esp_timer_get_time());
         g_midiRouter.battreHorloge(millis());
         Chronos::horloge.noter(micros() - tEtape);
         MidiRest::giveWay();

@@ -189,6 +189,9 @@ public:
      * QUE sur un MIDI entrant — donc jamais en headless si rien n'entre, et
      * deux scripts ne pouvaient pas se parler par le registre. */
     void battreHorloge(uint32_t maintenant);
+    /* When a script's clock falls due next, ms, as the last battreHorloge left it (MidiTask only); false: none before
+     * the turn. A script that asks to be looked at every millisecond (tactus(), a period of 0) waits for the turn. */
+    bool prochainBattement(uint32_t& echeance) const { echeance = _prochainBattement; return _battementConnu; }
 
     /* Un message OSC entrant, offert aux QUATRE emplacements. Contrairement au
      * CC, ils ne sont pas montes en chaine ici : un message OSC n'est pas
@@ -336,10 +339,13 @@ private:
         uint8_t  groupe = 0;              // its track's group, from the cue (§221)
         uint32_t prochainTick = 0;
         bool     tickConnu = false;       // faux : battre au prochain tour
+        bool     sonde = false;           // it asks to be looked at every millisecond: at the turn (§524)
         MappingEngine::Etat etats[MappingEngine::MAX_PIPELINES_SCRIPT];
     };
     /* Alloues un par un, jamais deplaces : voir PLAFOND_SCRIPTS_MAP. */
     std::vector<Emplacement*> emplacements;
+    uint32_t _prochainBattement = 0;
+    bool     _battementConnu = false;
     /* La branche de la cue qui part (§212) : ses maillons de cue, rang pour
      * rang ceux qui suivent les permanents. Vide : aucune. */
     std::vector<Emplacement*> sortants;

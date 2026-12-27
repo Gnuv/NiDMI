@@ -282,6 +282,9 @@ public:
      * quand son texte est libere, sinon on rejouerait sur de la memoire rendue.
      * Sans argument : tout oublier. */
     static void battreDifferes(uint32_t maintenant, MidiSender* sender);
+    /* When the next del() or makenote() falls due, ms; false: none waits. A lag() or a ramp() has no date: it moves at
+     * each turn of the caller. */
+    static bool prochainDiffere(uint32_t maintenant, uint32_t& echeance);
     /* Variante qui REMPLIT une liste au lieu d'emettre : le banc de conformite
      * n'a pas de MidiSender, et c'est lui qui prouve ces verbes. */
     static int  battreDifferes(uint32_t maintenant, Sortie* sorties, int max,

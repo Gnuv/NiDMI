@@ -750,6 +750,7 @@ void MidiRouter::battreHorloge(uint32_t maintenant) {
     /* ARRET = L'HORLOGE S'ARRETE. Sans cette garde, un metro() continuait de
      * battre apres un STOP et le script de la cue emettait tout seul. Le MIDI
      * entrant, lui, reste traite plus bas : c'est du jeu live. */
+    _battementConnu = false;
     if (!_enLecture) return;
     {
         MappingEngine::Verrou verrou;   // voir MappingEngine.h (§170)
@@ -783,11 +784,17 @@ void MidiRouter::battreHorloge(uint32_t maintenant) {
                 /* Le battement seulement quand un metro() est du : avant, il ne ferait
                  * rien — l'interpreteur le dit lui-meme (prochainUtile, §170). */
                 if (!(em.repond & tick)) continue;
-                if (em.tickConnu && (int32_t)(maintenant - em.prochainTick) < 0) continue;
-                MappingEngine::battre(em.contenu.c_str(), MappingEngine::Evenement::Tick,
-                                      maintenant, this, em.etats,
-                                      MappingEngine::MAX_PIPELINES_SCRIPT, org, &em.prochainTick);
-                em.tickConnu = true;
+                if (!em.tickConnu || (int32_t)(maintenant - em.prochainTick) >= 0) {
+                    MappingEngine::battre(em.contenu.c_str(), MappingEngine::Evenement::Tick,
+                                          maintenant, this, em.etats,
+                                          MappingEngine::MAX_PIPELINES_SCRIPT, org, &em.prochainTick);
+                    em.tickConnu = true;
+                    em.sonde = (int32_t)(em.prochainTick - maintenant) <= 1;
+                }
+                /* Its next date, for the task to wake at (§524) — a millisecond from the run that gave it is no date. */
+                if (em.sonde) continue;
+                if (!_battementConnu || (int32_t)(em.prochainTick - _prochainBattement) < 0) _prochainBattement = em.prochainTick;
+                _battementConnu = true;
             }
         }
     }

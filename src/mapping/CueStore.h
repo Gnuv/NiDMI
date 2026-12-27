@@ -165,6 +165,9 @@ String meterJson();
  * µs), one beat, its signature. False when none plays (stopped, paused, not measured). Lock-free:
  * a snapshot the sequencer publishes each turn — the scripts read it under their own lock. */
 bool   meterGrid(int64_t& bar0Us, double& beatUs, uint8_t& num, uint8_t& den);
+/* The MIDI clock and the click of the cue that plays, said when due (§524). MidiTask ONLY. Returns when the next one falls,
+ * esp_timer µs; INT64_MAX: none. */
+int64_t servePulses(int64_t nowUs);
 /* THE FORM, for cue() of the scripts: the latest start of a cue (`value` = its number from 1) or stop
  * (0), its sequence number (0: none yet) and when (millis). Lock-free. */
 bool   formEvent(uint32_t& seq, int& value, uint32_t& atMs);

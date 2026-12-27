@@ -1833,6 +1833,18 @@ int MappingEngine::battreDifferes(uint32_t maintenant, Sortie* sorties, int max,
     return total;
 }
 
+bool MappingEngine::prochainDiffere(uint32_t maintenant, uint32_t& echeance) {
+    Verrou verrou;
+    bool any = false;
+    for (int i = 0; i < MAX_REPRISES; i++) {
+        const Reprise& r = g_reprises[i];
+        if (!r.actif || r.horsLigne || r.genre != RepDifferee) continue;
+        if (!any || (int32_t)(r.echeance - echeance) < 0) echeance = r.echeance;
+        any = true;
+    }
+    return any;
+}
+
 void MappingEngine::viderDifferes(const char* script) {
     Verrou verrou;
     for (int i = 0; i < MAX_REPRISES; i++)

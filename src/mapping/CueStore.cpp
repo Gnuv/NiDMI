@@ -1,5 +1,6 @@
 #include "CueStore.h"
 #include "../sync/Beat.h"
+#include "../sync/PulseCount.h"
 #include "../config/Stockage.h"
 #include "ScriptStore.h"
 #include "../midi/MidiRouter.h"
@@ -83,8 +84,8 @@ float _dureeCourante = 0.0f;
  *   mclock=1       MIDI clock, 24 per quarter note, Start when it begins and Stop when it ends
  *   click=1        a click on each beat, the first of the bar accented
  * On each beat the bus says where the count is (r("sys.bar"), r("sys.beat"), r("sys.bpm") in
- * quarter notes). All of it runs in the loop (1 ms a turn): the clock's ticks are right to the
- * millisecond, no finer. */
+ * quarter notes). The count runs in the loop; the CLOCK and the CLICK do not (§524): MidiTask says them (servePulses),
+ * at the MIDI's priority — applying a cue holds the loop for tens of ms, the tempo must not hear it. Right to 1 ms. */
 struct Meter {
   bool     on = false;
   uint16_t bars = 0;
@@ -97,9 +98,7 @@ struct Meter {
 Meter    _meter;
 int64_t  _meterT0Us = 0;         // the first barline
 int64_t  _meterPausedUs = 0;     // what had elapsed when the pause froze it
-int64_t  _beatSeen = -1;         // the last beat said (click, bus)
-int64_t  _clockSent = 0;         // MIDI clock ticks sent since the first barline
-bool     _clockRunning = false;  // Start was sent, Stop is owed
+int64_t  _beatSeen = -1;         // the last beat said (bus, announcement)
 int      _goHeld = -1;           // the cue a held GO goes to; -1: none
 int64_t  _goAtUs = 0;            // when it leaves
 /* THE DATED GO (gotoAt, PROPOSITION_HORLOGE.md §6.4): the cue (-1: the next), whether it plays,
@@ -1234,7 +1233,7 @@ static bool _allerMaintenant(int index, const Cue& c) {
   /* Its measure, if it has one: the first barline is now (§329). A held GO dies with the cue. */
   _readMeter(c);
   _meterT0Us = esp_timer_get_time();
-  _beatSeen = -1; _clockSent = 0; _goHeld = -1;
+  _beatSeen = -1; _goHeld = -1;
   _enPause = false;          // changer de cue annule une pause en cours
   _appliquer(c);
   AudioEngine::soundsCueArrived();
@@ -1454,35 +1453,26 @@ static void _rebase(int64_t dueUs) {
   _debutMs = millis() - (uint32_t)(late / 1000);
 }
 
-/* THE MEASURED CUE, each turn of the loop (§329): its beats (the click, the bus), its MIDI clock,
- * the GO it holds, its last barline. */
+/* THE MEASURED CUE, each turn of the loop (§329): its beats (the bus), the GO it holds, its last barline. */
 static void _serveMeter() {
   const int64_t nowUs = esp_timer_get_time();
   const double el = (double)(nowUs - _meterT0Us);
-  /* THE CLICK AND THE MIDI CLOCK FOLLOW THE GRID THAT RULES (PROPOSITION_HORLOGE.md §3): the
+  /* THE BEATS ARE THOSE OF THE GRID THAT RULES (PROPOSITION_HORLOGE.md §3), as the click's and the MIDI clock's: the
    * master's measured cue when the card follows one, otherwise this cue's own. The cue's own
    * structure — its bars, its last barline, a held GO — stays its own. A change of grid (the master
-   * heard, or lost) starts the count where it is: no click, no burst of MIDI clock. */
+   * heard, or lost) starts the count where it is. */
   Beat::Grid g;
   if (!Beat::grid(nowUs, g)) { g.bar0Us = _meterT0Us; g.beatUs = _meter.beatUs; g.num = _meter.num; g.den = _meter.den; g.master = false; }
   static bool gridMaster = false;
   const double gel = (double)(nowUs - g.bar0Us);
   const int64_t beat = gel >= 0 ? (int64_t)(gel / g.beatUs) : -1;
-  const double tickUs = Beat::midiTickUs(g);                    // 24 per quarter note
   if (g.master != gridMaster) {
     gridMaster = g.master; _beatSeen = beat;
-    _clockSent = gel >= 0 ? (int64_t)(gel / tickUs) + 1 : 0;
     Serial.printf("[sync] le clic suit %s\n", g.master ? "le maitre" : "la cue de la carte");
   }
   if (beat >= 0 && beat != _beatSeen) {
     _beatSeen = beat;
-    if (_meter.click) AudioEngine::click(beat % g.num == 0);
     if (_rappelEtat) { Etat e; _fillEtat(e); _rappelEtat(e); }
-  }
-  if (_meter.clock && gel >= 0) {
-    const int64_t tick = (int64_t)(gel / tickUs);
-    if (tick - _clockSent > 12) _clockSent = tick;              // the loop was held: no burst to catch up
-    while (_clockSent <= tick) { g_midiRouter.sendClock(); _clockSent++; }
   }
   if (_goHeld >= 0 && nowUs >= _goAtUs) {
     const int target = _goHeld;
@@ -1529,9 +1519,13 @@ static void _serveDated() {
   Serial.printf("[cues] GO date : %s, %lld us apres l'heure\n", target < 0 ? "cue suivante" : "cue choisie", (long long)late);
 }
 static void _publishGrid();
+/* What the other tasks read of the measured cue, said again when a turn ends: a cue applied in this very turn, its
+ * first barline put back on the instant it was due, is known at once. Declared before the lock: said under it. */
+struct GridAtTheEnd { ~GridAtTheEnd() { _publishGrid(); } };
 void boucle() {
   VerrouSeq verrou;
-  _publishGrid();
+  _publishGrid();            // a cue applied by another task since
+  GridAtTheEnd publish;
   _serveDated();
   if (_armedDue) _prepareArmed();
   _servirReleases();
@@ -1547,13 +1541,6 @@ void boucle() {
       Chronos::retardCue.noter(w * 1000u);
       if (_allerMaintenant(t, c) && _lecture) AudioEngine::ouvrirSon();
     }
-  }
-  /* The MIDI clock of a measured cue (§329): Start when one begins to play, Stop when none does
-   * — a pause, a STOP, a cue that has none. From one clocked cue to the next it only changes pace. */
-  {
-    const bool want = _lecture && _meter.on && _meter.clock;
-    if (want && !_clockRunning)      { g_midiRouter.sendStart(); _clockRunning = true; _clockSent = (int64_t)((double)(esp_timer_get_time() - _meterT0Us) / (_meter.beatUs * _meter.den / 96.0)); }
-    else if (!want && _clockRunning) { g_midiRouter.sendStop();  _clockRunning = false; }
   }
   if (!_lecture) return;
   const uint32_t maintenant = millis();
@@ -1611,11 +1598,11 @@ float elapsedSec() { VerrouSeq verrou; return (float)((double)_meterElapsedUs() 
 bool  goHeld()     { VerrouSeq verrou; return _goHeld >= 0; }
 namespace {
 portMUX_TYPE _gridMux = portMUX_INITIALIZER_UNLOCKED;
-struct GridSnap { bool on; int64_t t0; double beatUs; uint8_t num, den; } _gridSnap = { false, 0, 0.0, 4, 4 };
+struct GridSnap { bool on; int64_t t0; double beatUs; uint8_t num, den; bool clock, click; } _gridSnap = { false, 0, 0.0, 4, 4, false, false };
 }
-/* Under the sequencer's lock, each turn of boucle(). */
+/* Under the sequencer's lock, at both ends of each turn of boucle(). */
 static void _publishGrid() {
-  GridSnap g = { _lecture && !_enPause && _meter.on, _meterT0Us, _meter.beatUs, _meter.num, _meter.den };
+  GridSnap g = { _lecture && !_enPause && _meter.on, _meterT0Us, _meter.beatUs, _meter.num, _meter.den, _meter.clock, _meter.click };
   portENTER_CRITICAL(&_gridMux); _gridSnap = g; portEXIT_CRITICAL(&_gridMux);
 }
 bool meterGrid(int64_t& bar0Us, double& beatUs, uint8_t& num, uint8_t& den) {
@@ -1623,6 +1610,37 @@ bool meterGrid(int64_t& bar0Us, double& beatUs, uint8_t& num, uint8_t& den) {
   if (!g.on || g.beatUs <= 0.0) return false;
   bar0Us = g.t0; beatUs = g.beatUs; num = g.num; den = g.den;
   return true;
+}
+/* THE MIDI CLOCK AND THE CLICK (§329, §524), on the grid that rules: the master's, else the cue's own. MidiTask only, and
+ * never under the sequencer's lock: the loop holds it while it applies a cue. Start when a clocked cue begins to play,
+ * Stop when none does — a pause, a STOP, a cue that has none; from one clocked cue to the next it only changes pace. */
+int64_t servePulses(int64_t nowUs) {
+  static PulseCount ticks, beats;
+  static bool running = false;
+  portENTER_CRITICAL(&_gridMux); const GridSnap s = _gridSnap; portEXIT_CRITICAL(&_gridMux);
+  const bool clock = s.on && s.clock, click = s.on && s.click;
+  if (clock != running) {
+    if (clock) g_midiRouter.sendStart(); else g_midiRouter.sendStop();
+    running = clock;
+  }
+  if (!clock) ticks.stop();
+  if (!click) beats.stop();
+  if (!clock && !click) return INT64_MAX;
+  Beat::Grid g;
+  if (!Beat::grid(nowUs, g)) { g.bar0Us = s.t0; g.beatUs = s.beatUs; g.num = s.num; g.den = s.den; g.dotted = false; }
+  int64_t next = INT64_MAX, last = 0;
+  if (click) {
+    beats.follow(g.bar0Us, g.beatUs, nowUs);
+    if (beats.take(nowUs, 1, last)) AudioEngine::click(last % (g.num ? g.num : 4) == 0);
+    next = beats.atUs(beats.next);
+  }
+  if (clock) {
+    ticks.follow(g.bar0Us, Beat::midiTickUs(g), nowUs);
+    for (int n = ticks.take(nowUs, 12, last); n > 0; n--) g_midiRouter.sendClock();
+    const int64_t at = ticks.atUs(ticks.next);
+    if (at < next) next = at;
+  }
+  return next;
 }
 bool formEvent(uint32_t& seq, int& value, uint32_t& atMs) {
   portENTER_CRITICAL(&_formMux);
