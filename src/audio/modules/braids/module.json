@@ -1,0 +1,744 @@
+{
+  "id": "braids",
+  "label": "Braids",
+  "role": "inst",
+  "family": "multi-engine",
+  "external": true,
+  "kind": "cpp",
+  "class": "Braids",
+  "header": "Braids.h",
+  "sources": [
+    "braids/*.cc"
+  ],
+  "stmlib": true,
+  "prefix": "brd",
+  "inputs": 0,
+  "outputs": 1,
+  "voices": {
+    "def": 2,
+    "max": 4
+  },
+  "params": [
+    {
+      "id": "model",
+      "label": "Modèle",
+      "min": 0,
+      "max": 46,
+      "def": 0,
+      "step": 1,
+      "options": [
+        {
+          "label": "Scie du CS-80",
+          "family": "Analogiques"
+        },
+        {
+          "label": "Morphing",
+          "family": "Analogiques"
+        },
+        {
+          "label": "Scie et carré",
+          "family": "Analogiques"
+        },
+        {
+          "label": "Repliement",
+          "family": "Analogiques"
+        },
+        {
+          "label": "Peigne d'impulsions",
+          "family": "Analogiques"
+        },
+        {
+          "label": "Carré et sub",
+          "family": "Analogiques"
+        },
+        {
+          "label": "Scie et sub",
+          "family": "Analogiques"
+        },
+        {
+          "label": "Carré synchro",
+          "family": "Analogiques"
+        },
+        {
+          "label": "Scie synchro",
+          "family": "Analogiques"
+        },
+        {
+          "label": "Trois scies",
+          "family": "Analogiques"
+        },
+        {
+          "label": "Trois carrés",
+          "family": "Analogiques"
+        },
+        {
+          "label": "Trois triangles",
+          "family": "Analogiques"
+        },
+        {
+          "label": "Trois sinus",
+          "family": "Analogiques"
+        },
+        {
+          "label": "Anneau triple",
+          "family": "Numériques"
+        },
+        {
+          "label": "Essaim de scies",
+          "family": "Numériques"
+        },
+        {
+          "label": "Scie et peigne",
+          "family": "Numériques"
+        },
+        {
+          "label": "Jouet",
+          "family": "Numériques"
+        },
+        {
+          "label": "Passe-bas direct",
+          "family": "Filtres directs"
+        },
+        {
+          "label": "Pic direct",
+          "family": "Filtres directs"
+        },
+        {
+          "label": "Passe-bande direct",
+          "family": "Filtres directs"
+        },
+        {
+          "label": "Passe-haut direct",
+          "family": "Filtres directs"
+        },
+        {
+          "label": "VOSIM",
+          "family": "Voix"
+        },
+        {
+          "label": "Voyelles",
+          "family": "Voix"
+        },
+        {
+          "label": "Voyelles FOF",
+          "family": "Voix"
+        },
+        {
+          "label": "Harmoniques",
+          "family": "Additif et FM"
+        },
+        {
+          "label": "FM",
+          "family": "Additif et FM"
+        },
+        {
+          "label": "FM en boucle",
+          "family": "Additif et FM"
+        },
+        {
+          "label": "FM chaotique",
+          "family": "Additif et FM"
+        },
+        {
+          "label": "Corde pincée",
+          "family": "Modèles physiques"
+        },
+        {
+          "label": "Corde frottée",
+          "family": "Modèles physiques"
+        },
+        {
+          "label": "Anche",
+          "family": "Modèles physiques"
+        },
+        {
+          "label": "Flûte",
+          "family": "Modèles physiques"
+        },
+        {
+          "label": "Cloche",
+          "family": "Percussions"
+        },
+        {
+          "label": "Tambour",
+          "family": "Percussions"
+        },
+        {
+          "label": "Grosse caisse",
+          "family": "Percussions"
+        },
+        {
+          "label": "Cymbale",
+          "family": "Percussions"
+        },
+        {
+          "label": "Caisse claire",
+          "family": "Percussions"
+        },
+        {
+          "label": "Tables d'ondes",
+          "family": "Tables d'ondes"
+        },
+        {
+          "label": "Carte d'ondes",
+          "family": "Tables d'ondes"
+        },
+        {
+          "label": "Ligne d'ondes",
+          "family": "Tables d'ondes"
+        },
+        {
+          "label": "Accords d'ondes",
+          "family": "Tables d'ondes"
+        },
+        {
+          "label": "Bruit filtré",
+          "family": "Bruits"
+        },
+        {
+          "label": "Bruit à deux pics",
+          "family": "Bruits"
+        },
+        {
+          "label": "Bruit cadencé",
+          "family": "Bruits"
+        },
+        {
+          "label": "Nuage de grains",
+          "family": "Bruits"
+        },
+        {
+          "label": "Particules",
+          "family": "Bruits"
+        },
+        {
+          "label": "Modem QPSK",
+          "family": "Bruits"
+        }
+      ]
+    },
+    {
+      "id": "timbre",
+      "label": "Timbre",
+      "min": 0,
+      "max": 1,
+      "def": 0.4,
+      "step": 0.01
+    },
+    {
+      "id": "colour",
+      "label": "Couleur",
+      "min": 0,
+      "max": 1,
+      "def": 0.4,
+      "step": 0.01
+    },
+    {
+      "id": "tune",
+      "label": "Hauteur",
+      "min": -24,
+      "max": 24,
+      "def": 0,
+      "step": 0.01,
+      "unit": "st"
+    },
+    {
+      "id": "ad_attack",
+      "label": "Attaque",
+      "min": 0,
+      "max": 1,
+      "def": 0,
+      "step": 0.01
+    },
+    {
+      "id": "ad_decay",
+      "label": "Déclin",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "ad_timbre",
+      "label": "Vers timbre",
+      "min": 0,
+      "max": 1,
+      "def": 0,
+      "step": 0.01
+    },
+    {
+      "id": "ad_colour",
+      "label": "Vers couleur",
+      "min": 0,
+      "max": 1,
+      "def": 0,
+      "step": 0.01
+    },
+    {
+      "id": "ad_fm",
+      "label": "Vers hauteur",
+      "min": 0,
+      "max": 1,
+      "def": 0,
+      "step": 0.01
+    },
+    {
+      "id": "ad_vca",
+      "label": "Vers volume",
+      "min": 0,
+      "max": 1,
+      "def": 0,
+      "step": 1
+    },
+    {
+      "id": "release",
+      "label": "Relâchement",
+      "min": 0,
+      "max": 8,
+      "def": 0.3,
+      "step": 0.01,
+      "unit": "s"
+    },
+    {
+      "id": "bits",
+      "label": "Résolution",
+      "min": 0,
+      "max": 6,
+      "def": 6,
+      "step": 1,
+      "options": [
+        "2 bits",
+        "3 bits",
+        "4 bits",
+        "6 bits",
+        "8 bits",
+        "12 bits",
+        "16 bits"
+      ]
+    },
+    {
+      "id": "rate",
+      "label": "Fréquence",
+      "min": 0,
+      "max": 6,
+      "def": 6,
+      "step": 1,
+      "options": [
+        "4 kHz",
+        "8 kHz",
+        "16 kHz",
+        "24 kHz",
+        "32 kHz",
+        "48 kHz",
+        "96 kHz"
+      ]
+    },
+    {
+      "id": "signature",
+      "label": "Signature",
+      "min": 0,
+      "max": 1,
+      "def": 0,
+      "step": 0.01
+    },
+    {
+      "id": "drift",
+      "label": "Dérive",
+      "min": 0,
+      "max": 1,
+      "def": 0,
+      "step": 0.25
+    },
+    {
+      "id": "flat",
+      "label": "Aigu détendu",
+      "min": 0,
+      "max": 1,
+      "def": 0,
+      "step": 1
+    },
+    {
+      "id": "scale",
+      "label": "Gamme",
+      "min": 0,
+      "max": 48,
+      "def": 0,
+      "step": 1,
+      "options": [
+        {
+          "label": "Aucune",
+          "family": "—"
+        },
+        {
+          "label": "Demi-tons",
+          "family": "—"
+        },
+        {
+          "label": "Ionien",
+          "family": "Modes"
+        },
+        {
+          "label": "Dorien",
+          "family": "Modes"
+        },
+        {
+          "label": "Phrygien",
+          "family": "Modes"
+        },
+        {
+          "label": "Lydien",
+          "family": "Modes"
+        },
+        {
+          "label": "Mixolydien",
+          "family": "Modes"
+        },
+        {
+          "label": "Éolien",
+          "family": "Modes"
+        },
+        {
+          "label": "Locrien",
+          "family": "Modes"
+        },
+        {
+          "label": "Blues majeur",
+          "family": "Blues et penta"
+        },
+        {
+          "label": "Blues mineur",
+          "family": "Blues et penta"
+        },
+        {
+          "label": "Pentatonique majeur",
+          "family": "Blues et penta"
+        },
+        {
+          "label": "Pentatonique mineur",
+          "family": "Blues et penta"
+        },
+        {
+          "label": "Folk",
+          "family": "Du monde"
+        },
+        {
+          "label": "Japonais",
+          "family": "Du monde"
+        },
+        {
+          "label": "Gamelan",
+          "family": "Du monde"
+        },
+        {
+          "label": "Tzigane",
+          "family": "Du monde"
+        },
+        {
+          "label": "Arabe",
+          "family": "Du monde"
+        },
+        {
+          "label": "Flamenco",
+          "family": "Du monde"
+        },
+        {
+          "label": "Par tons",
+          "family": "Du monde"
+        },
+        {
+          "label": "Pythagore",
+          "family": "Justes"
+        },
+        {
+          "label": "1/4 mi♭",
+          "family": "Justes"
+        },
+        {
+          "label": "1/4 mi",
+          "family": "Justes"
+        },
+        {
+          "label": "1/4 mi la",
+          "family": "Justes"
+        },
+        {
+          "label": "Bhairav",
+          "family": "Râgas"
+        },
+        {
+          "label": "Gunakri",
+          "family": "Râgas"
+        },
+        {
+          "label": "Marwa",
+          "family": "Râgas"
+        },
+        {
+          "label": "Shree",
+          "family": "Râgas"
+        },
+        {
+          "label": "Purvi",
+          "family": "Râgas"
+        },
+        {
+          "label": "Bilawal",
+          "family": "Râgas"
+        },
+        {
+          "label": "Yaman",
+          "family": "Râgas"
+        },
+        {
+          "label": "Kafi",
+          "family": "Râgas"
+        },
+        {
+          "label": "Bhimpalasree",
+          "family": "Râgas"
+        },
+        {
+          "label": "Darbari",
+          "family": "Râgas"
+        },
+        {
+          "label": "Rageshree",
+          "family": "Râgas"
+        },
+        {
+          "label": "Khamaj",
+          "family": "Râgas"
+        },
+        {
+          "label": "Mimal",
+          "family": "Râgas"
+        },
+        {
+          "label": "Parameshwari",
+          "family": "Râgas"
+        },
+        {
+          "label": "Rangeshwari",
+          "family": "Râgas"
+        },
+        {
+          "label": "Gangeshwari",
+          "family": "Râgas"
+        },
+        {
+          "label": "Kameshwari",
+          "family": "Râgas"
+        },
+        {
+          "label": "Pa Kafi",
+          "family": "Râgas"
+        },
+        {
+          "label": "Natbhairav",
+          "family": "Râgas"
+        },
+        {
+          "label": "M. Kauns",
+          "family": "Râgas"
+        },
+        {
+          "label": "Bairagi",
+          "family": "Râgas"
+        },
+        {
+          "label": "B. Todi",
+          "family": "Râgas"
+        },
+        {
+          "label": "Chandradeep",
+          "family": "Râgas"
+        },
+        {
+          "label": "Kaushik Todi",
+          "family": "Râgas"
+        },
+        {
+          "label": "Jogeshwari",
+          "family": "Râgas"
+        }
+      ]
+    },
+    {
+      "id": "root",
+      "label": "Tonique",
+      "min": 0,
+      "max": 11,
+      "def": 0,
+      "step": 1,
+      "options": [
+        "do",
+        "do♯",
+        "ré",
+        "mi♭",
+        "mi",
+        "fa",
+        "fa♯",
+        "sol",
+        "sol♯",
+        "la",
+        "si♭",
+        "si"
+      ]
+    },
+    {
+      "id": "velocity",
+      "label": "Vélocité",
+      "min": 0,
+      "max": 1,
+      "def": 0.7,
+      "step": 0.01
+    },
+    {
+      "id": "bend",
+      "label": "Pitch bend",
+      "min": -1,
+      "max": 1,
+      "def": 0,
+      "step": 0.01
+    },
+    {
+      "id": "bendrange",
+      "label": "Étendue",
+      "min": 0,
+      "max": 48,
+      "def": 2,
+      "step": 1,
+      "unit": "st"
+    }
+  ],
+  "snapshotField": {
+    "still": [
+      "model",
+      "scale",
+      "root",
+      "bits",
+      "rate",
+      "ad_vca",
+      "flat"
+    ],
+    "out": [],
+    "keep": [
+      "model",
+      "scale",
+      "root"
+    ]
+  },
+  "ui": {
+    "sections": [
+      {
+        "label": "",
+        "view": {
+          "type": "braids",
+          "f": "model",
+          "t": "timbre",
+          "c": "colour"
+        },
+        "params": [
+          {
+            "id": "model",
+            "label": "",
+            "w": 120
+          },
+          "timbre",
+          "colour",
+          "tune"
+        ]
+      },
+      {
+        "label": "Enveloppe",
+        "view": {
+          "type": "ad",
+          "f": "ad_attack",
+          "q": "ad_decay"
+        },
+        "params": [
+          {
+            "id": "ad_attack",
+            "label": "Attaque"
+          },
+          {
+            "id": "ad_decay",
+            "label": "Déclin"
+          },
+          {
+            "id": "ad_timbre",
+            "label": "Timbre"
+          },
+          {
+            "id": "ad_colour",
+            "label": "Couleur"
+          },
+          {
+            "id": "ad_fm",
+            "label": "FM"
+          },
+          {
+            "id": "ad_vca",
+            "label": "VCA"
+          }
+        ]
+      },
+      {
+        "label": "",
+        "params": [
+          "release",
+          "velocity"
+        ]
+      },
+      {
+        "label": "Sortie",
+        "params": [
+          "bits",
+          "rate",
+          "signature"
+        ]
+      },
+      {
+        "label": "Oscillateur",
+        "params": [
+          "drift",
+          "flat"
+        ]
+      },
+      {
+        "label": "Gamme",
+        "params": [
+          {
+            "id": "scale",
+            "label": "",
+            "w": 96
+          },
+          {
+            "id": "root",
+            "label": ""
+          }
+        ]
+      },
+      {
+        "label": "Jeu",
+        "params": [
+          "bend",
+          {
+            "id": "bendrange",
+            "label": "Étendue"
+          }
+        ]
+      }
+    ]
+  },
+  "provenance": {
+    "tool": "cpp",
+    "origin": "upstream",
+    "upstream": "https://github.com/pichenettes/eurorack",
+    "upstreamModule": "Braids",
+    "commit": "08460a69a7e1f7a81c5a2abcc7189c9a6b7208d4",
+    "license": "mit",
+    "author": "Émilie Gillet",
+    "notes": "The gate and its release are ours."
+  }
+}
