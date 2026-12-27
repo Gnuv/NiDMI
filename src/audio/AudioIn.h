@@ -4,12 +4,12 @@
  * The PCM9211 already sends its ADC on its main output (registers 0x26 / 0x6B, I2sOut.cpp) to
  * the S3's DIN (GPIO 9). The RX channel is opened with the TX, in FULL DUPLEX on the same
  * controller and the same clocks (shorepine/amy i2s.c) — a channel opened later on the same port
- * would not share BCK/LRCK. It costs internal RAM: its DMA is the TX's, 6 × 240 frames of 8
+ * would not share BCK/LRCK. It costs internal RAM: its DMA is the TX's, 12 × 120 frames of 8
  * bytes = 11,5 Ko. So it is an OPTION of the interface, off by default (NVS `nidmi` / `audio_in`),
  * which takes effect at the next start: a board that never takes a sound in pays nothing.
  *
  * The audio task pulls one block of the input at the start of each of its blocks, always (the
- * DMA drains, the latency stays bounded): a ring in PSRAM between the DMA's 240-frame descriptors
+ * DMA drains, the latency stays bounded): a ring in PSRAM between the DMA's descriptors
  * and the engine's 120-frame blocks, kept between one descriptor and three — ~8 ms of input
  * latency on top of the output's. Too little in the ring: silence for what is missing, counted
  * (`underruns`); too much (an audio task held up, a flash write): the oldest dropped, counted

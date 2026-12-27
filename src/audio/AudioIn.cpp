@@ -17,8 +17,8 @@ constexpr const char* NVS_SPACE = "nidmi";
 constexpr const char* NVS_KEY   = "audio_in";
 constexpr uint32_t RING   = 2048;               // frames, a power of two (8 Ko of PSRAM)
 constexpr uint32_t MASK   = RING - 1;
-constexpr uint32_t CHUNK  = 240;                // one DMA descriptor (I2sOut's DMA_FRAMES)
-constexpr uint32_t TARGET = CHUNK + 128;        // what the ring starts from: a descriptor and a block
+constexpr uint32_t CHUNK  = 240;                // frames read at once: two of the DMA's descriptors
+constexpr uint32_t TARGET = CHUNK + 128;        // what the ring starts from: a read and a block
 constexpr uint32_t CEILING   = TARGET + 2 * CHUNK; // past it, back to TARGET (the oldest dropped)
 
 int8_t g_wanted = -1;                           // -1: not read yet

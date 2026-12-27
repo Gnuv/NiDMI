@@ -43,7 +43,7 @@ namespace {
 
 constexpr size_t FRAMES     = 120;          // 2,5 ms
                                             // La classe I2S garde en
-                                            // plus 6 × 240 trames de DMA (~30 ms),
+                                            // plus le DMA (30 ms par defaut, setLatency),
                                             // c'est la marge contre la gigue WiFi.
 constexpr float  AMPLITUDE  = 0.22f;        // ≈ −13 dBFS : audible, jamais brutal
 constexpr float  RAMPE_MS   = 8.0f;         // anti-clic à l'attaque et à l'extinction
@@ -108,9 +108,12 @@ bool IRAM_ATTR sondeFinDeTampon(i2s_chan_handle_t, i2s_event_data_t*, void*) {
 }
 
 /* THE DMA RAN DRY (MESURES §526): every descriptor was played and none was refilled — a hole in the sound, 2.5 ms each.
- * What a late block only lets one suspect. The erases of the flash are not in it: they stop this interrupt too. */
+ * What a late block only lets one suspect. A deliberate write of the flash, made at the silence, is not in it: nobody hears it. */
 DRAM_ATTR volatile uint32_t dmaStarved = 0;
-bool IRAM_ATTR dmaRanDry(i2s_chan_handle_t, i2s_event_data_t*, void*) { dmaStarved = dmaStarved + 1; return false; }
+bool IRAM_ATTR dmaRanDry(i2s_chan_handle_t, i2s_event_data_t*, void*) {
+  if (!(ecrituresFlash & 1)) dmaStarved = dmaStarved + 1;
+  return false;
+}
 
 /* LA TROISIEME SONDE : l'ordonnanceur du coeur 1 est-il SUSPENDU ? Une tache
  * reveillee y reste alors « prete » sans etre elue, et la tache en cours
@@ -1945,7 +1948,7 @@ void validerConfigBoot() {
  * jusqu'a 500 ms pendant que loopTask (priorite 1) tournait seule — le DMA
  * rejouait ses anciens tampons. La garde se reveille toutes les 2 ms au-dessus
  * de loopTask : chaque reveil fait refaire l'election, et l'audio prete est
- * elue en 2 ms au plus, loin des 30 ms d'avance du DMA. Elle ne fait rien
+ * elue en 2 ms au plus, loin de l'avance du DMA (30 ms par defaut). Elle ne fait rien
  * d'autre que noter son propre retard. */
 namespace {
 /* Set when loopTask was at 1. Since §172 the loop (10) and the web server (9) are above it:
@@ -2101,7 +2104,7 @@ bool ensureStarted() {
   // avoir rempli le tampon.
   //
   // Symptôme mesuré : compteur de blocs figé à ~64 (soit exactement la taille
-  // du DMA, 6 × 240 trames), quel que soit le moteur et quel que soit le moment
+  // du DMA, sa latence), quel que soit le moteur et quel que soit le moment
   // où l'audio démarre. Après ce correctif : 407 blocs/s, soit 48 840
   // échantillons/s — le temps réel, avec zéro sous-alimentation.
   //
