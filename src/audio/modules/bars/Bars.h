@@ -146,13 +146,20 @@ struct Bars {
     /* The decay moves what each round keeps, as STK's modulation wheel does; once let go, 60 dB in the release. */
     const float whole = 0.9f + 0.1f * kit::unit(p[P_DECAY] * 1.4142136f), off = bowed && !s->on ? -9.9658f / (p[P_RELEASE] + 0.01f) : (s->on ? 0.0f : -9.9658f / (p[P_RELEASE] + 0.01f));
     for (int k = 0; k < s->modes; k++) { Mode& m = s->m[k]; m.gain = (bowed && s->model == STRUCK ? 1.0f - 0.001f * (float)(k + 1) : b.keep[k]) * whole; if (off < 0.0f) m.gain *= kit::exp2(off * (float)(m.length + 240) / r); }
-    if (s->fire) {                                           // a blow; or the bow as it lands, without which the note takes two seconds to speak
-      const float touch = (bowed ? 0.7f : 1.0f) * s->struck / (float)s->modes;
+    if (s->fire && !bowed) {                                 // a blow
+      const float touch = s->struck / (float)s->modes;
       const int shortest = s->m[s->modes - 1].length;
       for (int k = 0; k < s->modes; k++) {
         Mode& m = s->m[k];
         for (int j = m.length / shortest; j > 0; j--) { s->ring[m.at + m.w] = touch * b.blow[k]; m.w = (m.w + 1) & (m.size - 1); }
       }
+    } else if (s->fire) {
+      /* A bow alone takes two seconds to wake a bar. As it lands, the first resonance is given the note already sounding,
+       * its line and its filter both, at a part of what it will hold: the bow has only to finish. A slower Rise gives less. */
+      Mode& m = s->m[0];
+      const float given = 0.09f / (1.0f + 4.0f * p[P_RISE]), w = 6.2831853f / (float)(m.length + 1);
+      for (int j = 0; j < m.length; j++) s->ring[m.at + ((m.w - m.length + j) & (m.size - 1))] += given * sinf(w * (float)(j + 1));
+      m.x1 -= given * sinf(w); m.y1 -= given * sinf(w); m.x2 -= given * sinf(2.0f * w); m.y2 -= given * sinf(2.0f * w);
     }
     s->bow.to = bowed && s->on ? 1.0f : 0.0f; s->bow.step = 1.0f / (r * ((s->on ? p[P_RISE] : p[P_RELEASE]) + 0.002f));
     const float slope = 10.0f - 6.3f * kit::unit(p[P_FORCE] + 0.5f * p[P_PRESSURE]), speed = 0.03f + 0.1f * s->struck, share = 1.0f / (float)s->modes;
@@ -164,9 +171,9 @@ struct Bars {
       if (s->bow.v > 0.0f || s->bow.to > 0.0f) {
         s->moving *= 0.97f * p[P_INERTIA];
         for (int k = 0; k < s->modes; k++) s->moving += 0.999f * s->m[k].last;
-        const float d = speed * s->bow.tick() - s->moving;
+        const float hold = s->bow.tick(), d = speed * hold - s->moving;   // a bow half laid neither drives nor brakes fully
         float q = fabsf(d * slope) + 0.75f; q *= q; q = 1.0f / (q * q); q = q < 0.01f ? 0.01f : (q > 0.98f ? 0.98f : q);
-        in = d * q * share;
+        in = d * q * share * hold;
       }
       float y = 0.0f;
       for (int k = 0; k < s->modes; k++) {
