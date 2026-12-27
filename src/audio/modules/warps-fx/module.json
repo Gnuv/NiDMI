@@ -1,0 +1,153 @@
+{
+  "id": "warps-fx",
+  "label": "Warps FX",
+  "role": "fx",
+  "family": "modulation",
+  "external": true,
+  "kind": "cpp",
+  "class": "WarpsFx",
+  "header": "WarpsFx.h",
+  "sources": [
+    "../warps/warps/*.cc",
+    "../warps/warps/dsp/*.cc"
+  ],
+  "stmlib": true,
+  "needs": [
+    "warps"
+  ],
+  "prefix": "wfx",
+  "inputs": 2,
+  "outputs": 2,
+  "params": [
+    {
+      "id": "algo",
+      "label": "Algorithme",
+      "min": 0,
+      "max": 8,
+      "def": 2,
+      "step": 0.01
+    },
+    {
+      "id": "timbre",
+      "label": "Timbre",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "carrier",
+      "label": "Porteuse",
+      "min": 0,
+      "max": 5,
+      "def": 0,
+      "step": 1,
+      "options": [
+        "Sinus",
+        "Triangle",
+        "Scie",
+        "Impulsion",
+        "Bruit",
+        "Entrée gauche"
+      ]
+    },
+    {
+      "id": "freq",
+      "label": "Fréquence",
+      "min": 10,
+      "max": 8000,
+      "def": 220,
+      "step": 1,
+      "unit": "Hz",
+      "scale": "log"
+    },
+    {
+      "id": "level1",
+      "label": "Niveau porteuse",
+      "min": 0,
+      "max": 1,
+      "def": 0.6,
+      "step": 0.01
+    },
+    {
+      "id": "level2",
+      "label": "Niveau entrée",
+      "min": 0,
+      "max": 1,
+      "def": 0.6,
+      "step": 0.01
+    },
+    {
+      "id": "mix",
+      "label": "Mélange",
+      "min": 0,
+      "max": 1,
+      "def": 1,
+      "step": 0.01
+    }
+  ],
+  "snapshotField": {
+    "still": [
+      "carrier"
+    ],
+    "out": [],
+    "keep": [
+      "carrier"
+    ]
+  },
+  "ui": {
+    "sections": [
+      {
+        "label": "",
+        "view": {
+          "type": "warps",
+          "f": "algo",
+          "t": "timbre",
+          "c": "carrier"
+        },
+        "params": [
+          "algo",
+          "timbre"
+        ]
+      },
+      {
+        "label": "Porteuse",
+        "params": [
+          {
+            "id": "carrier",
+            "label": ""
+          },
+          "freq",
+          {
+            "id": "level1",
+            "label": "Niveau"
+          }
+        ]
+      },
+      {
+        "label": "Entrée",
+        "params": [
+          {
+            "id": "level2",
+            "label": "Niveau"
+          }
+        ]
+      },
+      {
+        "label": "",
+        "params": [
+          "mix"
+        ]
+      }
+    ]
+  },
+  "provenance": {
+    "tool": "cpp",
+    "origin": "upstream",
+    "upstream": "https://github.com/pichenettes/eurorack",
+    "upstreamModule": "Warps",
+    "commit": "08460a69a7e1f7a81c5a2abcc7189c9a6b7208d4",
+    "license": "mit",
+    "author": "Émilie Gillet"
+  }
+}
