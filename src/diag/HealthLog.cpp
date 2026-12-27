@@ -142,7 +142,7 @@ void tick() {
   secondUs = t0;
   uint32_t roundUs = 0, renderUs = 0, blockUs = 0;
   AudioEngine::worstBlockForHealth(roundUs, renderUs, blockUs);
-  x.audio = pct(roundUs, AudioEngine::LATE_BLOCK_MS * 1000u);
+  x.audio = pct(roundUs, AudioEngine::lateBlockMs() * 1000u);
   x.render = pct(renderUs, blockUs);
   uint32_t b, late, fl; AudioEngine::compteursSon(b, late, fl);
   const uint32_t audible = late - fl;
@@ -212,7 +212,7 @@ bool json(const String& range, char*& text, size_t& len) {
       "\"late_ms\":%lu,\"sample_bytes\":%u,\"samples\":\"",
       range.c_str(), r->step, n, (unsigned long)up, (unsigned long)r->newestMs, (unsigned long)tickWorstUs,
       (unsigned long)(tickCount ? tickSumUs / tickCount : 0),
-      (unsigned long)AudioEngine::LATE_BLOCK_MS, (unsigned)sizeof(Sample));
+      (unsigned long)AudioEngine::lateBlockMs(), (unsigned)sizeof(Sample));
   size_t wrote = 0;
   mbedtls_base64_encode((unsigned char*)text + at, cap - at, &wrote, (const unsigned char*)flat, raw);
   heap_caps_free(flat);

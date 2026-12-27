@@ -14,6 +14,7 @@ String nidmi_sections_json();            // NiDMI.cpp: where the loop spends its
 #include <esp_intr_alloc.h>
 #include <stdio.h>
 #include "../audio/AudioEngine.h"
+#include "../audio/I2sOut.h"
 #include "../audio/SfzStore.h"
 #include "../audio/SfzStream.h"
 #include "../audio/Effects.h"       // the effects of the card (§210)
@@ -117,6 +118,9 @@ void setupAudioAPI(AsyncWebServer& server) {
         json += "\"underruns\":"          + String(m.sousAlimentations) + ",";
         // dont ceux d'une ecriture flash faite en silence : inaudibles (§156)
         json += "\"underruns_ecritures\":" + String(m.retardsEcritures) + ",";
+        // The output's latency (§526): what is open, what the composition asks, and the holes heard.
+        json += "\"latency_ms\":" + String(I2sOut::latencyMs()) + ",\"latency_wanted\":" + String(AudioEngine::latencyWanted())
+              + ",\"starved\":" + String(AudioEngine::starved()) + ",";
         // Les notes que la file vers le son n'a pas prises : 0 attendu (§170).
         json += "\"notes_perdues\":"     + String(AudioEngine::notesPerdues()) + ",";
         // The cross-fades the guard of core 1 shortened: two cues that cost too much together (§505).

@@ -488,13 +488,20 @@ constexpr uint32_t SILENCE_POUR_LA_FLASH_MS = 500;
 bool silencePourLaFlash();
 
 /* Le pire aller-retour d'un bloc audio depuis le dernier appel, en µs (et
- * remise a zero). Un bloc dure 2,5 ms ; le DMA en garde 30 d'avance. Sert a
+ * remise a zero). Un bloc dure 2,5 ms ; le DMA en garde 30 d'avance par defaut (setLatency). Sert a
  * mesurer ce qu'un geste coute a l'audio sans attendre qu'il decroche.
  * `renduUs` : la part de ce bloc passee a le rendre — le reste est l'attente
  * du DMA dans i2s.write(). */
 uint32_t pireBlocEtRaz(uint32_t* renduUs = nullptr);
-/** A block is LATE when its round trip (rendering + handing to the DMA) passes this. */
-constexpr uint32_t LATE_BLOCK_MS = 20;
+/** A block is LATE when its round trip (rendering + handing to the DMA) passes this: two thirds of the latency. */
+uint32_t lateBlockMs();
+/** THE LATENCY of the output, ms — the open composition's (`# latency=` in its cues; MESURES §526): 30, 20, 15 or 10.
+ *  Counts at once if nothing sounds and no cue plays, else as soon as that is so (serviceLatency, the loop). */
+void setLatency(uint32_t ms);
+uint32_t latencyWanted();
+void serviceLatency(bool cuePlays);
+/** Holes in the sound since the start: the DMA found nothing to play, 2.5 ms each. */
+uint32_t starved();
 /** The worst block since the last call, for the health log (§362): its round trip, its rendering, and a
  *  block's duration, µs. Its own pair: pireBlocEtRaz's readers are not disturbed. HealthLog only. */
 void worstBlockForHealth(uint32_t& roundUs, uint32_t& renderUs, uint32_t& blockUs);

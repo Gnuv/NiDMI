@@ -2083,6 +2083,7 @@ void nidmi_loop() {
         { static uint32_t said = 0; const uint32_t n = AudioEngine::fadesShortened();
           if (n != said) { said = n; NIDMI_WEB_LOG("[audio] fondu raccourci : les deux cues ensemble depassent le processeur"); } }
         Modules::External::retryTick(millis());   // an external waiting for a place the playing cue held (§429)
+        AudioEngine::serviceLatency(Cues::enLecture());
         AudioEngine::soundsTick(millis());         // a sound a voice still held when it was to be parked or loaded
         LiveChain::tick(millis());                 // a live chain whose externals were loading (§467)
     }

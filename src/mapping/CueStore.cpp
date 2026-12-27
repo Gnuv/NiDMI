@@ -864,6 +864,20 @@ void _adopterTexte(std::shared_ptr<char> t, size_t n) {
   _octets = n;
   _generationTexte++;
   xSemaphoreGive(_verrouTexte);
+  /* The composition's output latency (§526): `# latency=<ms>` among the comments at the head; absent, the default. */
+  uint32_t ms = 30;
+  static const char KEY[] = "# latency=";
+  const char* d = t.get();
+  for (size_t i = 0; d && i < n && d[i] == '#';) {
+    if (n - i > sizeof KEY && !memcmp(d + i, KEY, sizeof KEY - 1)) {
+      ms = 0;
+      for (size_t k = i + sizeof KEY - 1; k < n && d[k] >= '0' && d[k] <= '9' && ms < 1000; k++) ms = ms * 10 + (d[k] - '0');
+      break;
+    }
+    while (i < n && d[i] != '\n') i++;
+    i++;
+  }
+  AudioEngine::setLatency(ms);
 }
 std::shared_ptr<char> _tamponPsram(size_t n) {
   char* p = (char*)heap_caps_malloc(n ? n : 1, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);

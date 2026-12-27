@@ -107,6 +107,11 @@ bool IRAM_ATTR sondeFinDeTampon(i2s_chan_handle_t, i2s_event_data_t*, void*) {
   return false;
 }
 
+/* THE DMA RAN DRY (MESURES §526): every descriptor was played and none was refilled — a hole in the sound, 2.5 ms each.
+ * What a late block only lets one suspect. The erases of the flash are not in it: they stop this interrupt too. */
+DRAM_ATTR volatile uint32_t dmaStarved = 0;
+bool IRAM_ATTR dmaRanDry(i2s_chan_handle_t, i2s_event_data_t*, void*) { dmaStarved = dmaStarved + 1; return false; }
+
 /* LA TROISIEME SONDE : l'ordonnanceur du coeur 1 est-il SUSPENDU ? Une tache
  * reveillee y reste alors « prete » sans etre elue, et la tache en cours
  * continue seule — ce que l'autopsie a montre (audio « R » pendant 350 ms,
@@ -1543,6 +1548,8 @@ volatile uint32_t loopTurnMs = 0, fadesHurried = 0;
  * so many ms at most, whatever the loop does. */
 constexpr uint8_t STAND_ASIDE_MS = 12;
 volatile uint8_t standAsideMs = 0;
+volatile uint32_t latencyAsked = 30;           // ms of sound in the DMA (setLatency)
+volatile bool parkAsked = false, parked = false;   // the output is being opened again (serviceLatency)
 static bool _hurryLeaving() {
   for (uint8_t s = 0; s < CUE_SLOTS; s++) {
     CueSlot& c = slots[s];
@@ -1560,6 +1567,8 @@ void boucleAudio(void*) {
   for (;;) {
     if (arretDemande) { tacheArretee = true; vTaskDelete(nullptr); }
     while (standAsideMs) { standAsideMs = standAsideMs - 1; vTaskDelay(1); }   // a cue is being switched
+    while (parkAsked) { parked = true; vTaskDelay(1); }
+    parked = false;
     while (freezeAsked) vTaskDelay(pdMS_TO_TICKS(10));   // bench: stuck, the watch must see it (§247)
     /* LES PLAY LIST PROPOSEES s'adoptent AVANT les notes de ce bloc (§196) :
      * une liste posee puis jouee (l'ecoute de l'inspecteur) trouve la sienne. */
@@ -1721,7 +1730,7 @@ void boucleAudio(void*) {
     const uint32_t du = micros() - u0;
     if (du > pireBlocUs) { pireBlocUs = du; pireBlocRenduUs = ur - u0; }
     if (du > healthWorstUs) { healthWorstUs = du; healthWorstRenderUs = ur - u0; }
-    if (millis() - t0 > LATE_BLOCK_MS) {
+    if (millis() - t0 > lateBlockMs()) {
       nRetards++;
       // Ce bloc a-t-il chevauche une ecriture volontaire ? (commencee avant lui,
       // ou pendant : la sequence a bouge, ou elle etait impaire a son debut)
@@ -2012,8 +2021,44 @@ void loadForBench(uint8_t percent, uint8_t seconds) {
                                * (seconds ? percent : 0) / 100);
 }
 
+static void _probeDma() {
+  i2s_chan_handle_t tx = I2sOut::txChan();
+  if (!tx) return;
+  i2s_event_callbacks_t calls = {};
+  calls.on_sent = sondeFinDeTampon;
+  calls.on_send_q_ovf = dmaRanDry;
+  i2s_channel_disable(tx);
+  i2s_channel_register_event_callback(tx, &calls, nullptr);
+  i2s_channel_enable(tx);
+}
+
+/* THE LATENCY THE COMPOSITION ASKS (MESURES §526). Any task sets it; the loop opens the output again with it, once
+ * nothing sounds and no cue plays — never under a sound. The audio task stands aside meanwhile: nobody is in write(). */
+void setLatency(uint32_t ms) { latencyAsked = I2sOut::validLatency(ms); }
+uint32_t latencyWanted() { return latencyAsked; }
+uint32_t starved() { return dmaStarved; }
+uint32_t lateBlockMs() { return I2sOut::latencyMs() * 2 / 3; }
+void serviceLatency(bool cuePlays) {
+  const uint32_t want = latencyAsked;
+  if (!demarre || arretDemande || cuePlays || want == I2sOut::latencyMs() || silenceDepuisMs() < 500) return;
+  parkAsked = true;
+  for (int i = 0; i < 100 && !parked; i++) vTaskDelay(1);
+  if (!parked) { parkAsked = false; return; }            // held up: at the next turn
+  const uint32_t before = I2sOut::latencyMs(), dry = dmaStarved;
+  I2sOut::setLatency(want);
+  bool ok = I2sOut::reopen();
+  if (!ok) { I2sOut::setLatency(before); latencyAsked = before; ok = I2sOut::reopen(); }
+  _probeDma();
+  sondeDernierEof = 0;
+  dmaStarved = dry;
+  parkAsked = false;
+  NIDMI_WEB_LOG("[audio] latence : %lu ms%s", (unsigned long)I2sOut::latencyMs(),
+                !ok ? " — la sortie ne se rouvre pas" : I2sOut::latencyMs() == want ? "" : " (celle demandee est refusee)");
+}
+
 bool ensureStarted() {
   if (demarre) return true;
+  I2sOut::setLatency(latencyAsked);
 
   /* PAS DE DAC DECLARE, PAS D'AUDIO.
    *
@@ -2077,13 +2122,7 @@ bool ensureStarted() {
   }
   srReel = I2sOut::sampleRate();
   // Les sondes du decrochage : poser le rappel exige un canal a l'arret.
-  if (i2s_chan_handle_t tx = I2sOut::txChan()) {
-    i2s_event_callbacks_t rappels = {};
-    rappels.on_sent = sondeFinDeTampon;
-    i2s_channel_disable(tx);
-    i2s_channel_register_event_callback(tx, &rappels, nullptr);
-    i2s_channel_enable(tx);
-  }
+  _probeDma();
   static bool ticPose = false;
   if (!ticPose) ticPose = esp_register_freertos_tick_hook_for_cpu(sondeTic, 1) == ESP_OK;
   if (!srReel) srReel = SAMPLE_RATE;

@@ -8,34 +8,75 @@
 #include "AudioIn.h"
 #include <Wire.h>
 #else
-#include <ESP_I2S.h>
+#include <driver/gpio.h>
+#include <esp32-hal-periman.h>
 #endif
 
 namespace I2sOut {
 
-#if !NIDMI_BOARD_AMYBOARD
-// ── The XIAO: Arduino's I2SClass, master (what AudioEngine did until the AMYboard) ──
+/* THE DEPTH OF THE DMA IS THE LATENCY (MESURES §526): a block just rendered goes behind all those that wait.
+ * One descriptor per audio block (120 frames, AudioEngine's FRAMES): with 240, the task woke once for two
+ * blocks and a note fell up to 5 ms late instead of 2.5. */
 namespace {
-I2SClass i2s;
-uint32_t rate = 0;
+constexpr uint32_t DMA_FRAMES = 120;
+uint32_t descriptors = 12;                   // what is open, or what begin() will open
+uint32_t descFor(uint32_t ms) { return ms <= 10 ? 4 : ms <= 15 ? 6 : ms <= 20 ? 8 : 12; }
+}
+uint32_t validLatency(uint32_t ms) { return descFor(ms) * 5 / 2; }
+uint32_t latencyMs() { return descriptors * 5 / 2; }
+void setLatency(uint32_t ms) { descriptors = descFor(ms); }
+
+#if !NIDMI_BOARD_AMYBOARD
+// ── The XIAO: the S3 is the I2S master ──
+namespace {
+i2s_chan_handle_t tx = nullptr;
+constexpr int PINS[] = {Board::I2S_BCLK, Board::I2S_LRCK, Board::I2S_DOUT};
 }
 
+/* What Arduino's I2SClass did, with a DMA of ours (its own is 6 × 240 frames, not adjustable). */
 bool begin() {
-  i2s.setPins(Board::I2S_BCLK, Board::I2S_LRCK, Board::I2S_DOUT);
-  if (!i2s.begin(I2S_MODE_STD, Board::SAMPLE_RATE, I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_STEREO))
+  if (tx) return true;
+  for (int pin : PINS) if (!perimanClearPinBus(pin)) return false;
+  i2s_chan_config_t chan = I2S_CHANNEL_DEFAULT_CONFIG(I2S_NUM_AUTO, I2S_ROLE_MASTER);
+  chan.dma_desc_num  = descriptors;
+  chan.dma_frame_num = DMA_FRAMES;
+  chan.auto_clear    = true;                 // an underrun plays silence, never the last buffer
+  if (i2s_new_channel(&chan, &tx, nullptr) != ESP_OK) { tx = nullptr; return false; }
+  i2s_std_config_t std = {};
+  std.clk_cfg  = I2S_STD_CLK_DEFAULT_CONFIG(Board::SAMPLE_RATE);
+  std.slot_cfg = I2S_STD_PHILIPS_SLOT_DEFAULT_CONFIG(I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_STEREO);
+  std.gpio_cfg.mclk = I2S_GPIO_UNUSED;
+  std.gpio_cfg.bclk = (gpio_num_t)Board::I2S_BCLK;
+  std.gpio_cfg.ws   = (gpio_num_t)Board::I2S_LRCK;
+  std.gpio_cfg.dout = (gpio_num_t)Board::I2S_DOUT;
+  std.gpio_cfg.din  = I2S_GPIO_UNUSED;
+  if (i2s_channel_init_std_mode(tx, &std) != ESP_OK || i2s_channel_enable(tx) != ESP_OK) {
+    i2s_del_channel(tx);
+    tx = nullptr;
     return false;
-  rate = i2s.txSampleRate();
-  if (!rate) rate = Board::SAMPLE_RATE;
+  }
   return true;
 }
 
 void write(const int16_t* interleaved, size_t frames) {
-  i2s.write((const uint8_t*)interleaved, frames * 2 * sizeof(int16_t));
+  if (!tx) return;
+  const uint8_t* p = (const uint8_t*)interleaved;
+  for (size_t left = frames * 2 * sizeof(int16_t); left;) {
+    size_t written = 0;
+    if (i2s_channel_write(tx, p, left, &written, portMAX_DELAY) != ESP_OK) return;
+    p += written; left -= written;
+  }
 }
-
-void end() { i2s.end(); rate = 0; }
-i2s_chan_handle_t txChan() { return i2s.txChan(); }
-uint32_t sampleRate() { return rate ? rate : Board::SAMPLE_RATE; }
+void end() {
+  if (!tx) return;
+  i2s_channel_disable(tx);
+  i2s_del_channel(tx);
+  tx = nullptr;
+  for (int pin : PINS) gpio_reset_pin((gpio_num_t)pin);   // given back: nothing drives them any more
+}
+bool reopen() { end(); return begin(); }
+i2s_chan_handle_t txChan() { return tx; }
+uint32_t sampleRate() { return Board::SAMPLE_RATE; }
 bool codecPresent() { return false; }
 
 #else
@@ -47,9 +88,6 @@ bool codecAnswered = false;        // the PCM9211 took its registers (codecPrese
 i2s_chan_handle_t rx = nullptr;     // the audio input, when its option is on (AudioIn.h)
 uint32_t rate = 0;
 
-// Same DMA as Arduino's I2SClass on the XIAO: 6 × 240 frames (~33 ms at 44.1 kHz).
-constexpr uint32_t DMA_DESC   = 6;
-constexpr uint32_t DMA_FRAMES = 240;
 // The 16 → 32-bit conversion goes through a small buffer, in chunks (internal RAM is scarce).
 constexpr size_t   CHUNK      = 32;
 int32_t wide[CHUNK * 2];
@@ -126,15 +164,10 @@ size_t writeSilence(size_t frames, uint32_t timeoutMs) {
   return done;
 }
 
-}  // namespace
-
-bool begin() {
-  if (tx) return true;
-  if (!setupPcm9211()) return false;
-  delay(20);                                 // the PCM9211's PLL settles
-
+// The channels, on the clocks the PCM9211 already gives: the opening's second half, and all of reopen().
+bool openChannels() {
   i2s_chan_config_t chan = I2S_CHANNEL_DEFAULT_CONFIG(I2S_NUM_AUTO, I2S_ROLE_SLAVE);
-  chan.dma_desc_num  = DMA_DESC;
+  chan.dma_desc_num  = descriptors;
   chan.dma_frame_num = DMA_FRAMES;
   chan.auto_clear    = true;                 // an underrun plays silence, never the last buffer
   /* THE AUDIO INPUT (AudioIn.h): the RX opened WITH the TX — full duplex, the same clocks. Its
@@ -192,16 +225,26 @@ bool begin() {
     i2s_del_channel(rx);
     rx = nullptr;
   }
+  return true;
+}
 
-  /* DO THE CLOCKS ARRIVE? The DMA takes 6 × 240 frames without a clock; past that, only a
+}  // namespace
+
+bool begin() {
+  if (tx) return true;
+  if (!setupPcm9211()) return false;
+  delay(20);                                 // the PCM9211's PLL settles
+  if (!openChannels()) return false;
+
+  /* DO THE CLOCKS ARRIVE? The DMA takes its whole depth without a clock; past that, only a
    * running BCK drains it. Then the rate, measured over ~0.1 s of silence. */
-  const size_t fill = DMA_DESC * DMA_FRAMES + DMA_FRAMES;
+  const size_t fill = (descriptors + 2) * DMA_FRAMES;
   if (writeSilence(fill, 300) < fill) {
     Serial.println("[audio] I2S esclave : aucune horloge de la PCM9211 (BCK/LRCK) — pas de son");
     close();
     return false;
   }
-  const size_t probe = 20 * DMA_FRAMES;
+  const size_t probe = 40 * DMA_FRAMES;
   const int64_t t0 = esp_timer_get_time();
   const size_t got = writeSilence(probe, 400);
   const int64_t us = esp_timer_get_time() - t0;
@@ -244,6 +287,12 @@ void write(const int16_t* interleaved, size_t frames) {
 }
 
 void end() { close(); rate = 0; }
+bool reopen() {
+  close();
+  if (!openChannels()) return false;
+  if (rx) AudioIn::attach(rx);
+  return true;
+}
 i2s_chan_handle_t txChan() { return tx; }
 uint32_t sampleRate() { return rate ? rate : Board::SAMPLE_RATE; }
 bool codecPresent() { return codecAnswered; }
