@@ -359,13 +359,10 @@ void setupPinAPI(AsyncWebServer& server) {
                + ",\"mode\":\"" + (c->midiMode == MidiMode::SCRIPT ? "script" : "midi") + "\""
                + ",\"scriptNom\":\"" + String(c->scriptNom) + "\""
                + ",\"script\":\"" + ech(String(c->mappingScript)) + "\""
-               /* JUGE EN L'AIR : le composant est alors ENTIEREMENT saute par la
-                * boucle temps reel — son script compris. Rien ne le disait, et
-                * une broche muette ressemblait a un script qui ne marche pas.
-                * Le test lui-meme a un passe de FAUX POSITIFS : les axes des
-                * joysticks en ont ete exclus pour cette raison
-                * (ComponentInitializer.cpp). Qu'il se voie. */
-               + ",\"jugee_en_l_air\":" + String(c->pin_disconnected ? "true" : "false") + "}";
+               /* NOTHING SEEMS WIRED TO ITS PIN (utils/PinWatch.h): it sends nothing. `pulled`: what the ADC
+                * read under the pull-up, then the pull-down — a pin in the air follows both. */
+               + ",\"unplugged\":" + String(c->unplugged ? "true" : "false")
+               + ",\"pulled\":[" + String(c->pulledUp) + "," + String(c->pulledDown) + "]}";
         }
         j += "]}";
         request->send(200, "application/json", j);

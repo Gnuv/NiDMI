@@ -238,12 +238,14 @@ extern "C" bool nidmi_demarreAVide() { return s_demarreAVide; }
  *   sd_ralentie  son bus a ralenti de lui-meme (fil douteux) : moins de flux a la fois.
  *   sd_flux      un flux a manque de donnees, une note n'a pas trouve son debut ou son
  *                flux, une lecture a echoue — dans la derniere minute.
+ *   debranche    un capteur declare sur une broche ou rien ne semble branche : il se tait (§512).
  * Un mot de 16 bits, ecrit par la boucle seule et lu par les routes : pas de chaine
  * partagee entre deux taches (§20, piege 11). */
 enum : uint16_t {
     SANTE_SON_COUPE = 1, SANTE_DECROCHAGES = 2, SANTE_CHARGE = 4,
     SANTE_MEMOIRE = 8,   SANTE_REPRISES = 16,   SANTE_PLANTAGE = 32,
-    SANTE_SD_ABSENTE = 64, SANTE_SD_PERDUE = 128, SANTE_SD_RALENTIE = 256, SANTE_SD_FLUX = 512
+    SANTE_SD_ABSENTE = 64, SANTE_SD_PERDUE = 128, SANTE_SD_RALENTIE = 256, SANTE_SD_FLUX = 512,
+    SANTE_DEBRANCHE = 1024
 };
 static volatile uint16_t s_sante = 0;
 static unsigned long s_santeProchain = 0, s_decrochagesJusqua = 0, s_reprisesJusqua = 0, s_sdFluxJusqua = 0, s_sdPerdueJusqua = 0;
@@ -256,7 +258,8 @@ extern "C" void nidmi_santeTexte(unsigned short f, char* out, unsigned n) {
         { SANTE_CHARGE, "charge" },       { SANTE_MEMOIRE, "memoire" },
         { SANTE_REPRISES, "reprises" },   { SANTE_PLANTAGE, "plantage" },
         { SANTE_SD_ABSENTE, "sd_absente" }, { SANTE_SD_PERDUE, "sd_perdue" },
-        { SANTE_SD_RALENTIE, "sd_ralentie" }, { SANTE_SD_FLUX, "sd_flux" } };
+        { SANTE_SD_RALENTIE, "sd_ralentie" }, { SANTE_SD_FLUX, "sd_flux" },
+        { SANTE_DEBRANCHE, "debranche" } };
     if (!out || !n) return;
     out[0] = '\0';
     for (const auto& c : CAUSES) {
@@ -401,6 +404,8 @@ static void verifierSante() {
         s_sdTroubleAvant = trouble;
         if ((long)(s_sdFluxJusqua - maintenant) > 0)                   f |= SANTE_SD_FLUX;
     }
+
+    if (g_componentManager.unpluggedCount())                  f |= SANTE_DEBRANCHE;
 
     if (f == s_sante) return;
     s_sante = f;

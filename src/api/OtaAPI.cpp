@@ -220,7 +220,11 @@ void setupOtaAPI(AsyncWebServer& server) {
             if (index == 0) {
                 WebApp::setError(nullptr);
                 if (!AudioEngine::silencePourLaFlash()) {
-                    WebApp::setError("la carte joue : l'app ne s'ecrit qu'au silence (demarrer a vide)", 409);
+                    // Which of the two silences is missing: an empty start only gives the first.
+                    WebApp::setError(AudioEngine::silenceDepuisMs() < AudioEngine::SILENCE_POUR_LA_FLASH_MS
+                        ? "la carte joue : l'app ne s'ecrit qu'au silence (demarrer a vide). Rien n'est efface."
+                        : "du MIDI passe sans arret (un capteur, un controleur, un sequenceur) : l'app ne s'ecrit "
+                          "qu'au silence. Rien n'est efface.", 409);
                     return;
                 }
                 request->onDisconnect([]() { if (WebApp::writing()) WebApp::writeAbort(); });

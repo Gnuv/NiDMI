@@ -155,7 +155,7 @@ const uint8_t* mapped() { return s_map; }
 size_t imageLength() { return (s_state == State::Ok || s_state == State::Checking) ? HEADER + s_payload : 0; }
 bool writing() { return s_writing; }
 
-static char s_err[96] = "";
+static char s_err[176] = "";
 static int s_errCode = 0;
 void setError(const char* msg, int code) {
   if (!msg) { s_err[0] = 0; s_errCode = 0; return; }

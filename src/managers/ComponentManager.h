@@ -141,6 +141,12 @@ public:
     
     // Getters
     uint8_t getComponentCount() const { return component_count; }
+    /* How many declared sensors seem unplugged (utils/PinWatch.h). */
+    uint8_t unpluggedCount() const {
+        uint8_t n = 0;
+        for (uint8_t i = 0; i < component_count && i < MAX_COMPONENTS; i++) n += configs[i].unplugged;
+        return n;
+    }
     const ComponentConfig* getConfig(uint8_t index) const;
     ComponentConfig* getConfigMutable(uint8_t index); // Pour ConfigLoader
     const ComponentState* getState(uint8_t index) const;

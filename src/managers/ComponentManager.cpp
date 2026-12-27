@@ -26,6 +26,7 @@
 #include "../components/basic/ButtonDef.h"    // Pour ButtonConfig (btnMode)
 #include "../components/ValidationRegistry.h"  // Pour la validation centralisée
 #include "../utils/PinMapper.h"
+#include "../utils/PinWatch.h"
 #include "../osc/OSCCalibrationHandler.h"
 #include "../osc/OSCConfigLoader.h"
 #include "../osc/OscMap.h"
@@ -84,6 +85,17 @@ StaticQueue_t g_fileOscTcb;
 QueueHandle_t g_fileOsc = nullptr;
 volatile uint32_t g_oscScriptsDeposes = 0, g_oscScriptsEmis = 0, g_oscScriptsJetes = 0;
 }  // namespace
+
+/* A sensor went, or came back (utils/PinWatch.h): one line in the console, one word to the tabs. */
+static void sayPlugged(const ComponentConfig& c) {
+    const String label = PinMapper::gpioToLabel(c.gpio);
+    NIDMI_WEB_LOG(c.unplugged ? "[broches] %s (GPIO %u, %s) semble debranche : il se tait"
+                              : "[broches] %s (GPIO %u, %s) est branche : il joue",
+                  label.c_str(), (unsigned)c.gpio, c.name);
+    char frame[32];
+    snprintf(frame, sizeof frame, "NIDMI_UNPLUGGED:%u:%u", (unsigned)c.gpio, c.unplugged ? 1u : 0u);
+    nidmi_ws_pousser(frame);
+}
 
 void ComponentManager::statsOscScripts(uint32_t& deposes, uint32_t& emis, uint32_t& jetes) {
     deposes = g_oscScriptsDeposes; emis = g_oscScriptsEmis; jetes = g_oscScriptsJetes;
@@ -461,7 +473,7 @@ bool ComponentManager::addComponent(uint8_t gpio, ComponentType type, uint8_t mi
     
     /* Broche du bus AUDIO : REFUSER, plutot que de se bloquer dessus.
      *
-     * setupGpio() y appelle isPinFloating(), qui sonde la broche en pull-up
+     * setupGpio() y appelle PinWatch::begin(), qui sonde la broche en pull-up
      * puis pull-down. Sur le BCK de l'I2S, ca coupe l'horloge de bit : le DMA
      * ne se vide plus et une tache reste dans i2s.write() pour toujours. C'est
      * le calage observe (« phase_precedente = add-gpio:1 »). Une configuration
@@ -1082,28 +1094,11 @@ void ComponentManager::midiTaskLoop() {
                         filter_ptr = nullptr;
                     }
                     
-                    /* LE DIAGNOSTIC INFORME, IL NE DECIDE PLUS.
-                     *
-                     * Ici, un capteur juge « en l'air » au setup etait SAUTE —
-                     * son script compris — pour ne pas emettre le bruit d'une
-                     * entree flottante. Deux raisons de ne plus le faire :
-                     *
-                     *  - le test se trompe. Les axes des joysticks en ont ete
-                     *    EXCLUS pour cette raison (ComponentInitializer.cpp), et
-                     *    il a ensuite museles un potentiometre parfaitement
-                     *    cable : lecture 2205/4095, amplitude 1,4 % — une entree
-                     *    flottante ne se tient pas ainsi. Il s'est meme
-                     *    contredit d'un demarrage a l'autre sur la meme broche ;
-                     *  - il decidait EN SILENCE. Une broche muette ressemblait a
-                     *    un script qui ne marche pas, et rien ne permettait de
-                     *    distinguer les deux sans un build special.
-                     *
-                     * Le verdict reste calcule et publie (`jugee_en_l_air` de
-                     * /api/pins/actif et /api/pins/list) : il vaut comme
-                     * AVERTISSEMENT a l'ecran. Le composant, lui, tourne. */
-
-                    // Appeler le processeur enregistré pour ce type de composant
-                    if (filter_ptr || !def || def->pinType != PinType::PIN_ANALOG) {
+                    /* NOTHING WIRED TO ITS PIN (utils/PinWatch.h, MESURES §512): it reads noise, it sends nothing. It
+                     * is said — once when it goes, once when it comes back — and never decided for good: the
+                     * question is asked again a few times a second. */
+                    if (!configs[index].unplugged
+                        && (filter_ptr || !def || def->pinType != PinType::PIN_ANALOG)) {
                         /* L'ACTIVITE DE LA BROCHE (§167), en mode MIDI : le
                          * processeur date une valeur utile (`last_telemetry_ts`) ;
                          * datee pendant CET appel, elle allume la LED de la
@@ -1127,6 +1122,8 @@ void ComponentManager::midiTaskLoop() {
                             }
                         }
                     }
+
+                    if (PinWatch::service(configs[index], states[index], midi_sender)) sayPlugged(configs[index]);
 
                     // --- Télémétrie WebSocket pour le monitoring SVG ---
                     // LED d’activité = flash bref quand une valeur pertinente change.

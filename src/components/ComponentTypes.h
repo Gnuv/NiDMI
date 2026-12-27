@@ -135,16 +135,12 @@ struct ComponentConfig {
     uint8_t customInt1;     // Valeur numérique générique (ex: encoderSteps, touchSensitivity, etc.)
     uint8_t customInt2;     // Valeur numérique générique supplémentaire
 
-    /**
-     * Pin détectée "dans le vide" au setup (test pull-up/pull-down, voir
-     * PinMapper::isPinFloating) : le composant reste configuré mais n'émet plus rien,
-     * pour ne pas envoyer le bruit d'une entrée flottante.
-     *
-     * Réservé aux capteurs MONO-PIN (potentiomètre, velostat, noiseSampler). Les
-     * joysticks en sont volontairement exclus : le test y donnait des faux positifs
-     * qui muselaient des axes pourtant câblés (voir ComponentInitializer::setupGpio).
-     */
-    bool pin_disconnected;
+    /* NOTHING SEEMS WIRED TO ITS PIN (utils/PinWatch.h): the component stays declared and sends nothing. Asked
+     * again all along; written by the sensors' task (and the setup), read by the routes. */
+    bool unplugged;
+    uint8_t  pinVotes;                 // readings in a row against the verdict
+    uint16_t pinAskedAt;               // ms, 16 bits
+    uint16_t pulledUp, pulledDown;     // what the ADC last read under each pull (diagnostic)
 
     ComponentConfig() {
         specificConfig.specific = nullptr;
@@ -157,7 +153,9 @@ struct ComponentConfig {
         scriptNom[0] = '\0';
         name[0] = '\0';
         midiMode = MidiMode::RTP;  // Défaut: mode RTP classique
-        pin_disconnected = false;
+        unplugged = false;
+        pinVotes = 0;
+        pinAskedAt = pulledUp = pulledDown = 0;
     }
     
     ~ComponentConfig() {

@@ -1,4 +1,5 @@
 #include "ComponentInitializer.h"
+#include "PinWatch.h"
 #include "../managers/ComponentManager.h"
 #include "../Globals.h"   // g_componentManager (marqueurs de phase)
 #include "../components/ComponentTypes.h"  // Définitions communes
@@ -398,7 +399,7 @@ void ComponentInitializer::setupGpio(uint8_t gpio, ComponentType type, Component
     // findByType(BUTTON) / findByType(POTENTIOMETER) renvoyaient LEUR définition
     // (souvent pinType != celui attendu) au lieu de la bonne : le switch plus bas
     // tombait alors dans la mauvaise branche (aucun pull-up/pulldown pour un bouton,
-    // aucun test de pin flottante pour un potentiomètre). On connaît le comportement
+    // aucun test de branchement pour un potentiomètre). On connaît le comportement
     // de ces types sans ambiguïté : pas besoin de dépendre de cette recherche pour eux.
     if (type == ComponentType::BUTTON) {
         // Configurer le mode pull selon btnPullMode
@@ -430,37 +431,16 @@ void ComponentInitializer::setupGpio(uint8_t gpio, ComponentType type, Component
     }
 
     // Joysticks (multi-pins) : rien à configurer, l'ADC est attaché à la lecture.
-    // Volontairement EXCLUS de la détection "pin dans le vide" ci-dessous : le test
-    // pull-up/pull-down y a produit des faux positifs qui muselaient des axes pourtant
-    // câblés (les 3 axes du joystick 3 axes devenaient muets). Ne les y réintégrer
-    // qu'avec une méthode validée sur la cible.
     if (type == ComponentType::JOYSTICK || type == ComponentType::JOYSTICK3) {
         return;
     }
 
-    // Capteurs analogiques MONO-PIN connus (toujours PIN_ANALOG, cf. leurs *Def.h) :
-    // une seule pin, donc pin flottante = composant entier inutilisable. Traités ici
-    // plutôt que via findByType() pour la même raison d'ambiguïté que BUTTON/LED.
-    bool is_single_pin_analog_sensor =
-        type == ComponentType::POTENTIOMETER ||
-        type == ComponentType::VELOSTAT ||
-        type == ComponentType::NOISE_SAMPLER;
-    if (is_single_pin_analog_sensor) {
-        /* C'est ICI que le rechargement a cale, une fois, sur le GPIO 1
-         * (phase_precedente = "add-gpio":1). Deux marqueurs encadrent le seul
-         * appel de ce chemin : ils diront si le blocage est DANS le test de
-         * broche flottante — qui reconfigure la broche (pinMode pull-up puis
-         * pull-down) — ou dans la trace qui le suit. */
-        g_componentManager.marquer("float-test", gpio);
-        bool floating = PinMapper::isPinFloating(gpio);
-        g_componentManager.marquer("float-fait", gpio);
-        if (config) {
-            config->pin_disconnected = floating;
-        }
-        if (floating) {
-            Serial.printf("[ComponentInitializer] GPIO%d: pin flottante détectée — envoi MIDI/OSC désactivé\n", gpio);
-        }
-        g_componentManager.marquer("float-trace", gpio);
+    /* Single-pin analog sensors: nothing to set, the ADC is attached at the first reading — here, by the question
+     * whether anything is wired (utils/PinWatch.h). */
+    if (type == ComponentType::POTENTIOMETER || type == ComponentType::VELOSTAT ||
+        type == ComponentType::NOISE_SAMPLER) {
+        g_componentManager.marquer("pin-watch", gpio);
+        if (config) PinWatch::begin(*config);
         return;
     }
 
