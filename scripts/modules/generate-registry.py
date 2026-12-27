@@ -9,6 +9,7 @@ repository commits). --snapshot also writes what the card will declare (the app'
 it). A module that does not pass modulelib.check() stops the build."""
 import argparse
 import json
+import zlib
 import os
 import sys
 
@@ -94,8 +95,13 @@ def main():
              " * are instantiated here, the regime their costs were measured in (MESURES §209). */",
              '#pragma GCC optimize ("O3")',
              '#include "Module.h"', '#include "FaustModule.h"']
-    for m in mods:
-        lines.append('#include "%s/%s"' % (m["id"], m["header"]))
+    # Faust writes every method `virtual`; nobody calls one through a base, and each vtable kept a second copy of
+    # compute, the metadata's strings, clone... Emptied for these headers alone, only what is called goes in the
+    # image (MESURES §513). Their standard headers come before.
+    lines += ["#include <algorithm>", "#include <cmath>", "#include <cstdint>", "#include <math.h>", "#define virtual"]
+    lines += ['#include "%s/%s"' % (m["id"], m["header"]) for m in mods if m["kind"] == "faust"]
+    lines += ["#undef virtual"]
+    lines += ['#include "%s/%s"' % (m["id"], m["header"]) for m in mods if m["kind"] != "faust"]
     lines += ["", "namespace Modules {", "namespace {", ""]
     for m in mods:
         n = cname(m["id"])
@@ -132,7 +138,14 @@ def main():
     lines.append("const Module* const INST[INST_COUNT > 0 ? INST_COUNT : 1] = {%s};" % arr)
     lines.append("extern const char* const IDS = %s;" % cstr(",".join(m["id"] for m in fx)))
     lines.append("extern const char* const INST_IDS = %s;" % cstr(",".join(m["id"] for m in inst)))
-    lines.append('extern const char* const JSON = R"NIDMIJSON(%s)NIDMIJSON";' % body)
+    # Deflated: 38 KB of text make 7 (MESURES §513). Modules.cpp inflates it once, into PSRAM.
+    raw = body.encode("utf-8")
+    z = zlib.compress(raw, 9)
+    lines.append("extern const unsigned JSON_SIZE = %d;" % len(raw))
+    lines.append("extern const unsigned JSON_Z_SIZE = %d;" % len(z))
+    lines.append("extern const unsigned char JSON_Z[] = {  // zlib")
+    lines += ["  " + ",".join(str(b) for b in z[k:k + 32]) + "," for k in range(0, len(z), 32)]
+    lines.append("};")
     lines.append("")
     lines.append("}  // namespace Modules")
     with open(GEN_CPP, "w", encoding="utf-8") as f:

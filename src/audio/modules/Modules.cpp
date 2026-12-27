@@ -4,6 +4,8 @@
 #include "External.h"
 #include <string.h>
 #include <esp_rom_crc.h>
+#include <esp_heap_caps.h>
+#include <miniz.h>
 #if __has_include("../../nidmi_fw_version.h")
 #  include "../../nidmi_fw_version.h"
 #endif
@@ -15,7 +17,29 @@ namespace Modules {
 
 extern const char* const IDS;
 extern const char* const INST_IDS;
-extern const char* const JSON;
+extern const unsigned JSON_SIZE, JSON_Z_SIZE;
+extern const unsigned char JSON_Z[];
+
+/* What the modules declare, as text: deflated in the image (31 KB less in each slot, MESURES §513), inflated once,
+ * at the first question, by the ROM's own code — into PSRAM, where it stays. Its decompressor (11 KB) does
+ * not fit the web server's stack. */
+static const char* inflated() {
+  tinfl_decompressor* d = (tinfl_decompressor*)heap_caps_malloc(sizeof(tinfl_decompressor), MALLOC_CAP_SPIRAM);
+  char* text = (char*)heap_caps_malloc(JSON_SIZE + 1, MALLOC_CAP_SPIRAM);
+  size_t in = JSON_Z_SIZE, out = JSON_SIZE;
+  bool ok = d && text;
+  if (ok) {
+    tinfl_init(d);
+    ok = tinfl_decompress(d, JSON_Z, &in, (mz_uint8*)text, (mz_uint8*)text, &out,
+                          TINFL_FLAG_PARSE_ZLIB_HEADER | TINFL_FLAG_USING_NON_WRAPPING_OUTPUT_BUF) == TINFL_STATUS_DONE
+         && out == JSON_SIZE;
+  }
+  heap_caps_free(d);
+  if (ok) { text[out] = 0; return text; }
+  heap_caps_free(text);
+  return "{\"version\":1,\"fx\":[],\"inst\":[]}";
+}
+static const char* text() { static const char* const t = inflated(); return t; }
 
 const Module* fxAt(uint8_t kind) {
   if (kind < FX_COUNT) {
@@ -77,6 +101,7 @@ bool findInstParam(const char* name, uint8_t& module, uint8_t& param) {
  * what an external must be to load here closes it ("externals", §405). */
 static String withExternals() {
   const String fx = External::declared(FX_ROLE), inst = External::declared(INST_ROLE);
+  const char* const JSON = text();
   if (!fx.length() && !inst.length()) return String(JSON);
   const char* a = strstr(JSON, "],\"inst\":[");
   const size_t len = strlen(JSON);
@@ -104,7 +129,7 @@ String json() {
 String signature() {
   static uint32_t own = 0;                                  // the firmware's part, constant
   if (!own) own = esp_rom_crc32_le(esp_rom_crc32_le(0, (const uint8_t*)NIDMI_FW_VERSION, strlen(NIDMI_FW_VERSION)),
-                                   (const uint8_t*)JSON, strlen(JSON));
+                                   JSON_Z, JSON_Z_SIZE);
   uint32_t crc = External::declaredCrc(FX_ROLE, own);
   crc = External::declaredCrc(INST_ROLE, esp_rom_crc32_le(crc, (const uint8_t*)"|", 1));
   char tag[16];

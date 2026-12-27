@@ -113,6 +113,10 @@ static int s16_note_to_midi(const char *s) {
     return midi;
 }
 
+/* Reading the .sfz text, before anything plays: for size, not speed (MESURES §513). The rendering stays at -O3. */
+#pragma GCC push_options
+#pragma GCC optimize ("Os")
+
 /* ── region defaults — same values as the reference parser ───────────────── */
 
 static void region_set_defaults(sfz16_region *r) {
@@ -607,6 +611,8 @@ int sfz16_parse(sfz16_instrument *inst, const char *text, size_t len,
     if (inst->sw_hikey >= 0 && inst->sw_lokey < 0) inst->sw_lokey = inst->sw_hikey;
     return 0;
 }
+
+#pragma GCC pop_options
 
 int sfz16_wants_mono(const sfz16_instrument *inst, int sample) {
     int named = 0;

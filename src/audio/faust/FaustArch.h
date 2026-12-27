@@ -35,22 +35,9 @@ struct UI {
   virtual void addOutput(const char*, FAUSTFLOAT*) {}
 };
 
-class FaustDsp {
- public:
-  virtual ~FaustDsp() {}
-  virtual int getNumInputs() = 0;
-  virtual int getNumOutputs() = 0;
-  virtual void buildUserInterface(UI* ui) = 0;
-  virtual int getSampleRate() = 0;
-  virtual void init(int sample_rate) = 0;
-  virtual void instanceInit(int sample_rate) = 0;
-  virtual void instanceConstants(int sample_rate) = 0;
-  virtual void instanceResetUserInterface() = 0;
-  virtual void instanceClear() = 0;
-  virtual FaustDsp* clone() = 0;
-  virtual void metadata(Meta* m) = 0;
-  virtual void compute(int count, FAUSTFLOAT** inputs, FAUSTFLOAT** outputs) = 0;
-};
+/* The base of the generated classes, empty on purpose: the firmware always holds the concrete class
+ * (FaustModule<T>), never one through its base. */
+class FaustDsp {};
 
 /* A parameter by its label ("cutoff", "Wet"…): what the route sets. At most twelve per
  * class: an instrument's eight parameters and its voice's freq, gate and gain (§378). */
