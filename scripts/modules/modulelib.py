@@ -148,6 +148,10 @@ def check(m, folder=None):
                 elif not all(isinstance(x, str) and x or isinstance(x, dict) and isinstance(x.get("label"), str)
                              and x["label"] and isinstance(x.get("family", ""), str) for x in o):
                     e.append("« %s » : une option est un nom, ou { \"label\": …, \"family\": … }" % pid)
+            if "labels" in p:       # its name follows a menu of the module: one name per option of it
+                by = next((q for q in params if q.get("id") == p["labels"].get("by")), {})
+                if not by.get("options") or len(p["labels"].get("names") or []) != len(by["options"]):
+                    e.append("« %s » : labels = { \"by\": un paramètre à options, \"names\": un nom par option }" % pid)
         except (KeyError, TypeError, ValueError):
             e.append("« %s » : min, max et def numériques" % pid)
         if m.get("kind") == "faust" and not p.get("zone"):

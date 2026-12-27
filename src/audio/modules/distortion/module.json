@@ -1,0 +1,124 @@
+{
+  "id": "distortion",
+  "label": "Distorsion",
+  "role": "fx",
+  "family": "distortion",
+  "external": true,
+  "kind": "cpp",
+  "class": "Distortion",
+  "header": "Distortion.h",
+  "sources": [],
+  "prefix": "dist",
+  "inputs": 2,
+  "outputs": 2,
+  "params": [
+    {
+      "id": "algo",
+      "label": "Algorithme",
+      "min": 0,
+      "max": 8,
+      "def": 0,
+      "step": 1,
+      "options": [
+        "Densité",
+        "Drive",
+        "Spiral",
+        "Mojo",
+        "Lampe",
+        "Classe B",
+        "Fuzz",
+        "Repli",
+        "Harmoniques"
+      ]
+    },
+    {
+      "id": "drive",
+      "label": "Drive",
+      "min": 0,
+      "max": 1,
+      "def": 0.4,
+      "step": 0.01
+    },
+    {
+      "id": "character",
+      "label": "Caractère",
+      "min": 0,
+      "max": 1,
+      "def": 0,
+      "step": 0.01,
+      "labels": {
+        "by": "algo",
+        "names": [
+          "Carré",
+          "Dureté",
+          "Épaisseur",
+          "Nerf",
+          "Asymétrie",
+          "Trou",
+          "Octave",
+          "Profondeur",
+          "Impair, pair"
+        ]
+      }
+    },
+    {
+      "id": "tone",
+      "label": "Tonalité",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "output",
+      "label": "Sortie",
+      "min": -24,
+      "max": 12,
+      "def": 0,
+      "step": 0.1,
+      "unit": "dB"
+    },
+    {
+      "id": "mix",
+      "label": "Mélange",
+      "min": 0,
+      "max": 1,
+      "def": 1,
+      "step": 0.01
+    }
+  ],
+  "ui": {
+    "sections": [
+      {
+        "label": "Algorithme",
+        "params": [
+          "algo"
+        ]
+      },
+      {
+        "label": "Distorsion",
+        "params": [
+          "drive",
+          "character",
+          "tone"
+        ]
+      },
+      {
+        "label": "Sortie",
+        "params": [
+          "output",
+          "mix"
+        ]
+      }
+    ]
+  },
+  "provenance": {
+    "tool": "cpp",
+    "origin": "adapted",
+    "upstream": "https://github.com/airwindows/airwindows",
+    "commit": "3db867bb543dc19a334e77736873a3010e7ffa97",
+    "license": "mit",
+    "author": "Chris Johnson (curves), NiDMI",
+    "notes": "One engine for nine curves, on common knobs, at one level. Density, Drive, Spiral, Mojo/Dyno, SingleEndedTriode, Fracture after Airwindows; class B, fuzz, harmonics are ours."
+  }
+}
