@@ -14,23 +14,22 @@
   "inputs": 0,
   "outputs": 2,
   "params": [
-    { "id": "contour", "label": "Contour",        "min": 0, "max": 1, "def": 0.5, "step": 0.01 },
-    { "id": "bow",      "label": "Archet",           "min": 0, "max": 1, "def": 0,   "step": 0.01 },
-    { "id": "bow_timbre",     "label": "Archet, timbre",   "min": 0, "max": 1, "def": 0.5, "step": 0.01 },
-    { "id": "blow",     "label": "Souffle",          "min": 0, "max": 1, "def": 0,   "step": 0.01 },
-    { "id": "flow",      "label": "Flux",    "min": 0, "max": 1, "def": 0.5, "step": 0.01 },
-    { "id": "blow_timbre",    "label": "Souffle, timbre",  "min": 0, "max": 1, "def": 0.5, "step": 0.01 },
-    { "id": "strike",   "label": "Frappe",           "min": 0, "max": 1, "def": 0.8, "step": 0.01 },
-    { "id": "mallet",    "label": "Mailloche",     "min": 0, "max": 1, "def": 0.5, "step": 0.01 },
-    { "id": "strike_timbre",  "label": "Frappe, timbre",   "min": 0, "max": 1, "def": 0.5, "step": 0.01 },
-    { "id": "geometry",     "label": "Géométrie",        "min": 0, "max": 1, "def": 0.2, "step": 0.01 },
-    { "id": "brightness",   "label": "Brillance",        "min": 0, "max": 1, "def": 0.5, "step": 0.01 },
-    { "id": "damping",      "label": "Amortissement",    "min": 0, "max": 1, "def": 0.25, "step": 0.01 },
-    { "id": "position",     "label": "Position",         "min": 0, "max": 1, "def": 0.3, "step": 0.01 },
-    { "id": "space",                  "label": "Espace",           "min": 0, "max": 2, "def": 0.5, "step": 0.01 },
-    { "id": "model",                  "label": "Résonateur",       "min": 0, "max": 2, "def": 0, "step": 1,
-      "options": ["Modal", "Corde", "Cordes"] },
-    { "id": "resolution",             "label": "Résolution",       "min": 8, "max": 52, "def": 16, "step": 1 }
+    { "id": "contour", "label": "Contour", "min": 0, "max": 1, "def": 0.5, "step": 0.01 },
+    { "id": "bow", "label": "Bow", "min": 0, "max": 1, "def": 0, "step": 0.01 },
+    { "id": "bow_timbre", "label": "Bow timbre", "min": 0, "max": 1, "def": 0.5, "step": 0.01 },
+    { "id": "blow", "label": "Blow", "min": 0, "max": 1, "def": 0, "step": 0.01 },
+    { "id": "flow", "label": "Flow", "min": 0, "max": 1, "def": 0.5, "step": 0.01 },
+    { "id": "blow_timbre", "label": "Blow timbre", "min": 0, "max": 1, "def": 0.5, "step": 0.01 },
+    { "id": "strike", "label": "Strike", "min": 0, "max": 1, "def": 0.8, "step": 0.01 },
+    { "id": "mallet", "label": "Mallet", "min": 0, "max": 1, "def": 0.5, "step": 0.01 },
+    { "id": "strike_timbre", "label": "Strike timbre", "min": 0, "max": 1, "def": 0.5, "step": 0.01 },
+    { "id": "geometry", "label": "Geometry", "min": 0, "max": 1, "def": 0.2, "step": 0.01 },
+    { "id": "brightness", "label": "Brightness", "min": 0, "max": 1, "def": 0.5, "step": 0.01 },
+    { "id": "damping", "label": "Damping", "min": 0, "max": 1, "def": 0.25, "step": 0.01 },
+    { "id": "position", "label": "Position", "min": 0, "max": 1, "def": 0.3, "step": 0.01 },
+    { "id": "space", "label": "Space", "min": 0, "max": 2, "def": 0.5, "step": 0.01 },
+    { "id": "model", "label": "Resonator model", "min": 0, "max": 2, "def": 0, "step": 1, "options": ["Modal", "String", "Strings"] },
+    { "id": "resolution", "label": "Resolution", "min": 8, "max": 52, "def": 16, "step": 1 }
   ],
   "voices": { "def": 1, "max": 1 },
   "provenance": {
@@ -41,5 +40,29 @@
     "commit": "08460a69a7e1f7a81c5a2abcc7189c9a6b7208d4",
     "license": "mit",
     "author": "Émilie Gillet"
+  },
+  "ui": {
+    "sections": [
+      {
+        "label": "Exciter",
+        "view": { "type": "contour", "f": "contour" },
+        "params": [
+          "contour",
+          "bow",
+          { "id": "bow_timbre", "label": "Timbre" },
+          { "id": "blow", "tag": "pink" },
+          { "id": "flow", "tag": "pink" },
+          { "id": "blow_timbre", "label": "Timbre", "tag": "pink" },
+          { "id": "strike", "tag": "green" },
+          { "id": "mallet", "tag": "green" },
+          { "id": "strike_timbre", "label": "Timbre", "tag": "green" }
+        ]
+      },
+      {
+        "label": "Resonator",
+        "view": { "type": "partials", "f": "geometry", "q": "brightness", "damp": "damping", "pos": "position", "model": "model", "count": "resolution" },
+        "params": [{"id": "model", "label": "Model"}, "resolution", "geometry", "brightness", "damping", "position", "space"]
+      }
+    ]
   }
 }

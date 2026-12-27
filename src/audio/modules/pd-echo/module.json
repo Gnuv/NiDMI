@@ -67,5 +67,23 @@
     "runtime": "Heavy (Enzien Audio, Wasted Audio), ISC"
   },
   "background": true,
-  "web_memory": 917504
+  "web_memory": 917504,
+  "ui": {
+    "sections": [
+      {
+        "label": "Écho",
+        "view": {
+          "type": "echo",
+          "f": "time",
+          "q": "feedback"
+        },
+        "params": [
+          "time",
+          "feedback",
+          "tone",
+          "mix"
+        ]
+      }
+    ]
+  }
 }

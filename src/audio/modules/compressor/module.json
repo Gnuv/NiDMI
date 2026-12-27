@@ -90,7 +90,13 @@
           "threshold",
           "ratio",
           "knee"
-        ]
+        ],
+        "view": {
+          "type": "compressor",
+          "f": "threshold",
+          "q": "ratio",
+          "knee": "knee"
+        }
       },
       {
         "label": "Temps",

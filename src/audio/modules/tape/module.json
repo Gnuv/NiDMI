@@ -91,7 +91,10 @@
       {
         "label": "Machine",
         "params": [
-          "machine"
+          {
+            "id": "machine",
+            "label": ""
+          }
         ]
       },
       {
@@ -112,7 +115,10 @@
       {
         "label": "Sortie",
         "params": [
-          "output",
+          {
+            "id": "output",
+            "label": "Niveau"
+          },
           "mix"
         ]
       }

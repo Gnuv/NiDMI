@@ -67,7 +67,10 @@
       {
         "label": "Signal",
         "params": [
-          "signal",
+          {
+            "id": "signal",
+            "label": ""
+          },
           "freq"
         ]
       },

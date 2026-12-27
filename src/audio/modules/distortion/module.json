@@ -92,7 +92,10 @@
       {
         "label": "Algorithme",
         "params": [
-          "algo"
+          {
+            "id": "algo",
+            "label": ""
+          }
         ]
       },
       {
@@ -106,7 +109,10 @@
       {
         "label": "Sortie",
         "params": [
-          "output",
+          {
+            "id": "output",
+            "label": "Niveau"
+          },
           "mix"
         ]
       }

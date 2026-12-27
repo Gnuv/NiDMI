@@ -83,7 +83,13 @@
           "decay",
           "brightness",
           "color"
-        ]
+        ],
+        "view": {
+          "type": "tail",
+          "f": "decay",
+          "q": "brightness",
+          "bright": "brightness"
+        }
       },
       {
         "label": "Sortie",

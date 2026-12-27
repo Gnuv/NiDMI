@@ -67,7 +67,7 @@
     {
       "id": "pwm_mode",
       "zone": "pwm_mode",
-      "label": "Source PWM",
+      "label": "Source de la PWM",
       "min": 0,
       "max": 1,
       "def": 0,
@@ -195,13 +195,13 @@
     {
       "id": "vca_mode",
       "zone": "vca_mode",
-      "label": "VCA",
+      "label": "Commande du VCA",
       "min": 0,
       "max": 1,
       "def": 0,
       "step": 1,
       "options": [
-        "Enveloppe",
+        "Env",
         "Gate"
       ]
     },
@@ -287,58 +287,126 @@
     "max": 8
   },
   "ui": {
+    "faders": true,
     "sections": [
       {
         "label": "LFO",
+        "tag": "blue",
+        "view": {
+          "type": "lfo",
+          "f": "lfo_rate",
+          "q": "lfo_delay",
+          "w": 50
+        },
         "params": [
-          "lfo_rate",
-          "lfo_delay"
+          {
+            "id": "lfo_rate",
+            "label": "Vitesse"
+          },
+          {
+            "id": "lfo_delay",
+            "label": "Retard"
+          }
         ]
       },
       {
         "label": "DCO",
+        "tag": "red",
+        "view": {
+          "type": "juno",
+          "f": "pwm",
+          "hand": "pwm_mode",
+          "saw": "saw",
+          "pulse": "pulse",
+          "sub": "sub"
+        },
         "params": [
-          "range",
-          "dco_lfo",
+          {
+            "id": "range",
+            "w": 40
+          },
+          {
+            "id": "dco_lfo",
+            "label": "LFO"
+          },
           "pwm",
-          "pwm_mode",
-          "saw",
-          "pulse",
+          {
+            "id": "pwm_mode",
+            "label": "",
+            "w": 44
+          },
+          {
+            "id": "pulse",
+            "as": "toggle"
+          },
+          {
+            "id": "saw",
+            "label": "Scie",
+            "as": "toggle"
+          },
           "sub",
           "noise"
         ]
       },
       {
         "label": "HPF",
+        "tag": "blue",
         "params": [
-          "hpf"
+          {
+            "id": "hpf",
+            "label": "Fréq."
+          }
         ]
       },
       {
         "label": "VCF",
+        "tag": "red",
         "view": {
           "type": "filter",
           "f": "cutoff",
-          "q": "resonance"
+          "q": "resonance",
+          "w": 110
         },
         "params": [
           "cutoff",
-          "resonance",
-          "vcf_env",
-          "vcf_pol",
-          "vcf_lfo",
-          "vcf_kybd"
+          {
+            "id": "resonance",
+            "label": "Réso"
+          },
+          {
+            "id": "vcf_pol",
+            "label": "",
+            "w": 46
+          },
+          {
+            "id": "vcf_env",
+            "label": "Env"
+          },
+          {
+            "id": "vcf_lfo",
+            "label": "LFO"
+          },
+          {
+            "id": "vcf_kybd",
+            "label": "Clavier"
+          }
         ]
       },
       {
         "label": "VCA",
+        "tag": "blue",
         "params": [
-          "vca_mode",
+          {
+            "id": "vca_mode",
+            "label": "",
+            "w": 42
+          },
           "level"
         ]
       },
       {
         "label": "ENV",
+        "tag": "red",
         "view": {
           "type": "adsr",
           "a": "attack",
@@ -355,8 +423,12 @@
       },
       {
         "label": "Chorus",
+        "tag": "red",
         "params": [
-          "chorus"
+          {
+            "id": "chorus",
+            "label": ""
+          }
         ]
       }
     ]

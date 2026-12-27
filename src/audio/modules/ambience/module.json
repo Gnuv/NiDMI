@@ -54,7 +54,13 @@
             "label": "Amorti"
           },
           "wet"
-        ]
+        ],
+        "view": {
+          "type": "tail",
+          "f": "decay",
+          "q": "wet",
+          "damp": "damp"
+        }
       },
       {
         "label": "Sortie",

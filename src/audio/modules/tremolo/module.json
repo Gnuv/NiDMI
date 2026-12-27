@@ -39,5 +39,21 @@
     "author": "NiDMI",
     "compiler": "FAUST Version 2.88.0",
     "notes": "Light series (CATALOGUE_SYNTHESES.md 6 bis): a VCA plus an LFO."
+  },
+  "ui": {
+    "sections": [
+      {
+        "label": "LFO",
+        "view": {
+          "type": "lfo",
+          "f": "rate",
+          "depth": "depth"
+        },
+        "params": [
+          "rate",
+          "depth"
+        ]
+      }
+    ]
   }
 }

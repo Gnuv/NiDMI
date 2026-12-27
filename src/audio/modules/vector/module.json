@@ -220,32 +220,85 @@
   "ui": {
     "sections": [
       {
-        "label": "Ondes",
-        "params": [
-          "wave_a",
-          "wave_b",
-          "wave_c",
-          "wave_d",
-          "detune"
-        ]
-      },
-      {
         "label": "Vecteur",
+        "tag": "cobalt",
+        "view": {
+          "type": "vector",
+          "f": "x",
+          "q": "y",
+          "x2": "x_end",
+          "y2": "y_end"
+        },
         "params": [
           "x",
           "y",
-          "x_end",
-          "y_end",
+          {
+            "id": "x_end",
+            "label": "X fin"
+          },
+          {
+            "id": "y_end",
+            "label": "Y fin"
+          },
           {
             "id": "vec_time",
             "label": "Temps"
+          }
+        ]
+      },
+      {
+        "label": "LFO",
+        "tag": "cobalt",
+        "view": {
+          "type": "lfo",
+          "f": "lfo_rate",
+          "depth": "lfo_depth",
+          "w": 46
+        },
+        "params": [
+          {
+            "id": "lfo_rate",
+            "label": "Vitesse"
           },
-          "lfo_rate",
-          "lfo_depth"
+          {
+            "id": "lfo_depth",
+            "label": "→ X"
+          }
+        ]
+      },
+      {
+        "label": "Ondes",
+        "tag": "cobalt",
+        "params": [
+          {
+            "id": "wave_a",
+            "label": "A",
+            "w": 66
+          },
+          {
+            "id": "wave_b",
+            "label": "B",
+            "w": 66
+          },
+          {
+            "id": "wave_c",
+            "label": "C",
+            "w": 66
+          },
+          {
+            "id": "wave_d",
+            "label": "D",
+            "w": 66
+          },
+          {
+            "id": "detune",
+            "label": "Désac."
+          }
         ]
       },
       {
         "label": "Enveloppe",
+        "tag": "cobalt",
         "view": {
           "type": "adsr",
           "a": "attack",
@@ -257,14 +310,13 @@
           "attack",
           "decay",
           "sustain",
-          "release",
-          "level"
+          "release"
         ]
       },
       {
-        "label": "Sortie",
+        "label": "",
         "params": [
-          "volume"
+          "level"
         ]
       }
     ]

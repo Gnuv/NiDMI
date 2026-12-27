@@ -14,21 +14,26 @@
   "inputs": 2,
   "outputs": 2,
   "params": [
-    { "id": "position", "label": "Position",   "min": 0, "max": 1, "def": 0.5, "step": 0.01 },
-    { "id": "size",     "label": "Taille",     "min": 0, "max": 1, "def": 0.5, "step": 0.01 },
-    { "id": "pitch",    "label": "Hauteur",    "min": -48, "max": 48, "def": 0, "step": 0.1 },
-    { "id": "density",  "label": "Densité",    "min": 0, "max": 1, "def": 0.7, "step": 0.01 },
-    { "id": "texture",  "label": "Texture",    "min": 0, "max": 1, "def": 0.5, "step": 0.01 },
-    { "id": "dry_wet",  "label": "Mélange",    "min": 0, "max": 1, "def": 1, "step": 0.01 },
-    { "id": "spread",   "label": "Largeur",    "min": 0, "max": 1, "def": 0.5, "step": 0.01 },
-    { "id": "feedback", "label": "Réinjection", "min": 0, "max": 1, "def": 0, "step": 0.01 },
-    { "id": "reverb",   "label": "Réverbe",    "min": 0, "max": 1, "def": 0, "step": 0.01 },
-    { "id": "mode",     "label": "Mode",       "min": 0, "max": 3, "def": 0, "step": 1,
-      "options": ["Granulaire", "Étirement", "Boucle et délai", "Spectral"] },
-    { "id": "freeze",   "label": "Gel",        "min": 0, "max": 1, "def": 0, "step": 1,
-      "options": ["Non", "Oui"] },
-    { "id": "quality",  "label": "Qualité",    "min": 0, "max": 3, "def": 0, "step": 1,
-      "options": ["Stéréo", "Mono", "Stéréo lo-fi", "Mono lo-fi"] }
+    { "id": "position", "label": "Position", "min": 0, "max": 1, "def": 0.5, "step": 0.01 },
+    { "id": "size", "label": "Size", "min": 0, "max": 1, "def": 0.5, "step": 0.01 },
+    { "id": "pitch", "label": "Pitch", "min": -48, "max": 48, "def": 0, "step": 0.1 },
+    { "id": "density", "label": "Density", "min": 0, "max": 1, "def": 0.7, "step": 0.01 },
+    { "id": "texture", "label": "Texture", "min": 0, "max": 1, "def": 0.5, "step": 0.01 },
+    { "id": "dry_wet", "label": "Dry/wet", "min": 0, "max": 1, "def": 1, "step": 0.01 },
+    { "id": "spread", "label": "Stereo spread", "min": 0, "max": 1, "def": 0.5, "step": 0.01 },
+    { "id": "feedback", "label": "Feedback", "min": 0, "max": 1, "def": 0, "step": 0.01 },
+    { "id": "reverb", "label": "Reverb", "min": 0, "max": 1, "def": 0, "step": 0.01 },
+    { "id": "mode", "label": "Mode", "min": 0, "max": 3, "def": 0, "step": 1, "options": ["Granular", "Stretch", "Looping delay", "Spectral"] },
+    { "id": "freeze", "label": "Freeze", "min": 0, "max": 1, "def": 0, "step": 1, "options": ["Off", "On"] },
+    {
+      "id": "quality",
+      "label": "Audio quality",
+      "min": 0,
+      "max": 3,
+      "def": 0,
+      "step": 1,
+      "options": ["32 kHz stereo", "32 kHz mono", "16 kHz µ-law stereo", "16 kHz µ-law mono"]
+    }
   ],
   "provenance": {
     "tool": "cpp",
@@ -39,5 +44,23 @@
     "license": "mit",
     "author": "Émilie Gillet",
     "notes": "stmlib's shy_fft.h (stmlib e3bd7c9, eurorack's submodule) vendored in mi/: the firmware's stmlib (src/stmlib) has no fft/."
+  },
+  "ui": {
+    "sections": [
+      {
+        "label": "Grains",
+        "view": { "type": "clouds", "f": "position", "q": "size", "density": "density", "shape": "texture" },
+        "params": [
+          { "id": "freeze", "as": "toggle" },
+          { "id": "position", "tag": "pink" },
+          { "id": "size", "tag": "green" },
+          "pitch",
+          { "id": "density", "tag": "pink" },
+          { "id": "texture", "tag": "green" }
+        ]
+      },
+      { "label": "", "params": [{"id": "mode", "w": 72}, {"id": "quality", "w": 96}] },
+      { "label": "Blend", "params": ["dry_wet", {"id": "spread", "label": "Spread"}, "feedback", "reverb"] }
+    ]
   }
 }

@@ -142,12 +142,46 @@ muet jusqu'à ce que `idle()` ait fait le reste.
 - **l'ordre des `params` est celui de la ligne de cue** (`fx=mon-effet:<bloc>:<groupe>:<v1>:<v2>…`) : ne pas
   le changer après coup ; au plus 32 paramètres, et TOUS ceux de l'original ; `volume` est le gain du bloc, jamais un paramètre de module ;
 - `family` : une famille FX du catalogue de l'app (`app/shared/catalogue.json`, `fxFamilies`) ;
-- `ui` : la façade (la forme de `PROC_UI`, js/constants.js de l'app) ; facultatif ;
+- `ui` : la façade, au Rack ; facultatif. **Ses règles : §3 bis** ;
 - `picture` : l'image de la grille, `lowpass` (f, q) ou `decay` (decay, damp, wet) ; sans elle, les
   paramètres en barres ;
 - **licence permissive** (MIT, BSD, ISC, zlib, Apache-2.0, CC0, domaine public) ou `proprietary` (le nôtre) :
   jamais de LGPL ni de GPL — on réécrit d'après la spécification (règle du 25/10) ;
 - `upstream` : l'entrée du catalogue d'où il vient (`aw-*`, `stk-*`, `cdp-*`), le cas échéant.
+
+## 3 bis. La façade : les règles graphiques (Gaël, 27/12, MESURES §520)
+
+1. **L'ordre du panneau d'origine**, lu de gauche à droite, dans nos rangées compactes. On ne redessine pas le panneau
+   sur plusieurs étages : une unité par rangée, les sections à la file.
+2. **Les mots d'origine.** Un module de Mutable Instruments garde l'anglais de son manuel, à l'identique, dans les deux langues.
+3. **Aucun réglage ne se perd.** Ceux que NOUS avons ajoutés (la sortie de Plaits, Velocity, Resolution d'Elements, la quantité
+   de voix…) restent, dans la section la plus proche ou à la fin, nommés dans la langue du module.
+4. **Un terme une seule fois** : un réglage ne redit pas sa section. On abrège, ou `"label": ""` quand la section dit tout.
+5. **Ce qui peut se voir se dessine** : enveloppe, filtre, onde, LFO, grains, résonances, courbe, répétitions. L'écran suit la
+   formule du moteur, et sa poignée règle les deux réglages qu'il montre ; leurs boutons restent à côté (CC, automation).
+6. **Les couleurs du panneau** : sur le nom du réglage quand l'original colore ses noms (Mutable), sur le bandeau de la section
+   quand il colore ses sections (Juno, Prophet VS, CZ). Pas de couleur inventée : Rings et Plaits n'en ont pas.
+7. **Des curseurs** (`faders`) quand l'appareil en a, comme le Juno ; des boutons sinon. C'est un choix par moteur.
+8. **La fiche** : un lien « Documentation » vers le manuel quand il existe ; le crédit à part, en texte.
+
+Comment on l'écrit, dans `ui` (la forme de `PROC_UI`, js/constants.js de l'app) :
+
+```json
+"ui": { "faders": true, "sections": [
+  { "label": "LFO", "tag": "blue", "view": { "type": "lfo", "f": "lfo_rate", "q": "lfo_delay" },
+    "params": [ { "id": "lfo_rate", "label": "Vitesse" }, "lfo_delay" ] } ] }
+```
+
+- section : `label`, `tag` (la couleur de son bandeau), `view`, `params` ;
+- contrôle : son id, ou `{ id, label, tag, w, as }` — `tag` le nom sur fond coloré, `w` sa largeur, `as` sa forme (`toggle`…) ;
+- couleurs : `pink`, `green`, `amber`, `red`, `blue`, `cobalt`, `steel` (`TAG`, js/ui/faceplate.js) ;
+- écrans : `contour`, `partials`, `vactrol`, `clouds`, `beads`, `juno`, `cz`, `fall`, `lfo`, `compressor`, `echo`, `tail`
+  (js/ui/engine-screens.js, où l'on ajoute le sien) ; `filter`, `adsr`, `eq`, `vector` (faceplate.js). `f` et `q` sont les
+  réglages de la poignée ; les autres clés, celles que l'écran lit ;
+- l'enveloppe d'un instrument (`attack`, `release`) se dessine sans qu'on la demande ; volume et pan se placent seuls.
+
+Une largeur utile de façade fait 532 : bouton 42, curseur 32, interrupteur 32, voyants 50, écran de choix 84, 8 par section, 6 entre
+deux. Le banc `hardware/bench/chemins/faceplate.mjs` de l'app vérifie les règles 3, 4 et 5.
 
 ## 4. Le banc
 

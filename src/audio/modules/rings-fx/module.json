@@ -14,14 +14,21 @@
   "inputs": 2,
   "outputs": 2,
   "params": [
-    { "id": "pitch",      "label": "Hauteur",    "min": 24, "max": 96, "def": 48, "step": 1 },
-    { "id": "structure",  "label": "Structure",  "min": 0, "max": 1, "def": 0.5, "step": 0.01 },
-    { "id": "brightness", "label": "Brillance",  "min": 0, "max": 1, "def": 0.5, "step": 0.01 },
-    { "id": "damping",    "label": "Amortissement", "min": 0, "max": 1, "def": 0.7, "step": 0.01 },
-    { "id": "position",   "label": "Position",   "min": 0, "max": 1, "def": 0.3, "step": 0.01 },
-    { "id": "model",      "label": "Modèle",     "min": 0, "max": 5, "def": 0, "step": 1,
-      "options": ["Modal", "Sympathique", "Corde", "Voix FM", "Sympathique quantifié", "Corde + réverbe"] },
-    { "id": "polyphony",  "label": "Polyphonie", "min": 1, "max": 4, "def": 1, "step": 1 }
+    { "id": "pitch", "label": "Frequency", "min": 24, "max": 96, "def": 48, "step": 1 },
+    { "id": "structure", "label": "Structure", "min": 0, "max": 1, "def": 0.5, "step": 0.01 },
+    { "id": "brightness", "label": "Brightness", "min": 0, "max": 1, "def": 0.5, "step": 0.01 },
+    { "id": "damping", "label": "Damping", "min": 0, "max": 1, "def": 0.7, "step": 0.01 },
+    { "id": "position", "label": "Position", "min": 0, "max": 1, "def": 0.3, "step": 0.01 },
+    {
+      "id": "model",
+      "label": "Resonator type",
+      "min": 0,
+      "max": 5,
+      "def": 0,
+      "step": 1,
+      "options": ["Modal resonator", "Sympathetic strings", "Inharmonic string", "FM voice", "Sympathetic strings, quantized", "String and reverb"]
+    },
+    { "id": "polyphony", "label": "Polyphony", "min": 1, "max": 4, "def": 1, "step": 1 }
   ],
   "provenance": {
     "tool": "cpp",
@@ -32,5 +39,14 @@
     "license": "mit",
     "author": "Émilie Gillet",
     "notes": "Rings with its IN jack patched: the input excites the resonator, its attacks strum it (Rings' Strummer and onset detector), its V/oct unpatched (the pitch setting is the tonic). The sources are the rings module's."
+  },
+  "ui": {
+    "sections": [
+      {
+        "label": "Resonator",
+        "view": { "type": "partials", "f": "structure", "q": "brightness", "damp": "damping", "pos": "position", "model": "model", "w": 84 },
+        "params": ["polyphony", {"id": "model", "label": "Type"}, {"id": "pitch", "label": "Frequency"}, "structure", "brightness", "damping", "position"]
+      }
+    ]
   }
 }

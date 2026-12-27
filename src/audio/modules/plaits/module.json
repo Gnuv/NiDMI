@@ -7,11 +7,7 @@
   "kind": "cpp",
   "class": "PlaitsModule",
   "header": "PlaitsModule.h",
-  "sources": [
-    "plaits/resources.cc",
-    "plaits/dsp/*.cc",
-    "plaits/dsp/*/*.cc"
-  ],
+  "sources": ["plaits/resources.cc", "plaits/dsp/*.cc", "plaits/dsp/*/*.cc"],
   "stmlib": true,
   "prefix": "pl",
   "inputs": 0,
@@ -19,108 +15,47 @@
   "params": [
     {
       "id": "engine",
-      "label": "Moteur",
+      "label": "Model",
       "min": 0,
       "max": 23,
       "def": 0,
       "step": 1,
       "options": [
-        { "label": "Analogique + filtre", "family": "subtractive" },
-        { "label": "Distorsion de phase", "family": "fm-pm-pd" },
-        { "label": "FM 6 opérateurs A", "family": "fm-pm-pd" },
-        { "label": "FM 6 opérateurs B", "family": "fm-pm-pd" },
-        { "label": "FM 6 opérateurs C", "family": "fm-pm-pd" },
-        { "label": "Terrain d'ondes", "family": "wavetable" },
-        { "label": "Machine à cordes", "family": "subtractive" },
-        { "label": "Chiptune", "family": "chiptune" },
-        { "label": "Analogique virtuel", "family": "oscillators" },
-        { "label": "Déformation d'onde", "family": "waveshaping" },
-        { "label": "FM 2 opérateurs", "family": "fm-pm-pd" },
-        { "label": "Formants", "family": "formant-voice" },
-        { "label": "Additif", "family": "additive" },
-        { "label": "Table d'ondes", "family": "wavetable" },
-        { "label": "Accords", "family": "subtractive" },
-        { "label": "Parole", "family": "formant-voice" },
-        { "label": "Essaim", "family": "subtractive" },
-        { "label": "Bruit filtré", "family": "noise" },
-        { "label": "Particules", "family": "granular" },
-        { "label": "Corde", "family": "physical-modeling" },
-        { "label": "Modal", "family": "physical-modeling" },
-        { "label": "Grosse caisse", "family": "percussion" },
-        { "label": "Caisse claire", "family": "percussion" },
-        { "label": "Charley", "family": "percussion" }
+        { "label": "Classic waveshapes with filter", "family": "subtractive" },
+        { "label": "Phase distortion and modulation", "family": "fm-pm-pd" },
+        { "label": "6-operator FM 1", "family": "fm-pm-pd" },
+        { "label": "6-operator FM 2", "family": "fm-pm-pd" },
+        { "label": "6-operator FM 3", "family": "fm-pm-pd" },
+        { "label": "Wave terrain synthesis", "family": "wavetable" },
+        { "label": "String machine", "family": "subtractive" },
+        { "label": "Variable square voices", "family": "chiptune" },
+        { "label": "Pair of classic waveforms", "family": "oscillators" },
+        { "label": "Waveshaping oscillator", "family": "waveshaping" },
+        { "label": "Two operator FM", "family": "fm-pm-pd" },
+        { "label": "Granular formant oscillator", "family": "formant-voice" },
+        { "label": "Harmonic oscillator", "family": "additive" },
+        { "label": "Wavetable oscillator", "family": "wavetable" },
+        { "label": "Chords", "family": "subtractive" },
+        { "label": "Vowel and speech synthesis", "family": "formant-voice" },
+        { "label": "Granular cloud", "family": "subtractive" },
+        { "label": "Filtered noise", "family": "noise" },
+        { "label": "Particle noise", "family": "granular" },
+        { "label": "Inharmonic string modeling", "family": "physical-modeling" },
+        { "label": "Modal resonator bank", "family": "physical-modeling" },
+        { "label": "Analog bass drum model", "family": "percussion" },
+        { "label": "Analog snare drum model", "family": "percussion" },
+        { "label": "Analog high-hat model", "family": "percussion" }
       ]
     },
-    {
-      "id": "harmonics",
-      "label": "Harmoniques",
-      "min": 0,
-      "max": 1,
-      "def": 0.5,
-      "step": 0.01
-    },
-    {
-      "id": "timbre",
-      "label": "Timbre",
-      "min": 0,
-      "max": 1,
-      "def": 0.5,
-      "step": 0.01
-    },
-    {
-      "id": "morph",
-      "label": "Morph",
-      "min": 0,
-      "max": 1,
-      "def": 0.5,
-      "step": 0.01
-    },
-    {
-      "id": "decay",
-      "label": "Déclin",
-      "min": 0,
-      "max": 1,
-      "def": 0.5,
-      "step": 0.01
-    },
-    {
-      "id": "lpg_colour",
-      "label": "Couleur du LPG",
-      "min": 0,
-      "max": 1,
-      "def": 0.5,
-      "step": 0.01
-    },
-    {
-      "id": "output",
-      "label": "Sortie",
-      "min": 0,
-      "max": 2,
-      "def": 0,
-      "step": 1,
-      "options": [
-        "Principale",
-        "Auxiliaire",
-        "Mélange"
-      ]
-    },
-    {
-      "id": "velocity",
-      "label": "Vélocité",
-      "min": 0,
-      "max": 1,
-      "def": 0,
-      "step": 1,
-      "options": [
-        "Non",
-        "Oui"
-      ]
-    }
+    { "id": "harmonics", "label": "Harmonics", "min": 0, "max": 1, "def": 0.5, "step": 0.01 },
+    { "id": "timbre", "label": "Timbre", "min": 0, "max": 1, "def": 0.5, "step": 0.01 },
+    { "id": "morph", "label": "Morph", "min": 0, "max": 1, "def": 0.5, "step": 0.01 },
+    { "id": "decay", "label": "LPG decay", "min": 0, "max": 1, "def": 0.5, "step": 0.01 },
+    { "id": "lpg_colour", "label": "LPG response", "min": 0, "max": 1, "def": 0.5, "step": 0.01 },
+    { "id": "output", "label": "Output", "min": 0, "max": 2, "def": 0, "step": 1, "options": ["Out", "Aux", "Out + Aux"] },
+    { "id": "velocity", "label": "Velocity", "min": 0, "max": 1, "def": 0, "step": 1, "options": ["Off", "On"] }
   ],
-  "voices": {
-    "def": 1,
-    "max": 2
-  },
+  "voices": { "def": 1, "max": 2 },
   "provenance": {
     "tool": "cpp",
     "origin": "upstream",
@@ -133,31 +68,15 @@
   "ui": {
     "sections": [
       {
-        "label": "Source",
-        "params": [
-          "engine",
-          "harmonics",
-          "timbre",
-          "morph"
-        ]
+        "label": "Synthesis model",
+        "params": [{"id": "engine", "label": ""}, {"id": "harmonics", "w": 40}, {"id": "timbre", "w": 40}, {"id": "morph", "w": 40}]
       },
       {
         "label": "LPG",
-        "params": [
-          "decay",
-          {
-            "id": "lpg_colour",
-            "label": "Couleur"
-          }
-        ]
+        "view": { "type": "vactrol", "f": "decay", "q": "lpg_colour", "w": 40 },
+        "params": [{"id": "lpg_colour", "label": "Response", "w": 40}, {"id": "decay", "label": "Decay", "w": 40}]
       },
-      {
-        "label": "Sortie",
-        "params": [
-          "output",
-          "velocity"
-        ]
-      }
+      { "label": "", "params": ["output", {"id": "velocity", "as": "toggle"}] }
     ]
   }
 }

@@ -125,12 +125,28 @@
     "sections": [
       {
         "label": "DCO",
+        "tag": "steel",
+        "view": {
+          "type": "cz",
+          "f": "dcw",
+          "wave": "wave"
+        },
         "params": [
-          "wave"
+          {
+            "id": "wave",
+            "label": ""
+          }
         ]
       },
       {
         "label": "DCW",
+        "tag": "steel",
+        "view": {
+          "type": "fall",
+          "f": "dcw_decay",
+          "q": "dcw_env",
+          "base": "dcw"
+        },
         "params": [
           {
             "id": "dcw",
@@ -148,6 +164,7 @@
       },
       {
         "label": "DCA",
+        "tag": "steel",
         "view": {
           "type": "adsr",
           "a": "attack",
@@ -161,12 +178,6 @@
           "sustain",
           "release",
           "level"
-        ]
-      },
-      {
-        "label": "Sortie",
-        "params": [
-          "volume"
         ]
       }
     ]

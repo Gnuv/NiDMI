@@ -50,15 +50,12 @@
       {
         "label": "Chorus",
         "params": [
-          "mode",
+          {
+            "id": "mode",
+            "label": ""
+          },
           "width",
           "mix"
-        ]
-      },
-      {
-        "label": "Sortie",
-        "params": [
-          "volume"
         ]
       }
     ]
