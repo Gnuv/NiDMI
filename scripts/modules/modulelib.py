@@ -21,9 +21,11 @@ VOICE_ZONES = ("freq", "gate", "gain")   # an instrument's voice: the Faust conv
 BUS_MAX = 4                   # Module.h BUS_MAX: its outputs to the scripts' bus (§380)
 REG_NAME_MAX = 31             # FluxRegistry::NAME_LENGTH
 KINDS = {"faust", "cpp"}
-# The project's rule (25/10): permissive licences only — or our own.
-LICENSES = {"proprietary", "mit", "bsd-2-clause", "bsd-3-clause", "isc", "zlib", "apache-2.0",
+# The project's rule (27/12, CATALOGUE_SYNTHESES.md §6): permissive licences, or our own, anywhere; the LGPL in an
+# external only, which carries its sources; never the GPL.
+LICENSES = {"proprietary", "mit", "bsd-2-clause", "bsd-3-clause", "isc", "zlib", "apache-2.0", "bsl-1.0", "stk-4.3",
             "unlicense", "public-domain", "cc0-1.0"}
+LICENSES_EXTERNAL = {"lgpl-2.1", "lgpl-3.0"}
 # The pictures the app's grid knows how to draw (js/ui/block-view.js), and the parameters each reads.
 PICTURES = {"lowpass": ("f", "q"), "decay": ("decay", "damp", "wet")}
 # What the card declares of a module (GET /api/audio/modules): module.json without the build's fields.
@@ -183,7 +185,9 @@ def check(m, folder=None):
             e += ["snapshotField.%s : « %s » n'est pas un paramètre du module" % (k, i) for i in ids if i not in seen]
     prov = m.get("provenance") or {}
     lic = str(prov.get("license", "")).lower()
-    if lic not in LICENSES:
+    if lic in LICENSES_EXTERNAL and not m.get("external"):
+        e.append("provenance.license « %s » : dans un external seulement (\"external\": true)" % lic)
+    elif lic not in LICENSES and lic not in LICENSES_EXTERNAL:
         e.append("provenance.license « %s » : une licence permissive (%s)" % (lic, ", ".join(sorted(LICENSES))))
     if not prov.get("author"):
         e.append("provenance.author manquant")
@@ -259,4 +263,7 @@ def source_fingerprint(mid):
         with open(os.path.join(MODULES_DIR, "Module.h"), encoding="utf-8") as f:
             data = contract_seen(f.read(), "\n".join(texts)).encode()
         h.update(b"Module.h\0" + str(len(data)).encode() + b"\0" + data)
+        if any('"../VoiceKit.h"' in t for t in texts):      # what the hand-written voices share
+            with open(os.path.join(MODULES_DIR, "VoiceKit.h"), "rb") as f:
+                h.update(b"VoiceKit.h\0" + f.read())
     return "sha256:" + h.hexdigest()

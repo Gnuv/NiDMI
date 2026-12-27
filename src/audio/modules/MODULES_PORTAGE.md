@@ -145,8 +145,12 @@ muet jusqu'à ce que `idle()` ait fait le reste.
 - `ui` : la façade, au Rack ; facultatif. **Ses règles : §3 bis** ;
 - `picture` : l'image de la grille, `lowpass` (f, q) ou `decay` (decay, damp, wet) ; sans elle, les
   paramètres en barres ;
-- **licence permissive** (MIT, BSD, ISC, zlib, Apache-2.0, CC0, domaine public) ou `proprietary` (le nôtre) :
-  jamais de LGPL ni de GPL — on réécrit d'après la spécification (règle du 25/10) ;
+- **une voix écrite à la main** (C++) prend ses outils à `VoiceKit.h` (enveloppe, filtre, BLEP, sinus et exponentielle sans libm,
+  demi-bande, messages MIDI) ; `python3 scripts/modules/render.py <id> [réglage=valeur,…]` la rend sur l'ordinateur et dit, note
+  par note, sa crête, sa justesse, son centre de gravité et ce qui reste après le relâché ;
+- **licence** : permissive (MIT, BSD, ISC, zlib, Boost, STK, Apache-2.0, CC0, domaine public) ou `proprietary` (le nôtre) ;
+  `lgpl-2.1` / `lgpl-3.0` dans un external seulement, qui porte ses sources ; jamais de GPL — on réécrit d'après la
+  spécification (règle du 27/12, `CATALOGUE_SYNTHESES.md` §6 du dépôt app) ;
 - `upstream` : l'entrée du catalogue d'où il vient (`aw-*`, `stk-*`, `cdp-*`), le cas échéant.
 
 ## 3 bis. La façade : les règles graphiques (Gaël, 27/12, MESURES §520)
@@ -179,6 +183,9 @@ Comment on l'écrit, dans `ui` (la forme de `PROC_UI`, js/constants.js de l'app)
   (js/ui/engine-screens.js, où l'on ajoute le sien) ; `filter`, `adsr`, `eq`, `vector` (faceplate.js). `f` et `q` sont les
   réglages de la poignée ; les autres clés, celles que l'écran lit ;
 - l'enveloppe d'un instrument (`attack`, `release`) se dessine sans qu'on la demande ; volume et pan se placent seuls.
+
+Une section propre à un algorithme porte `"when": { "chip": [3] }` : elle ne se montre que pour ces valeurs du menu, ses réglages
+gardent les leurs.
 
 Une largeur utile de façade fait 532 : bouton 42, curseur 32, interrupteur 32, voyants 50, écran de choix 84, 8 par section, 6 entre
 deux. Le banc `hardware/bench/chemins/faceplate.mjs` de l'app vérifie les règles 3, 4 et 5.
