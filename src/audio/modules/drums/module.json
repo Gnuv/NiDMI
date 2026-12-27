@@ -1,0 +1,335 @@
+{
+  "id": "drums",
+  "label": "Percussions",
+  "role": "inst",
+  "family": "percussion",
+  "external": true,
+  "kind": "cpp",
+  "class": "Drums",
+  "header": "Drums.h",
+  "sources": [
+    "../plaits/plaits/resources.cc"
+  ],
+  "stmlib": true,
+  "needs": [
+    "plaits"
+  ],
+  "prefix": "drm",
+  "inputs": 0,
+  "outputs": 1,
+  "voices": {
+    "def": 4,
+    "max": 8
+  },
+  "params": [
+    {
+      "id": "model",
+      "label": "Modèle",
+      "min": 0,
+      "max": 11,
+      "def": 2,
+      "step": 1,
+      "options": [
+        {
+          "label": "Kit 808",
+          "family": "Kits"
+        },
+        {
+          "label": "Kit 909",
+          "family": "Kits"
+        },
+        {
+          "label": "Grosse caisse 808",
+          "family": "Tambours"
+        },
+        {
+          "label": "Grosse caisse 909",
+          "family": "Tambours"
+        },
+        {
+          "label": "Caisse claire 808",
+          "family": "Tambours"
+        },
+        {
+          "label": "Caisse claire 909",
+          "family": "Tambours"
+        },
+        {
+          "label": "Charleston 808",
+          "family": "Métaux"
+        },
+        {
+          "label": "Charleston 909",
+          "family": "Métaux"
+        },
+        {
+          "label": "Clap",
+          "family": "Autres"
+        },
+        {
+          "label": "Cloche",
+          "family": "Métaux"
+        },
+        {
+          "label": "Rim shot",
+          "family": "Autres"
+        },
+        {
+          "label": "Tambour FM",
+          "family": "Autres"
+        }
+      ]
+    },
+    {
+      "id": "tune",
+      "label": "Hauteur",
+      "min": -24,
+      "max": 24,
+      "def": 0,
+      "step": 0.1,
+      "unit": "st"
+    },
+    {
+      "id": "track",
+      "label": "Suivi du clavier",
+      "min": 0,
+      "max": 1,
+      "def": 0,
+      "step": 0.01
+    },
+    {
+      "id": "decay",
+      "label": "Déclin",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "tone",
+      "label": "Timbre",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "attack_fm",
+      "label": "Attaque",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "self_fm",
+      "label": "Rebond",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "fm",
+      "label": "Quantité",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "fm_decay",
+      "label": "Durée",
+      "min": 0,
+      "max": 1,
+      "def": 0.3,
+      "step": 0.01
+    },
+    {
+      "id": "dirt",
+      "label": "Impureté",
+      "min": 0,
+      "max": 1,
+      "def": 0.3,
+      "step": 0.01
+    },
+    {
+      "id": "snappy",
+      "label": "Fils",
+      "min": 0,
+      "max": 1,
+      "def": 0.5,
+      "step": 0.01
+    },
+    {
+      "id": "noise",
+      "label": "Bruit",
+      "min": 0,
+      "max": 1,
+      "def": 0.2,
+      "step": 0.01
+    },
+    {
+      "id": "spread",
+      "label": "Écart",
+      "min": 0,
+      "max": 1,
+      "def": 0.4,
+      "step": 0.01
+    },
+    {
+      "id": "drive",
+      "label": "Saturation",
+      "min": 0,
+      "max": 1,
+      "def": 0,
+      "step": 0.01
+    },
+    {
+      "id": "velocity",
+      "label": "Vélocité",
+      "min": 0,
+      "max": 1,
+      "def": 0.8,
+      "step": 0.01
+    }
+  ],
+  "snapshotField": {
+    "still": [
+      "model"
+    ],
+    "out": [],
+    "keep": [
+      "model"
+    ]
+  },
+  "ui": {
+    "sections": [
+      {
+        "label": "",
+        "view": {
+          "type": "drum",
+          "f": "decay",
+          "m": "model",
+          "q": "tone"
+        },
+        "params": [
+          {
+            "id": "model",
+            "label": "",
+            "w": 112
+          },
+          "tune",
+          {
+            "id": "track",
+            "label": "Suivi"
+          },
+          "decay",
+          "tone"
+        ]
+      },
+      {
+        "label": "Caisse 808",
+        "when": {
+          "model": [
+            0,
+            1,
+            2
+          ]
+        },
+        "params": [
+          "attack_fm",
+          "self_fm"
+        ]
+      },
+      {
+        "label": "FM",
+        "when": {
+          "model": [
+            0,
+            1,
+            3,
+            5,
+            11
+          ]
+        },
+        "params": [
+          "fm",
+          "fm_decay"
+        ]
+      },
+      {
+        "label": "",
+        "when": {
+          "model": [
+            0,
+            1,
+            3
+          ]
+        },
+        "params": [
+          "dirt"
+        ]
+      },
+      {
+        "label": "",
+        "when": {
+          "model": [
+            0,
+            1,
+            4,
+            5
+          ]
+        },
+        "params": [
+          "snappy"
+        ]
+      },
+      {
+        "label": "",
+        "when": {
+          "model": [
+            0,
+            1,
+            6,
+            7,
+            11
+          ]
+        },
+        "params": [
+          "noise"
+        ]
+      },
+      {
+        "label": "",
+        "when": {
+          "model": [
+            0,
+            1,
+            8
+          ]
+        },
+        "params": [
+          "spread"
+        ]
+      },
+      {
+        "label": "Sortie",
+        "params": [
+          "drive",
+          "velocity"
+        ]
+      }
+    ]
+  },
+  "provenance": {
+    "tool": "cpp",
+    "origin": "upstream",
+    "upstream": "https://github.com/pichenettes/eurorack",
+    "upstreamModule": "Plaits (dsp/drums)",
+    "commit": "08460a69a7e1f7a81c5a2abcc7189c9a6b7208d4",
+    "license": "mit",
+    "author": "Émilie Gillet",
+    "notes": "The clap, cowbell, rim shot and FM drum are ours."
+  }
+}
