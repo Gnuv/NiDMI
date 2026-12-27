@@ -38,7 +38,7 @@ struct PlaitsModule {
   static constexpr int BLOCK = (int)plaits::kBlockSize;
   static constexpr int POOL = 16384;                     // plaits.cc's shared_buffer: the largest engine's
   static constexpr int TRIGGER_AT = plaits::kTriggerDelay * plaits::kBlockSize;
-  enum { P_ENGINE, P_HARMONICS, P_TIMBRE, P_MORPH, P_DECAY, P_LPG_COLOUR, P_OUTPUT, P_VELOCITY, P_COUNT };
+  enum { P_ENGINE, P_HARMONICS, P_TIMBRE, P_MORPH, P_DECAY, P_LPG_COLOUR, P_OUTPUT, P_VELOCITY, P_FREQUENCY, P_COUNT };
 
   struct State {
     plaits::Voice voice;
@@ -48,6 +48,8 @@ struct PlaitsModule {
     plaits::Voice::Frame frames[BLOCK];
     float p[P_COUNT];
     float tune;                    // semitones: 12·log2(48000 / rate)
+    float note;                    // the MIDI note played, tuned
+    float shift;                   // FREQUENCY, in semitones about the note, glided (15 ms): turned without a step
     bool  gate;                    // the note's gate: the TRIG input, held
     bool  retrigger;               // a note on a gate already high: low for one piece, then high
     float level, levelNext;        // the velocity's gain, now and from the note's start
@@ -96,13 +98,14 @@ struct PlaitsModule {
     stmlib::BufferAllocator allocator(s->pool, POOL);
     s->voice.Init(&allocator);
     s->patch = plaits::Patch{};
-    s->patch.note = 60.0f + s->tune;
+    s->note = 60.0f + s->tune;
     s->mod = plaits::Modulations{};
     s->mod.trigger_patched = true;   // the note triggers it: the LPG makes the envelope
     s->gate = s->retrigger = false;
     s->level = s->levelNext = 1.0f;
     s->accent = 1.0f;
     s->until = -1;
+    s->shift = s->p[P_FREQUENCY];
     apply(s);
   }
 
@@ -117,7 +120,8 @@ struct PlaitsModule {
     State* s = static_cast<State*>(h);
     if (gate <= 0.0f) { s->gate = false; return; }         // the release: the LPG's, or a 6-op's envelope
     if (!(freq > 0.0f)) return;
-    s->patch.note = 69.0f + 12.0f * log2f(freq / 440.0f) + s->tune;
+    s->note = 69.0f + 12.0f * log2f(freq / 440.0f) + s->tune;
+    s->shift = s->p[P_FREQUENCY];     // a note starts at its pitch, never on the way to it
     if (s->gate) s->retrigger = true;
     s->gate = true;
     s->accent = unit(gain);           // Plaits delays the trigger, not LEVEL: the engine reads it then
@@ -131,6 +135,8 @@ struct PlaitsModule {
     const int which = (int)lrintf(s->p[P_OUTPUT]);        // 0 main, 1 aux, 2 their mix
     for (int at = 0; at < frames; at += BLOCK) {
       const int n = frames - at < BLOCK ? frames - at : BLOCK;
+      s->shift += 0.0165f * (s->p[P_FREQUENCY] - s->shift);
+      s->patch.note = s->note + s->shift;
       s->mod.trigger = s->gate && !s->retrigger ? 1.0f : 0.0f;
       s->retrigger = false;
       s->mod.level_patched = s->p[P_VELOCITY] >= 0.5f && accented(s);

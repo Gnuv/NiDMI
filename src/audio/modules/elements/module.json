@@ -29,9 +29,12 @@
     { "id": "position", "label": "Position", "min": 0, "max": 1, "def": 0.3, "step": 0.01 },
     { "id": "space", "label": "Space", "min": 0, "max": 2, "def": 0.5, "step": 0.01 },
     { "id": "model", "label": "Resonator model", "min": 0, "max": 2, "def": 0, "step": 1, "options": ["Modal", "String", "Strings"] },
-    { "id": "resolution", "label": "Resolution", "min": 8, "max": 52, "def": 16, "step": 1 }
+    { "id": "resolution", "label": "Resolution", "min": 8, "max": 52, "def": 16, "step": 1 },
+    { "id": "coarse", "label": "Coarse", "min": -24, "max": 24, "def": 0, "step": 0.01, "unit": "st" },
+    { "id": "fine", "label": "Fine", "min": -1, "max": 1, "def": 0, "step": 0.01, "unit": "st" }
   ],
   "voices": { "def": 1, "max": 1 },
+  "snapshotField": { "keep": ["coarse", "fine"] },
   "provenance": {
     "tool": "cpp",
     "origin": "upstream",
@@ -60,8 +63,8 @@
       },
       {
         "label": "Resonator",
-        "view": { "type": "partials", "f": "geometry", "q": "brightness", "damp": "damping", "pos": "position", "model": "model", "count": "resolution" },
-        "params": [{"id": "model", "label": "Model"}, "resolution", "geometry", "brightness", "damping", "position", "space"]
+        "view": { "type": "partials", "f": "geometry", "q": "brightness", "damp": "damping", "pos": "position", "model": "model", "count": "resolution", "w": 66 },
+        "params": [{"id": "model", "label": "Model", "w": 46}, {"id": "resolution", "w": 38}, {"id": "coarse", "w": 38}, {"id": "fine", "w": 38}, {"id": "geometry", "w": 38}, {"id": "brightness", "w": 38}, {"id": "damping", "w": 38}, {"id": "position", "w": 38}, {"id": "space", "w": 38}]
       }
     ]
   }

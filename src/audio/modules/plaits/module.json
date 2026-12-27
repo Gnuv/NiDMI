@@ -53,9 +53,11 @@
     { "id": "decay", "label": "LPG decay", "min": 0, "max": 1, "def": 0.5, "step": 0.01 },
     { "id": "lpg_colour", "label": "LPG response", "min": 0, "max": 1, "def": 0.5, "step": 0.01 },
     { "id": "output", "label": "Output", "min": 0, "max": 2, "def": 0, "step": 1, "options": ["Out", "Aux", "Out + Aux"] },
-    { "id": "velocity", "label": "Velocity", "min": 0, "max": 1, "def": 0, "step": 1, "options": ["Off", "On"] }
+    { "id": "velocity", "label": "Velocity", "min": 0, "max": 1, "def": 0, "step": 1, "options": ["Off", "On"] },
+    { "id": "frequency", "label": "Frequency", "min": -24, "max": 24, "def": 0, "step": 0.01, "unit": "st" }
   ],
   "voices": { "def": 1, "max": 2 },
+  "snapshotField": { "keep": ["frequency"] },
   "provenance": {
     "tool": "cpp",
     "origin": "upstream",
@@ -69,12 +71,12 @@
     "sections": [
       {
         "label": "Synthesis model",
-        "params": [{"id": "engine", "label": ""}, {"id": "harmonics", "w": 40}, {"id": "timbre", "w": 40}, {"id": "morph", "w": 40}]
+        "params": [{"id": "engine", "label": "", "w": 72}, {"id": "frequency", "w": 39}, {"id": "harmonics", "w": 39}, {"id": "timbre", "w": 36}, {"id": "morph", "w": 36}]
       },
       {
         "label": "LPG",
-        "view": { "type": "vactrol", "f": "decay", "q": "lpg_colour", "w": 40 },
-        "params": [{"id": "lpg_colour", "label": "Response", "w": 40}, {"id": "decay", "label": "Decay", "w": 40}]
+        "view": { "type": "vactrol", "f": "decay", "q": "lpg_colour", "w": 34 },
+        "params": [{"id": "lpg_colour", "label": "Response", "w": 34}, {"id": "decay", "label": "Decay", "w": 34}]
       },
       { "label": "", "params": ["output", {"id": "velocity", "as": "toggle"}] }
     ]

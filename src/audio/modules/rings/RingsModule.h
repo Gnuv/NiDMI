@@ -29,7 +29,7 @@
 
 struct RingsModule {
   static constexpr int BLOCK = (int)rings::kMaxBlockSize;
-  enum { P_STRUCTURE, P_BRIGHTNESS, P_DAMPING, P_POSITION, P_MODEL, P_POLYPHONY, P_VELOCITY, P_COUNT };
+  enum { P_STRUCTURE, P_BRIGHTNESS, P_DAMPING, P_POSITION, P_MODEL, P_POLYPHONY, P_VELOCITY, P_FREQUENCY, P_COUNT };
 
   struct State {
     rings::Part part;
@@ -81,7 +81,7 @@ struct RingsModule {
     s->perf.internal_exciter = true;   // an instrument: Rings excites itself
     s->perf.internal_strum = false;    // the strum is the note's
     s->perf.internal_note = false;
-    s->perf.tonic = 0.0f;
+    s->perf.tonic = s->p[P_FREQUENCY];   // FREQUENCY, in semitones: Rings adds it to the note, on every string
     s->note = 60.0f + s->tune;
     s->strum = false;
     s->velocity = 1.0f;
@@ -101,6 +101,7 @@ struct RingsModule {
     if (gate <= 0.0f || !(freq > 0.0f)) return;      // a resonator rings out by its damping
     s->note = 69.0f + 12.0f * log2f(freq / 440.0f) + s->tune;
     s->velocity = gain < 0.0f ? 0.0f : (gain > 1.0f ? 1.0f : gain);
+    s->perf.tonic = s->p[P_FREQUENCY];   // a note starts at its pitch, never on the way to it
     apply(s);
     s->strum = true;
   }
@@ -109,6 +110,7 @@ struct RingsModule {
     State* s = static_cast<State*>(h);
     for (int at = 0; at < frames; at += BLOCK) {
       const int n = frames - at < BLOCK ? frames - at : BLOCK;
+      s->perf.tonic += 0.033f * (s->p[P_FREQUENCY] - s->perf.tonic);   // 15 ms: turned without a step
       s->perf.note = s->note;
       s->perf.strum = s->strum;
       s->strum = false;

@@ -41,13 +41,15 @@
 struct ElementsModule {
   static constexpr int BLOCK = (int)elements::kMaxBlockSize;
   enum { P_SHAPE, P_BOW, P_BOW_TIMBRE, P_BLOW, P_BLOW_META, P_BLOW_TIMBRE, P_STRIKE, P_STRIKE_META,
-         P_STRIKE_TIMBRE, P_GEOMETRY, P_BRIGHTNESS, P_DAMPING, P_POSITION, P_SPACE, P_MODEL, P_RESOLUTION, P_COUNT };
+         P_STRIKE_TIMBRE, P_GEOMETRY, P_BRIGHTNESS, P_DAMPING, P_POSITION, P_SPACE, P_MODEL, P_RESOLUTION, P_COARSE, P_FINE, P_COUNT };
 
   struct State {
     elements::Part part;
     uint16_t reverb[32768];
     elements::PerformanceState perf;
     float p[P_COUNT];
+    float note;                    // the MIDI note played
+    float shift;                   // COARSE + FINE, in semitones about the note, glided (15 ms)
     float step;                    // Elements samples per host sample: 32000 / rate
     float frac;                    // where the host sample falls between hist[1] and hist[2]
     float hist[2][4];              // the last four Elements samples, per channel
@@ -96,7 +98,8 @@ struct ElementsModule {
   // What the audio task owns, from silence: the note, the resampler.
   static void resetIo(State* s) {
     s->perf.gate = false;
-    s->perf.note = 69.0f;
+    s->note = 69.0f;
+    s->shift = s->p[P_COARSE] + s->p[P_FINE];
     s->perf.modulation = 0.0f;
     s->perf.strength = 0.5f;
     memset(s->silence, 0, sizeof s->silence);
@@ -144,7 +147,8 @@ struct ElementsModule {
     State* s = static_cast<State*>(h);
     if (gate <= 0.0f) { s->perf.gate = false; return; }
     if (!(freq > 0.0f)) return;
-    s->perf.note = 69.0f + 12.0f * log2f(freq / 440.0f);
+    s->note = 69.0f + 12.0f * log2f(freq / 440.0f);
+    s->shift = s->p[P_COARSE] + s->p[P_FINE];   // a note starts at its pitch, never on the way to it
     s->perf.strength = gain < 0.0f ? 0.0f : (gain > 1.0f ? 1.0f : gain);
     s->perf.gate = true;
   }
@@ -152,6 +156,8 @@ struct ElementsModule {
   // One more Elements sample into the history (a block rendered at 32 kHz when the last is read).
   static void push(State* s) {
     if (s->at >= BLOCK) {
+      s->shift += 0.033f * (s->p[P_COARSE] + s->p[P_FINE] - s->shift);
+      s->perf.note = s->note + s->shift;
       s->part.Process(s->perf, s->silence, s->silence, s->out, s->aux, (size_t)BLOCK);
       s->at = 0;
     }

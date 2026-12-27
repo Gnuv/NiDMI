@@ -27,9 +27,11 @@
       "options": ["Modal resonator", "Sympathetic strings", "Inharmonic string", "FM voice", "Sympathetic strings, quantized", "String and reverb"]
     },
     { "id": "polyphony", "label": "Polyphony", "min": 1, "max": 4, "def": 1, "step": 1 },
-    { "id": "velocity", "label": "Velocity → brightness", "min": 0, "max": 1, "def": 0, "step": 0.01 }
+    { "id": "velocity", "label": "Velocity → brightness", "min": 0, "max": 1, "def": 0, "step": 0.01 },
+    { "id": "frequency", "label": "Frequency", "min": -24, "max": 24, "def": 0, "step": 0.01, "unit": "st" }
   ],
   "voices": { "def": 1, "max": 1 },
+  "snapshotField": { "keep": ["frequency"] },
   "provenance": {
     "tool": "cpp",
     "origin": "upstream",
@@ -43,8 +45,8 @@
     "sections": [
       {
         "label": "Resonator",
-        "view": { "type": "partials", "f": "structure", "q": "brightness", "damp": "damping", "pos": "position", "model": "model", "w": 84 },
-        "params": ["polyphony", {"id": "model", "label": "Type"}, "structure", "brightness", "damping", "position", {"id": "velocity", "label": "Vel. → Bri."}]
+        "view": { "type": "partials", "f": "structure", "q": "brightness", "damp": "damping", "pos": "position", "model": "model", "w": 78 },
+        "params": [{"id": "polyphony", "w": 38}, {"id": "model", "label": "Type", "w": 76}, {"id": "frequency", "w": 38}, {"id": "structure", "w": 38}, {"id": "brightness", "w": 38}, {"id": "damping", "w": 38}, {"id": "position", "w": 38}, {"id": "velocity", "label": "Vel. → Bri.", "w": 38}]
       }
     ]
   }
