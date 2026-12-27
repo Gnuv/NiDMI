@@ -190,18 +190,50 @@ def declared(m):
     return {k: v for k, v in m.items() if k not in BUILD_ONLY}
 
 
+def contract_seen(header, sources):
+    """What a module's browser build takes from Module.h (MESURES 514): the contract, not the registry below it
+    (after Modules.gen.h: the firmware's own), without comments nor layout. A type always counts; a constant or
+    an inline function only when `sources`, the module's text, or something that counts names it."""
+    cut = header.find('#include "Modules.gen.h"')
+    if cut < 0:
+        return header                         # not the header we know: all of it counts
+    text = re.sub(r'("(?:[^"\\\n]|\\.)*")|/\*.*?\*/|//[^\n]*', lambda m: m.group(1) or " ", header[:cut], flags=re.S)
+    text = re.sub(r"^[ \t]*#pragma once.*$", "", text, flags=re.M)
+    items, depth, start = [], 0, 0
+    body = re.sub(r"}\s*$", "", text.strip())       # the namespace: its items one by one
+    body = re.sub(r"\bnamespace Modules\s*{", ";", body)
+    for i, c in enumerate(body):
+        depth += (c == "{") - (c == "}")
+        if depth == 0 and (c == ";" or (c == "}" and not re.match(r"\s*;", body[i + 1:]))):
+            items.append(" ".join(body[start:i + 1].split()))
+            start = i + 1
+    items.append(" ".join(body[start:].split()))
+    kept, waiting = [], []
+    for it in items:
+        m = re.match(r"(?:constexpr|inline)\b[^={;]*?\(\s*\*\s*(\w+)|(?:constexpr|inline)\b[^=({;]*?(\w+)\s*[=({;\[]", it)
+        if m:
+            waiting.append((m.group(1) or m.group(2), it))
+        elif it.strip("; "):
+            kept.append(it)
+    seen = sources + "\n" + "\n".join(kept)
+    more = True
+    while more:
+        more = [w for w in waiting if re.search(r"\b%s\b" % w[0], seen)]
+        waiting = [w for w in waiting if w not in more]
+        kept += [w[1] for w in more]
+        seen = "\n".join(w[1] for w in more)
+    return "\n".join(kept)
+
+
 def source_fingerprint(mid):
     """What the browser's build of a module is made from (MESURES 388): every file of its folder
     (module.json, its Faust or C++ and what it imports there) and of the modules it `needs`,
-    hashed with their paths, and for a C++ module the Module.h its browser shim compiles —
-    build-web.py writes it into engines/card-modules/<id>.json, and check-module.py refuses a
-    module whose wasm was built from another source. stmlib (outside the firmware) is not in it."""
+    hashed with their paths, and for a C++ module what its browser shim takes from Module.h
+    (contract_seen) — build-web.py writes it into engines/card-modules/<id>.json, and check-module.py
+    refuses a module whose wasm was built from another source. stmlib (outside the firmware) is not in it."""
     m = load(mid)
     h = hashlib.sha256()
-    if m.get("kind") == "cpp":
-        with open(os.path.join(MODULES_DIR, "Module.h"), "rb") as f:
-            data = f.read()
-        h.update(b"Module.h\0" + str(len(data)).encode() + b"\0" + data)
+    texts = []
     for name in [mid] + sorted(set(m.get("needs") or []) - {mid}):
         folder = os.path.join(MODULES_DIR, name)
         for base, dirs, files in os.walk(folder):
@@ -214,4 +246,9 @@ def source_fingerprint(mid):
                 with open(path, "rb") as f:
                     data = f.read()
                 h.update(rel.encode() + b"\0" + str(len(data)).encode() + b"\0" + data)
+                texts.append(data.decode("utf-8", "replace"))
+    if m.get("kind") == "cpp":
+        with open(os.path.join(MODULES_DIR, "Module.h"), encoding="utf-8") as f:
+            data = contract_seen(f.read(), "\n".join(texts)).encode()
+        h.update(b"Module.h\0" + str(len(data)).encode() + b"\0" + data)
     return "sha256:" + h.hexdigest()
