@@ -60,6 +60,7 @@ struct Stats {
   size_t files = 0, scripts = 0, content = 0;   // from the index
   size_t used = 0, total = 0;                    // LittleFS's blocks, from the last measure
   bool measured = false;                         // false until the first walk is done
+  bool fresh = false;                            // nothing written since that measure
 };
 Stats stats();
 

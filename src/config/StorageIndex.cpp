@@ -39,6 +39,7 @@ uint8_t       g_jobsStore[4 * sizeof(Job)];
 QueueHandle_t g_jobs = xQueueCreateStatic(4, sizeof(Job), g_jobsStore, &g_jobsBuf);
 size_t        g_used = 0, g_total = 0;
 volatile bool g_usedStale = false;        // a write since the last block count
+volatile bool g_counting = false;         // that count under way
 
 int find(const char* path) {
   for (int i = 0; i < g_n; i++) if (!strcmp(g_entries[i].path, path)) return i;
@@ -116,11 +117,13 @@ void walk(const String& rel, int depth) {
  * At boot, and at silence after a write — like the writes themselves (§157). */
 void countBlocks() {
   size_t total = 0, used = 0;
+  g_counting = true;
   if (esp_littlefs_info(Stockage::PARTITION, &total, &used) == ESP_OK) {
     Lock l;
     g_total = total;
     g_used = used;
   }
+  g_counting = false;
 }
 
 void task(void*) {
@@ -267,6 +270,7 @@ Stats stats() {
   s.used = g_used;
   s.total = g_total;
   s.measured = g_ready;
+  s.fresh = g_ready && !g_usedStale && !g_counting;
   return s;
 }
 

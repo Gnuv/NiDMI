@@ -789,13 +789,20 @@ void forgetLocked(const char* id) {
  * made room: those the SD's reserve holds too first, then the others (the server's reserve keeps them). Said in the
  * console. Under the Guard. */
 long   pending = 0;
-size_t lastUsed = 0;
+/* Are the externals handed over all written, and measured since? (§516: "the measure has changed" was the test — one that
+ * came back to a value already seen counted Talk twice, and refused it.) */
+bool allMeasured(const StorageIndex::Stats& st) {
+  if (!st.fresh) return false;
+  bool waiting = false;
+  Differe::visiterAttente(FOLDER, [](const char*, size_t, bool, void* c) { *(bool*)c = true; }, &waiting);
+  return !waiting;
+}
 size_t blocksOf(size_t bytes) { return ((bytes + 4095) / 4096 + 1) * 4096; }   // its blocks and its entry, roughly
 bool isGenerator(const char* decl) { return strstr(decl, "\"generator\":true") != nullptr; }
 bool roomFor(size_t len, const String& id, String& why) {
   const StorageIndex::Stats st = StorageIndex::stats();
   if (!st.measured || !st.total) return true;                // not measured yet: the write itself says
-  if (st.used != lastUsed) { lastUsed = st.used; pending = 0; }
+  if (allMeasured(st)) pending = 0;
   long need = (long)blocksOf(len);
   if (Stored* old = shelved(id.c_str()); old && !old->sd) need -= (long)blocksOf(old->bytes);   // replaced: its blocks go
   auto fits = [&] { return (long)st.used + pending + need + (long)STORAGE_MARGIN <= (long)st.total; };
