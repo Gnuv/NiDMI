@@ -29,6 +29,7 @@ uint32_t  _cmd8Echo = 0;
 uint8_t   _pdrv = 0xFF;
 char      _mountPoint[16] = "";
 FATFS*    _fatfs = nullptr;            // the volume FatFs mounted (geometry for the cluster maps)
+volatile uint32_t _written = 0;        // files created, replaced or removed by us
 volatile uint32_t _generation = 0;     // bumped at every successful mount: what was learnt about the previous one is stale
 volatile uint32_t _blocksRead = 0, _crcErrors = 0, _retries = 0;
 /* HEALTH. `_crcGood`: blocks whose CRC16 matched since the mount — once a card has proven
@@ -478,6 +479,7 @@ bool readSectors(uint8_t* buf, uint32_t sector, uint32_t count) {
   return _readSectors(buf, sector, count);
 }
 uint32_t generation() { return _generation; }
+uint32_t contentGeneration() { return (_generation << 16) + (_written & 0xFFFF); }
 void bumpGeneration() { _generation = _generation + 1; }
 
 /* The volume's geometry, as FatFs worked it out at the mount. Only what the cluster maps can serve:
@@ -594,6 +596,7 @@ bool writeBegin(const char* path, String& reason) {
   const FRESULT r = f_open(&_w->fil, _w->temp, FA_WRITE | FA_CREATE_ALWAYS);
   if (r != FR_OK) { reason = "creation refusee (FatFs " + String((int)r) + ")"; return false; }
   _w->open = true;
+  _written = _written + 1;               // its folder may be new
   return true;
 }
 
@@ -628,6 +631,7 @@ bool writeEnd(bool commit, String& reason) {
   r = f_unlink(_w->full);
   if (r != FR_OK && r != FR_NO_FILE) { f_unlink(_w->temp); reason = "remplacement refuse (FatFs " + String((int)r) + ")"; return false; }
   r = f_rename(_w->temp, _w->full);
+  _written = _written + 1;                 // after the swap: a list read during it is stale
   if (r != FR_OK) { reason = "renommage echoue (FatFs " + String((int)r) + ")"; return false; }
   return true;
 }

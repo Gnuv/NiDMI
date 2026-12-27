@@ -1050,6 +1050,76 @@ String jobStatus() {
        + ",\"reason\":\"" + r + "\"}";
 }
 
+/* THE FOLDERS' LISTS, KEPT (MESURES §511). One PSRAM block per folder: its path, then its entries (a flag, a size,
+ * a name). A visit may list another folder (a kit's samples/): the lock is recursive, and nothing is freed
+ * while a visit is under way. A folder too big, or no room left: read from the card each time, as before. */
+namespace FolderLists {
+constexpr size_t FOLDER_MAX = 48 * 1024, ALL_MAX = 192 * 1024;
+struct Folder { Folder* next; uint32_t used; char data[]; };       // data: path\0 then { dir u8, size u32, name\0 }…
+Folder*  _first = nullptr;
+size_t   _bytes = 0;
+uint32_t _of = 0;                                                  // the content they describe
+int      _visits = 0;
+
+SemaphoreHandle_t _lock() { static SemaphoreHandle_t m = xSemaphoreCreateRecursiveMutex(); return m; }
+
+struct Reading { char* buf; size_t n; bool whole; };
+bool _take(const char* name, bool dir, uint32_t size, void* ctx) {
+  Reading& r = *(Reading*)ctx;
+  const size_t len = strlen(name) + 1;
+  if (r.n + 5 + len > FOLDER_MAX) { r.whole = false; return false; }
+  r.buf[r.n] = dir; memcpy(r.buf + r.n + 1, &size, 4); memcpy(r.buf + r.n + 5, name, len);
+  r.n += 5 + len;
+  return true;
+}
+
+Folder* _read(const char* path, uint32_t content) {
+  char* buf = (char*)heap_caps_malloc(FOLDER_MAX, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  if (!buf) return nullptr;
+  Reading r{buf, strlen(path) + 1, true};
+  memcpy(buf, path, r.n);
+  const uint32_t fails = SdSpiDisk::failTotal();
+  Folder* f = nullptr;
+  // Kept only if whole, read without a failure, and still true once read.
+  if (SdSpiDisk::listDir(path, _take, &r) && r.whole && SdSpiDisk::failTotal() == fails
+      && SdSpiDisk::contentGeneration() == content && _bytes + r.n <= ALL_MAX)
+    f = (Folder*)heap_caps_malloc(sizeof(Folder) + r.n, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  if (f) {
+    memcpy(f->data, buf, r.n);
+    f->used = r.n; f->next = _first; _first = f; _bytes += r.n;
+  }
+  heap_caps_free(buf);
+  return f;
+}
+
+bool list(const char* path, bool (*visit)(const char*, bool, uint32_t, void*), void* ctx) {
+  xSemaphoreTakeRecursive(_lock(), portMAX_DELAY);
+  const uint32_t content = SdSpiDisk::contentGeneration();
+  if (content != _of && !_visits) {
+    while (_first) { Folder* f = _first; _first = f->next; heap_caps_free(f); }
+    _bytes = 0; _of = content;
+  }
+  Folder* f = nullptr;
+  if (content == _of) {
+    for (f = _first; f && strcmp(f->data, path); f = f->next) {}
+    if (!f) f = _read(path, content);
+  }
+  bool ok = true;
+  _visits++;
+  if (f)
+    for (size_t at = strlen(f->data) + 1; at < f->used;) {
+      uint32_t size; memcpy(&size, f->data + at + 1, 4);
+      const char* name = f->data + at + 5;
+      if (!visit(name, f->data[at], size, ctx)) break;
+      at += 5 + strlen(name) + 1;
+    }
+  else ok = SdSpiDisk::listDir(path, visit, ctx);
+  _visits--;
+  xSemaphoreGiveRecursive(_lock());
+  return ok;
+}
+}  // namespace FolderLists
+
 File openForWeb(const char* path) {
   if (!_mounted || _wantCheck || SdSpiDisk::failStreak() > 0) return File();
   return open(path);
@@ -1057,7 +1127,7 @@ File openForWeb(const char* path) {
 
 bool listForWeb(const char* path, bool (*visit)(const char* name, bool dir, uint32_t size, void* ctx), void* ctx) {
   if (!_mounted || _wantCheck || SdSpiDisk::failStreak() > 0) return false;
-  return SdSpiDisk::listDir(path, visit, ctx);
+  return FolderLists::list(path, visit, ctx);
 }
 
 File open(const char* path) {

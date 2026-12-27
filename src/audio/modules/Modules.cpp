@@ -3,6 +3,13 @@
 #include "Module.h"
 #include "External.h"
 #include <string.h>
+#include <esp_rom_crc.h>
+#if __has_include("../../nidmi_fw_version.h")
+#  include "../../nidmi_fw_version.h"
+#endif
+#ifndef NIDMI_FW_VERSION
+#  define NIDMI_FW_VERSION ""
+#endif
 
 namespace Modules {
 
@@ -93,6 +100,16 @@ String json() {
   if (!j.endsWith("}")) return j;
   j.remove(j.length() - 1);
   return j + ",\"externals\":" + External::offer() + "}";
+}
+String signature() {
+  static uint32_t own = 0;                                  // the firmware's part, constant
+  if (!own) own = esp_rom_crc32_le(esp_rom_crc32_le(0, (const uint8_t*)NIDMI_FW_VERSION, strlen(NIDMI_FW_VERSION)),
+                                   (const uint8_t*)JSON, strlen(JSON));
+  uint32_t crc = External::declaredCrc(FX_ROLE, own);
+  crc = External::declaredCrc(INST_ROLE, esp_rom_crc32_le(crc, (const uint8_t*)"|", 1));
+  char tag[16];
+  snprintf(tag, sizeof tag, "\"m%08lx\"", (unsigned long)crc);
+  return tag;
 }
 const char* instIds() { return INST_IDS; }
 const char* ids() { return IDS; }

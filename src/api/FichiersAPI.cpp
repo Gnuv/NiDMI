@@ -298,14 +298,11 @@ template <typename E> void sayPlayable(E& e, const String& nom) {
 /* THE SD CARD'S SOUNDS: /samples/*.wav, the same layout as storage. Nothing else is
  * listed — for this firmware it only holds sounds (SdCard.h). */
 template <typename F> void walkSdCard(F voir) {
-  File d = SdCard::openForWeb(SdCard::FOLDER);        // the web server's walk: never on a card in doubt
-  if (!d || !d.isDirectory()) return;
-  for (File f = d.openNextFile(); f; f = d.openNextFile()) {
-    if (f.isDirectory()) continue;
-    const String nom = baseDe(f.path());
-    if (nom.startsWith(".") || genreTeleverse(nom) != Genre::Son) continue;   // macOS "._x.wav": not a sound
-    voir(String(SampleStore::DOSSIER) + "/" + nom, (size_t)f.size());
-  }
+  SdCard::listForWeb(SdCard::FOLDER, [](const char* name, bool dir, uint32_t size, void* see) -> bool {
+    if (dir || name[0] == '.' || genreTeleverse(name) != Genre::Son) return true;   // macOS "._x.wav": not a sound
+    (*(F*)see)(String(SampleStore::DOSSIER) + "/" + name, (size_t)size);
+    return true;
+  }, &voir);
 }
 
 /* ── LA SD : les kits SFZ (§248) ─────────────────────────────────────────── */

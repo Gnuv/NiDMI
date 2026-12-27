@@ -179,21 +179,24 @@ const Module* externalAt(Role role, uint8_t place) {
   return (s.ready && s.loaded.role == role) ? &s.loaded : nullptr;
 }
 
-String declared(Role role) {
+template <typename F> static void eachDeclared(Role role, F say) {
   Guard g;
-  String j;
   for (const Slot& s : slots)
-    if (s.ready && s.loaded.role == role && s.declared) {
-      if (j.length()) j += ",";
-      j += s.declared;
-    }
+    if (s.ready && s.loaded.role == role && s.declared) say(s.declared);
   // Stored, not loaded (§404): a composition may name it — the card loads it then.
   for (const Stored& x : shelf)
-    if (x.role == role && x.declared && !x.refused.length() && !slotOf(x.id.c_str())) {
-      if (j.length()) j += ",";
-      j += x.declared.get();
-    }
+    if (x.role == role && x.declared && !x.refused.length() && !slotOf(x.id.c_str())) say(x.declared.get());
+}
+
+String declared(Role role) {
+  String j;
+  eachDeclared(role, [&](const char* text) { if (j.length()) j += ","; j += text; });
   return j;
+}
+
+uint32_t declaredCrc(Role role, uint32_t crc) {
+  eachDeclared(role, [&](const char* text) { crc = esp_rom_crc32_le(crc, (const uint8_t*)text, strlen(text) + 1); });
+  return crc;
 }
 
 namespace {

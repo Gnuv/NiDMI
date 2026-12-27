@@ -66,6 +66,8 @@ bool listDir(const char* path, bool (*visit)(const char* name, bool dir, uint32_
 bool readSectors(uint8_t* buf, uint32_t sector, uint32_t count);
 /* Bumped at every successful mount: a map built before it describes a volume that may no longer be there. */
 uint32_t generation();
+/* Bumped by whatever changes what the card holds: a mount, and each file we write (SdCard's folder lists). */
+uint32_t contentGeneration();
 /* BENCH: makes every map stale, as a remount would (/api/diag/sd?simulate_stale=1). */
 void bumpGeneration();
 struct FsGeometry { uint8_t fatBits; uint32_t fatBase, dataBase, clusterSectors, nEntries; };

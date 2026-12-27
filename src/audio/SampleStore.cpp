@@ -320,17 +320,12 @@ String listerJson() {
   }, &ctx);
   /* The SD card's sounds, after them — "volume" says where they come from. A name
    * that storage already holds wins, and is not listed twice. */
-  File s = SdCard::openForWeb(SdCard::FOLDER);        // the web server's walk: never on a card in doubt
-  if (s && s.isDirectory()) {
-    bool isFirst = out.length() == 1;
-    for (File f = s.openNextFile(); f; f = s.openNextFile()) {
-      if (f.isDirectory()) continue;
-      const char* base = _base(f.path());
+  SdCard::listForWeb(SdCard::FOLDER, [](const char* base, bool dir, uint32_t size, void* x) -> bool {
+      String& out = *(String*)x;
       size_t inStorage;
-      if (!_isWav(base) || StorageIndex::fileSize(_chemin(base).c_str(), inStorage)) continue;
-      if (!isFirst) out += ",";
-      isFirst = false;
-      out += "{\"name\":\"" + String(base) + "\",\"bytes\":" + String(f.size())
+      if (dir || !_isWav(base) || StorageIndex::fileSize(_chemin(base).c_str(), inStorage)) return true;
+      if (out.length() > 1) out += ",";
+      out += "{\"name\":\"" + String(base) + "\",\"bytes\":" + String((unsigned)size)
            + ",\"volume\":\"" + SdCard::VOLUME_ID + "\"";
       { const int fi = _find(base);
         if (fi >= 0 && streamOnly((uint8_t)fi)) {
@@ -350,8 +345,8 @@ String listerJson() {
       if (i >= 0 && _ech[i].freq)
         out += ",\"ms\":" + String((uint32_t)((uint64_t)_ech[i].trames * 1000ULL / _ech[i].freq));
       out += "}";
-    }
-  }
+      return true;
+  }, &out);
   out += "]";
   return out;
 }

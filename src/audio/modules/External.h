@@ -106,6 +106,8 @@ const Module* externalAt(Role role, uint8_t place);
 /* The module.json of the externals of their own of that role — every one stored, loaded or not,
  * and those loaded without a file — comma-separated, "external": true. */
 String declared(Role role);
+/* A CRC32 of the same text, without composing it. */
+uint32_t declaredCrc(Role role, uint32_t crc);
 /* Run the built-in and the stand-in for `id` side by side, `rounds` blocks of 128 frames each,
  * outside the audio task: the cycles of each, and how far their outputs differ (JSON). */
 String compare(const char* id, uint16_t rounds);

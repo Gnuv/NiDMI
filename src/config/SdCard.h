@@ -136,7 +136,10 @@ File open(const char* path);
  * list then simply does not show the SD for a moment. The streams and the heads use `open`:
  * they must try again. */
 File openForWeb(const char* path);
-/* A folder's entries without opening them (SdSpiDisk::listDir), under the same guard. */
+/* A folder's entries without opening them (SdSpiDisk::listDir), under the same guard. Read once, then KEPT in
+ * PSRAM until the card's content changes (a mount, a file we write — nothing else writes on it): the app asks
+ * for these lists at every opening, and each walk held the web server 0.4 s, the other requests behind it
+ * (MESURES §511). */
 bool listForWeb(const char* path, bool (*visit)(const char* name, bool dir, uint32_t size, void* ctx), void* ctx);
 
 /* DIAGNOSTICS — a board without a serial port cannot say why a card won't mount.

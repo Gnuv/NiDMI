@@ -333,9 +333,15 @@ void setupAudioAPI(AsyncWebServer& server) {
     /* THE MODULES THIS FIRMWARE CARRIES (§284): each one's module.json, as the registry was
      * generated from the recipe of the build — the app draws its menus, faceplates, CC prefixes
      * and cue keys from it; a module the image does not carry does not exist in the app. Read
-     * once when the app starts; a constant of the flash, never walked. */
+     * once when the app starts; a constant of the flash, never walked. SIGNED (ETag, MESURES §511): 150 KB
+     * with the externals — a browser, or the Dispositif's relay, that holds it already gets a 304. */
     server.on("/api/audio/modules", HTTP_GET, [](AsyncWebServerRequest *request){
-        request->send(200, "application/json", Modules::json());
+        const String tag = Modules::signature();              // before the text: a change in between is seen next time
+        AsyncWebServerResponse* rep = request->header("If-None-Match") == tag
+            ? request->beginResponse(304) : request->beginResponse(200, "application/json", Modules::json());
+        rep->addHeader("ETag", tag);
+        rep->addHeader("Cache-Control", "no-cache");          // kept, asked again each time
+        request->send(rep);
     });
 
     /* WHAT EACH BLOCK HOLDS IN MEMORY (§235), for the blocks of the grid: each sound in PSRAM

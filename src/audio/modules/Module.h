@@ -134,6 +134,8 @@ bool findInstParam(const char* name, uint8_t& module, uint8_t& param);
 /* What the card declares (GET /api/audio/modules): every module's module.json — the generated
  * ones, then the externals ("external": true). */
 String json();
+/* The signature of that text (an ETag, quotes included): what it is made of, read, not composed. */
+String signature();
 /* The ids, comma-separated ("low-pass,ambience"): what a refusal says a cue may hold. */
 const char* ids();
 const char* instIds();
