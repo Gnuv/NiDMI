@@ -42,6 +42,15 @@ STMLIB_ROOT = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.pa
 STMLIB_SOURCES = ("stmlib/dsp/units.cpp", "stmlib/dsp/atan.cpp", "stmlib/utils/random.cpp")
 
 
+def includes(m, folder):
+    """Where a C++ module with "stmlib" finds what it names from a tree's root: its own (plaits/dsp/...), those of
+    the modules it `needs` (dx7 names Plaits' the same way), stmlib's."""
+    if not m.get("stmlib"):
+        return []
+    needs = [os.path.join(MODULES_DIR, n) for n in m.get("needs") or []]
+    return [x for d in [folder] + needs + [STMLIB_ROOT] for x in ("-I", d)] + ["-DTEST"]
+
+
 def sources(m, folder):
     """A C++ module's own sources and, with "stmlib", stmlib's: the files the bench links."""
     import glob

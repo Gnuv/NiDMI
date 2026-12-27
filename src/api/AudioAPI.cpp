@@ -1868,15 +1868,16 @@ server.on("/api/midi/scripts", HTTP_GET, [lieuDe](AsyncWebServerRequest *request
      * said by their names. A gesture — the inspector's menu opened —, never polled; read through the
      * web server's guard (SdCard::listForWeb: an empty list while the card is being checked). */
     server.on("/api/instdata/objects", HTTP_GET, [](AsyncWebServerRequest *request){
-        const String folder = request->hasParam("folder") ? request->getParam("folder")->value() : String(InstData::FOLDER);
-        if (folder != InstData::FOLDER) { request->send(400, "application/json", "{\"error\":\"dossier inconnu\"}"); return; }
+        const String folder = request->hasParam("folder") ? request->getParam("folder")->value() : String(InstData::KINDS[0].folder);
+        const InstData::Kind* kind = InstData::kindOf(folder.c_str());
+        if (!kind) { request->send(400, "application/json", "{\"error\":\"dossier inconnu\"}"); return; }
         String j = "{\"folder\":\"" + folder + "\",\"sd\":" + (SdCard::mounted() ? "true" : "false") + ",\"objects\":[";
-        struct Ctx { String* j; bool first; } c{&j, true};
+        struct Ctx { String* j; const char* ext; bool first; } c{&j, kind->ext, true};
         if (SdCard::mounted())
             SdCard::listForWeb(folder.c_str(), [](const char* name, bool dir, uint32_t, void* x) -> bool {
                 Ctx* c = (Ctx*)x;
-                const size_t n = strlen(name), e = strlen(InstData::EXT);
-                if (dir || name[0] == '.' || n <= e || strcasecmp(name + n - e, InstData::EXT)) return true;
+                const size_t n = strlen(name), e = strlen(c->ext);
+                if (dir || name[0] == '.' || n <= e || strcasecmp(name + n - e, c->ext)) return true;
                 for (size_t k = 0; k < n - e; k++)
                     if (!isalnum((unsigned char)name[k]) && name[k] != '-' && name[k] != '_') return true;
                 *c->j += (c->first ? "\"" : ",\"") + String(name).substring(0, n - e) + "\"";

@@ -136,15 +136,20 @@ uint32_t keyOf(const char* path) {
   return h ? h : 1;
 }
 
+const Kind* kindOf(const char* folder) {
+  for (const Kind& k : KINDS) if (!strcmp(folder, k.folder)) return &k;
+  return nullptr;
+}
 bool pathOk(const char* path) {
   const String c = path ? path : "";
-  const String dir = String(FOLDER) + "/";
-  if (!c.startsWith(dir) || c.length() >= PATH_BYTES || !c.endsWith(EXT)) return false;
-  const size_t end = c.length() - strlen(EXT);
+  const Kind* k = kindOf(c.substring(0, c.indexOf('/', 1)).c_str());
+  if (!k || c.length() >= PATH_BYTES || !c.endsWith(k->ext)) return false;
+  const String dir = String(k->folder) + "/";
+  const size_t end = c.length() - strlen(k->ext);
   if (end <= dir.length()) return false;
   for (size_t i = dir.length(); i < end; i++) {
-    const char k = c[i];
-    if (!isalnum((unsigned char)k) && k != '-' && k != '_') return false;   // flat: no folder, no dot
+    const char ch = c[i];
+    if (!isalnum((unsigned char)ch) && ch != '-' && ch != '_') return false;   // flat: no folder, no dot
   }
   return true;
 }

@@ -31,11 +31,12 @@ if [ "$KIND" = cpp ]; then
   # tree reaches them as one in it does.
   mkdir -p "$W/tree/up"
   for f in "$ROOT/src/audio/modules/"*; do ln -s "$f" "$W/tree/$(basename "$f")"; done
-  IFS='|' read -r STM ROLE BUS < <(python3 -c '
+  IFS='|' read -r STM ROLE BUS NEEDS < <(python3 -c '
 import json,sys; m=json.load(open(sys.argv[1]))
-print("|".join(["1" if m.get("stmlib") else "", m.get("role","fx"), "1" if m.get("bus") else ""]))' "$SRC/module.json")
+print("|".join(["1" if m.get("stmlib") else "", m.get("role","fx"), "1" if m.get("bus") else "", " ".join(m.get("needs") or [])]))' "$SRC/module.json")
   [ -n "$STM" ] && CXX+=(-I "$ROOT/src" -DTEST)
   CXX+=(-I "$SRC" -I "$W/tree/up")
+  for n in $NEEDS; do CXX+=(-I "$ROOT/src/audio/modules/$n"); done   # what it names from the root of the other's tree
   DEFS_OPS=(-DMODULE_CPP -DMODULE_HEADER="\"$SRC/$HEADER\"" -DMODULE_CLASS=$CLASS)
   [ "$ROLE" = inst ] || DEFS_OPS+=(-DMODULE_NOTE=nullptr)
   [ -n "$BUS" ] || DEFS_OPS+=(-DMODULE_READ=nullptr)

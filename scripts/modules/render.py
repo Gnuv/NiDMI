@@ -99,7 +99,7 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         open(os.path.join(tmp, "r.cpp"), "w").write(src)
         exe = os.path.join(tmp, "r")
-        inc = ["-I", folder, "-I", ml.STMLIB_ROOT, "-DTEST"] if m.get("stmlib") else []
+        inc = ml.includes(m, folder)
         r = subprocess.run(["c++", "-std=c++17", "-O2", "-w", "-I", ml.MODULES_DIR] + inc + ["-o", exe, os.path.join(tmp, "r.cpp")]
                            + ml.sources(m, folder), capture_output=True, text=True)
         if r.returncode:

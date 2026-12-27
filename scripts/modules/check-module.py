@@ -376,7 +376,7 @@ def main():
         with open(cpp, "w") as f:
             f.write(src)
         extra = ml.sources(m, folder)
-        inc = ["-I", folder, "-I", ml.STMLIB_ROOT, "-DTEST"] if m.get("stmlib") else []   # its own tree too
+        inc = ml.includes(m, folder)
         if o.dir and m.get("kind") == "faust":      # its class names the architecture from the firmware's folders, two up
             inc += ["-I", os.path.join(ml.MODULES_DIR, ml.module_ids()[0])]
         cc = subprocess.run(["c++", "-std=c++17", "-O2", "-Wall", "-Wno-unused-function", "-I", root, "-I", ml.MODULES_DIR]
