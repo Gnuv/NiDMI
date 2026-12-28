@@ -36,7 +36,7 @@ class Sender {
     int64_t at = tagUs + _base() + delayUs;
     if (at < _last) at = _last;
     _last = at;
-    if (at < arrivalUs) _missed++;
+    if (delayUs && at < arrivalUs) _missed++;
     _seen = arrivalUs;
     return at;
   }
