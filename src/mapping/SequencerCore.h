@@ -14,7 +14,7 @@
 
 namespace Sequencer {
 
-constexpr uint8_t  STEPS_MAX = 64, PLACES_MAX = 16, HITS_MAX = 4, NAME_MAX = 32;
+constexpr uint8_t  STEPS_MAX = 64, PLACES_MAX = 16, HITS_MAX = 4;
 constexpr uint16_t STEP = 960;                         // a step, in the units of a hit's times
 
 struct Hit { uint8_t note, vel; uint16_t at, len; };   // `at`, `len`: 960 = one step
