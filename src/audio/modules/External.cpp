@@ -521,12 +521,12 @@ void idsOf(const String& params, std::vector<String>& ids, bool shelfOnly) {
     }
   }
 }
-std::vector<String> named() {
+std::vector<String> named(bool shelfOnly = true) {
   std::vector<String> ids;
   const int n = Cues::nombre();
   for (int i = 0; i < n; i++) {
     Cues::Cue c;
-    if (Cues::lire(i, c)) idsOf(c.params, ids, true);
+    if (Cues::lire(i, c)) idsOf(c.params, ids, shelfOnly);
   }
   return ids;
 }
@@ -910,13 +910,13 @@ bool readNext(bool namedOnly) {
   if (!SdCard::mounted()) { toRead.clear(); return false; }
   if (toRead.empty()) return false;
   size_t at = 0;
-  bool named = false;
+  bool first = false;
   {
-    const std::vector<String> want = wanted();
-    for (size_t i = 0; i < toRead.size() && !named; i++)
-      for (const String& id : want) if (toRead[i].file == id + ".external") { at = i; named = true; break; }
+    const std::vector<String> want = named(false);      // of all its cues, known to the shelf or not
+    for (size_t i = 0; i < toRead.size() && !first; i++)
+      for (const String& id : want) if (toRead[i].file == id + ".external") { at = i; first = true; break; }
   }
-  if (namedOnly && !named) return false;
+  if (namedOnly && !first) return false;
   const Entry f = toRead[at];
   toRead.erase(toRead.begin() + at);
   vTaskDelay(1);
@@ -946,7 +946,7 @@ bool readNext(bool namedOnly) {
     shelf.push_back(x);
   }
   readCount++;
-  if (named && !namedOnly) follow();                // the composition was opened since the scan
+  if (first && !namedOnly) follow();                // the composition was opened since the scan
   return true;
 }
 }  // namespace
