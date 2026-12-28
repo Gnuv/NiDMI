@@ -69,16 +69,17 @@ void bench(void*) {
   ME::Sortie* out = new ME::Sortie[ME::MAX_SORTIES]; Hit h[HITS_MAX]; Walk walk1, walk2; uint32_t at = 1000;
   const uint32_t seed = seedOf("melody", 6, 0);
   if (g_load) {                                       // each sequencer: a step every 50 ms, its notes ended 30 ms later, each from its own wake
-    TickType_t next = xTaskGetTickCount(); uint64_t spent = 0; uint32_t worst = 0, steps = 0, longest = 0;
+    TickType_t next = xTaskGetTickCount(); uint64_t spent = 0; uint32_t worst = 0, steps = 0, longest = 0, played = 0;
+    for (auto& e : w->own) e.reinitialiser();
     for (int i = 0; i < g_load; i++) { w->many[i] = g_way == 2 ? w->sixteen : w->one; w->many[i].due = 0; w->many[i].channel = i + 1; }
     while (steps < (uint32_t)g_seconds * 20) {
       uint32_t c = 0; at += 50;
       for (int half = 0; half < 2; half++) {
         for (int i = 0; i < g_load; i++) {
           const uint32_t a = ESP.getCycleCount();
-          if (g_way) sink = sink + w->many[i].turn(w->step, seed, at + half * 30, out);
-          else if (!half) { sink = sink + play(w->step, seed, steps, h); ME::Evenement e; e.type = ME::Evenement::Tick; e.instant = at; bool taken; sink = sink + ME::executer(w->read, e, out, ME::MAX_SORTIES, taken, &w->own[i], 1, true); }
-          else if (!i) sink = sink + ME::battreDifferes(at + 30, out, ME::MAX_SORTIES, true);     // every end due, in one go
+          if (g_way) played += w->many[i].turn(w->step, seed, at + half * 30, out);
+          else if (!half) { sink = sink + play(w->step, seed, steps, h); ME::Evenement e; e.type = ME::Evenement::Tick; e.instant = at; bool taken; played += ME::executer(w->read, e, out, ME::MAX_SORTIES, taken, &w->own[i], 1, true); }
+          else if (!i) played += ME::battreDifferes(at + 30, out, ME::MAX_SORTIES, true);     // every end due, in one go
           const uint32_t one = ESP.getCycleCount() - a; c += one; longest = std::max(longest, one);
         }
         vTaskDelayUntil(&next, pdMS_TO_TICKS(half ? 20 : 30));
@@ -87,7 +88,7 @@ void bench(void*) {
     }
     answer = String("{\"state\":\"done\",\"mhz\":") + getCpuFrequencyMhz() + ",\"load\":" + g_load + ",\"steps\":" + steps
            + ",\"us_per_round\":" + String((double)spent / steps / getCpuFrequencyMhz(), 1) + ",\"worst_us\":" + worst / getCpuFrequencyMhz()
-           + ",\"core0_percent\":" + String((double)spent / getCpuFrequencyMhz() / (g_seconds * 1e6) * 100, 3) + ",\"one_worst_us\":" + longest / getCpuFrequencyMhz() + "}";
+           + ",\"core0_percent\":" + String((double)spent / getCpuFrequencyMhz() / (g_seconds * 1e6) * 100, 3) + ",\"messages\":" + played + ",\"one_worst_us\":" + longest / getCpuFrequencyMhz() + "}";
   } else {
     answer = String("{\"state\":\"done\",\"mhz\":") + getCpuFrequencyMhz() + ",\"core\":" + xPortGetCoreID();
     piece("nothing", [&](int) {});
