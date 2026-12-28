@@ -33,6 +33,28 @@ constexpr uint8_t HELD_MAX = 14;
 static uint32_t g_heldSaid = 0;
 static uint8_t  g_heldAge = 0;
 
+/* THE SEQUENCERS OF THE SCRIPTS: where each is, told ten times a second at most to the pages that show one (SEQUENCERS:1). Written
+ * under the scripts' lock, read by the loop: `fresh` comes last. */
+struct StepAt { uint32_t step; uint8_t link, index, place; volatile bool fresh; };
+constexpr uint8_t STEPS_AT = 12;
+static StepAt g_steps[STEPS_AT] = {};
+void noteStep(uint8_t link, uint8_t index, uint32_t step, uint8_t place) {
+  if (!nidmi_ws_abonne(NIDMI_ABO_SEQUENCERS)) return;
+  StepAt* to = nullptr;
+  for (StepAt& s : g_steps) { if (s.fresh && s.link == link && s.index == index) { to = &s; break; } if (!s.fresh && !to) to = &s; }
+  if (to) { to->step = step; to->link = link; to->index = index; to->place = place; to->fresh = true; }
+}
+static void pushSteps() {
+  char at[216];
+  int k = snprintf(at, sizeof at, "NIDMI_SEQ:");
+  const int empty = k;
+  for (StepAt& s : g_steps) if (s.fresh && k < (int)sizeof at - 28) {
+    s.fresh = false;
+    k += snprintf(at + k, sizeof at - k, "%s%u:%u:%lu:%u", k > empty ? "," : "", (unsigned)s.link, (unsigned)s.index, (unsigned long)s.step, (unsigned)s.place);
+  }
+  if (k > empty) nidmi_ws_pousser_aux_abonnes(NIDMI_ABO_SEQUENCERS, at);
+}
+
 void noterBroche(uint8_t gpio) {
   if (gpio < 32)      g_brochesBas.fetch_or(1u << gpio, std::memory_order_relaxed);
   else if (gpio < 64) g_brochesHaut.fetch_or(1u << (gpio - 32), std::memory_order_relaxed);
@@ -98,6 +120,7 @@ void publier(uint32_t maintenant) {
       nidmi_ws_pousser(pos);   // a full queue drops it: the next one comes in 100 ms
     }
   }
+  if (ecoute) pushSteps();
   /* WHERE THE NOTES ARE ON THEIR BLOCKS' SNAPSHOT FIELDS (SnapshotFieldCore.h), while they sound: the dots of the app's plane. */
   if (ecoute) {
     Instruments::Spot spot[12];

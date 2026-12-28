@@ -298,6 +298,10 @@ void onWsEvent(AsyncWebSocket *server, AsyncWebSocketClient *client, AwsEventTyp
             if (client) nidmi_ws_abonner(client->id(), NIDMI_ABO_HEALTH, message.substring(7) == "1");
             return;
         }
+        if (message.startsWith("SEQUENCERS:")) {          // this tab shows the faceplate of a sequencer
+            if (client) nidmi_ws_abonner(client->id(), NIDMI_ABO_SEQUENCERS, message.substring(11) == "1");
+            return;
+        }
         if (message.startsWith("PIN_MONITORING:")) {
             const bool oui = (message.substring(15) == "1");
             if (client) {

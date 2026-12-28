@@ -265,6 +265,10 @@ void playStep(const Rack& r, Sequence& q, const Evt& e, uint32_t now, Sortie* ou
     if (!q.markov) k = Sequencer::play(q.s, q.seed, step, hits);
     else if (Sequencer::reach(q.m, q.seed, q.walk, step, 256)) k = Sequencer::play(q.m, Sequencer::walk(q.m, q.seed, q.walk), hits);
     memcpy(q.origin, e.origine, sizeof q.origin);
+#ifndef NMS_BANC_HOTE
+    /* Lit on its faceplate, when a page shows it: which link (« map:2 »), which of its sequencers, where. */
+    if (!r.horsLigne && !memcmp(q.origin, "map:", 4)) for (uint8_t i = 0; i < r.n; i++) if (r.seq[i] == &q) Activite::noteStep((uint8_t)atoi(q.origin + 4), i, step, q.walk.at);
+#endif
     for (uint8_t i = 0; i < k; i++) {
         Waiting w;
         w.kind = Waiting::Open; w.note = hits[i].note; w.vel = hits[i].vel; w.channel = e.canal ? e.canal : 1; w.tag = g_tag;

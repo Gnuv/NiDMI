@@ -37,6 +37,7 @@ namespace Activite {
     MIDI_DIN = 1u << 5,   // the AMYboard's TRS (DinMidi, §348)
   };
   void noter(uint32_t sources);
-  void noterBroche(uint8_t gpio);        // pose aussi BROCHE
+  void noteStep(uint8_t link, uint8_t index, uint32_t step, uint8_t place);   // a script's sequencer: NIDMI_SEQ:<link>:<which>:<step>:<place>,…
+void noterBroche(uint8_t gpio);        // pose aussi BROCHE
   void publier(uint32_t maintenantMs);   // loopTask seulement
 }
