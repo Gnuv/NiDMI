@@ -925,6 +925,7 @@ struct Contexte {
     uint8_t seg    = 0;
     bool    horsLigne = false;   // cf. executer(..., horsLigne)
     uint32_t hash = 0;           // of the script's text; 0: not kept cut
+    bool    sequencers = true;   // false: the script, kept cut, names none
 };
 
 /* L'horloge de CE contexte. Une simulation et la carte vivante ne comptent pas
@@ -1570,6 +1571,7 @@ struct Cut {
     uint32_t hash, length, used;                            // of the text as given; the last time it served
     char*    text;                                          // cleaned
     uint16_t n;
+    bool     sequencers;                                    // one of its lines has one
     CutPipe  pipe[24];
 };
 constexpr int CUTS = 32;
@@ -1647,6 +1649,7 @@ const Cut* cutOf(const char* script) {
             p.mask = evenementsDeSource(source);
             sourceFilters(source, p.channel, p.number);
             p.sequencer = pipe.indexOf(".seq(") != -1;
+            c.sequencers |= p.sequencer;
         }
         if (sep == -1) break;
         from = sep + 1;
@@ -1754,6 +1757,7 @@ int MappingEngine::executer(const char* script, const Evenement& evt,
                 ctx.pipe = (uint8_t)pi;
                 ctx.horsLigne = horsLigne;
                 ctx.hash = cut ? cut->hash : 0;
+                ctx.sequencers = !cut || cut->sequencers;
 
                 int debut = (finSrc == -1) ? (int)pipe.length() + 1 : finSrc + 1;
                 uint8_t si = 0;
@@ -1809,6 +1813,7 @@ static int rejouerDepuis(const char* script, uint8_t pipeIdx, uint8_t segIdx,
     Evt e = evt;                      // copie MUTABLE : cf. evaluerSegment
     const Cut* const cut = cutOf(script);
     const uint32_t hash = cut ? cut->hash : 0;
+    const bool sequencers = !cut || cut->sequencers;
     /* -1: the line's text did not come (no memory for a String): the caller tries again at the next turn. Forgotten,
      * it was the note-off of a del() or a makenote(). */
     auto replay = [&](const String& pipe) {
@@ -1821,7 +1826,7 @@ static int rejouerDepuis(const char* script, uint8_t pipeIdx, uint8_t segIdx,
         Contexte ctx;
         ctx.script = script; ctx.etats = etats; ctx.nEtats = nEtats; ctx.pipe = pipeIdx;
         ctx.horsLigne = horsLigne;   // un del() qui en rejoue un autre y reste
-        ctx.hash = hash;
+        ctx.hash = hash; ctx.sequencers = sequencers;
         while (debut <= (int)pipe.length()) {
             const int fin = prochainSep(pipe, debut, ':');
             if (si > segIdx) {                 // on ne rejoue que l'AVAL

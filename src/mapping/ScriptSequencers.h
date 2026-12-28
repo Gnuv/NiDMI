@@ -175,6 +175,7 @@ Rack* rackAt(const Etat* etats) { for (Rack* r = g_racks; r; r = r->next) if (r-
 
 /* The sequencers of the script that runs; null when it names none. A cue that arrived since: they start from the saved settings. */
 Rack* rackOf(const Contexte& c) {
+    if (!c.sequencers) return nullptr;                       // every s("a.b") comes here: its text is not searched again
     Etat* etats = c.etats && c.nEtats > 0 ? c.etats : g_etats;
     Rack* r = rackAt(etats);
     uint32_t cue = 0; int64_t startUs;
@@ -282,8 +283,9 @@ void sequence(const Contexte* c, Evt& e, Sortie* out, int max, int& n) {
 
 /* s("name.setting"): false when this script has no such sequencer, the common registry takes it. */
 bool turnSetting(const Contexte* c, const String& name, float value) {
+    if (!c || !c->sequencers || !c->script || g_closing) return false;
     const int dot = name.lastIndexOf('.');
-    if (dot < 1 || !c || !c->script || g_closing) return false;
+    if (dot < 1) return false;
     Rack* r = rackOf(*c);
     bool mine = false;
     for (int i = 0; r && i < r->n; i++) {
