@@ -57,6 +57,14 @@ int64_t gridBeginsUs(int64_t localUs);
  * or its next beat is not beaten yet, or it was heard too late to be a beat (CUECAST_SPEC §7.4). */
 bool nextTap(int64_t afterLocalUs, int64_t nowLocalUs, Grid& out);
 
+/* Which clock, and how well it is followed: said to the server (the beacon, the grouped GO's answers). */
+struct Quality { uint32_t session = 0, spreadUs = 0, residualUs = 0, lost = 0, received = 0; };
+Quality quality();
+/* A DATED ORDER in local time (MESURES §528): `at` µs of the master `session` (0: not said), given `inUs`
+ * ahead (-1: not said). This card follows that master: its date. Another, or none: the date means nothing
+ * here (it could be hours away) — after `inUs`, or at once. */
+int64_t dueLocalUs(int64_t at, uint32_t session, int64_t inUs);
+
 /* GET /api/sync */
 String statusJson();
 

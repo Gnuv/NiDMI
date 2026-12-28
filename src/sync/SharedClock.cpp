@@ -1,4 +1,5 @@
 #include "SharedClock.h"
+#include "GroupGo.h"
 #include <atomic>
 #include <math.h>
 #include <string.h>
@@ -177,6 +178,22 @@ int64_t toLocalUs(int64_t master) {
     return cuecast_local_time(g_f, master);
 }
 
+Quality quality() {
+    Quality q;
+    if (!g_f) return q;
+    cuecast_stats s;
+    { Lock l; cuecast_stats_get(g_f, &s); }
+    q.session = s.session; q.spreadUs = (uint32_t)s.spread_us; q.residualUs = (uint32_t)s.residual_us;
+    q.lost = s.lost; q.received = s.received;
+    return q;
+}
+
+int64_t dueLocalUs(int64_t at, uint32_t session, int64_t inUs) {
+    const State st = state();
+    if ((st == State::Locked || st == State::Holdover) && (!session || quality().session == session)) return toLocalUs(at);
+    return esp_timer_get_time() + (inUs < 0 ? 0 : inUs > 10000000 ? 10000000 : inUs);
+}
+
 int64_t masterNowUs() { return toMasterUs(esp_timer_get_time()); }
 
 bool masterRules(int64_t local) {
@@ -236,7 +253,7 @@ String statusJson() {
         hasForm = cuecast_form_at(g_f, master, &fm);
         rule = rules(now);
     }
-    char buf[700];
+    char buf[860];
     int n = snprintf(buf, sizeof buf,
         "{\"protocol\":\"cuecast\",\"state\":\"%s\",\"port\":%u,\"session\":\"%08x\",\"generation\":%u,"
         "\"priority\":%u,\"received\":%u,\"lost\":%u,\"rejected\":%u,\"last_ms\":%lld,\"seconds\":%d,"
@@ -265,7 +282,7 @@ String statusJson() {
     wifi_ps_type_t ps;
     const char* sleep = esp_wifi_get_ps(&ps) != ESP_OK ? "off"
                       : ps == WIFI_PS_NONE ? "none" : ps == WIFI_PS_MIN_MODEM ? "min_modem" : "max_modem";
-    snprintf(buf + n, sizeof buf - n, ",\"wifi_sleep\":\"%s\"}", sleep);
+    snprintf(buf + n, sizeof buf - n, ",\"wifi_sleep\":\"%s\",\"group\":%s}", sleep, GroupGo::statusJson().c_str());
     return String(buf);
 }
 

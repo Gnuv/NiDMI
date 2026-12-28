@@ -1,4 +1,6 @@
 #include "CardBeacon.h"
+#include "GroupGo.h"
+#include "SharedClock.h"
 #include <atomic>
 #include <string.h>
 #include <esp_timer.h>
@@ -46,7 +48,7 @@
  *   v, chip, fw, variant, board, app, webapp, sd, name (the instrument), num (its device number, 0: none),
  *   num_ip (its fixed IP: dhcp, unchecked, checking, fixed, fallback), compo, compo_name,
  *   up (ms since boot), period (ms), heap {free, block, min}, psram, audio {started, underruns,
- *   underruns_writes}, transport {playing, pause, cue, count, armed}, locked, pages, why
+ *   underruns_writes}, clock {state 0-3, session, spread_us, lost} (§528), transport {playing, pause, cue, count, armed}, locked, pages, why
  *   ("call" the first answer, "period", "change").
  *
  * Three parts, each alone on its data:
@@ -58,7 +60,7 @@ namespace {
 
 constexpr uint8_t VERSION = 1;
 constexpr int MAX_CALLERS = 4;
-constexpr size_t TEXT_MAX = 768;
+constexpr size_t TEXT_MAX = 1024;
 constexpr uint32_t MIN_PERIOD_MS = 500, MAX_PERIOD_MS = 60000;
 constexpr uint32_t CHANGE_GAP_MS = 250;   // a change is said at once, but not more than 4 times a second
 constexpr uint32_t WATCH_MS = 100;        // how often the loop looks for a change
@@ -87,7 +89,9 @@ uint32_t g_lastSendMs = 0, g_lastWatchMs = 0;
 uint32_t g_signature = 0;
 
 /* ── lwIP's thread ───────────────────────────────────────────────────────── */
-void onRecv(void*, udp_pcb*, pbuf* p, const ip_addr_t* from, u16_t) {
+void onRecv(void*, udp_pcb* pcb, pbuf* p, const ip_addr_t* from, u16_t fromPort) {
+    const int64_t arrival = esp_timer_get_time();   // first: a grouped GO's arrival is a measure (GroupGo)
+    if (from && IP_IS_V4(from) && GroupGo::receive(pcb, p, ip_2_ip4(from)->addr, fromPort, arrival)) { pbuf_free(p); return; }
     uint8_t b[16];
     if (from && p->tot_len >= sizeof b && pbuf_copy_partial(p, b, sizeof b, 0) == sizeof b &&
         memcmp(b, "NWHO", 4) == 0 && b[4] == VERSION) {
@@ -175,12 +179,14 @@ uint32_t signature() {
     mix(Repertoire::numeroOuvert());
     mix(Compo::revision());          // what the composition is (§479): the Conducteur shows what the card holds
     mix(nidmi_ws_pages());
+    mix((uint32_t)SharedClock::state()); mix(SharedClock::quality().session);   // the clock it follows (§528)
     mix(Instrument::number());       // its device number (§482)
     return h;
 }
 
 void build(const char* why, uint32_t periodMs) {
     const AudioEngine::Metriques m = AudioEngine::metriques();
+    const SharedClock::Quality q = SharedClock::quality();
     memcpy(g_text, "NCRD", 4);
     g_text[4] = (char)VERSION;
     char* o = g_text + 5;
@@ -191,6 +197,7 @@ void build(const char* why, uint32_t periodMs) {
         "\"heap\":{\"free\":%u,\"block\":%u,\"min\":%u},\"psram\":%u,"
         "\"audio\":{\"started\":%s,\"underruns\":%lu,\"underruns_writes\":%lu},"
         "\"transport\":{\"playing\":%s,\"pause\":%s,\"cue\":%d,\"count\":%d,\"armed\":%d},"
+        "\"clock\":{\"state\":%d,\"session\":\"%08x\",\"spread_us\":%u,\"lost\":%u},"
         "\"locked\":%s,\"pages\":%u,\"why\":\"%s\"}",
         chipId(), NIDMI_FW_VERSION, NIDMI_FW_VARIANT, Board::NAME, WebApp::appVersion(),
         WebApp::stateName(), SdCard::state(), Repertoire::jsonDe(Instrument::nom()).c_str(), (unsigned)Instrument::number(), FixedIp::state(),
@@ -200,6 +207,7 @@ void build(const char* why, uint32_t periodMs) {
         m.demarre ? "true" : "false", (unsigned long)m.sousAlimentations, (unsigned long)m.retardsEcritures,
         Cues::enLecture() ? "true" : "false", Cues::enPause() ? "true" : "false",
         Cues::indexCourant(), Cues::nombre(), Cues::armee(),
+        (int)SharedClock::state(), (unsigned)q.session, (unsigned)q.spreadUs, (unsigned)q.lost,
         Live::verrouille() ? "true" : "false", (unsigned)nidmi_ws_pages(), why);
     if (n < 0 || (size_t)n >= room) n = 0;   // never a cut JSON: nothing rather than a lie
     g_len = n ? 5 + (size_t)n : 0;

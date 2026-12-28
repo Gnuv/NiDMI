@@ -102,6 +102,15 @@ static String alsoFromCue(AsyncWebServerRequest* r, std::initializer_list<const 
   return keys;
 }
 
+/* `at=` of a dated GO, in local time. `clock=`: the session (hex) of the master that dates; `in=`: how far ahead
+ * it was given, µs — what a card that does not follow THAT master goes by (MESURES §528). */
+static int64_t datedLocalUs(AsyncWebServerRequest* request) {
+    auto text = [&](const char* k) { return request->hasParam(k, true) ? request->getParam(k, true)->value() : String(); };
+    const String in = text("in");
+    return SharedClock::dueLocalUs(strtoll(text("at").c_str(), nullptr, 10), (uint32_t)strtoul(text("clock").c_str(), nullptr, 16),
+                                   in.length() ? strtoll(in.c_str(), nullptr, 10) : -1);
+}
+
 void setupAudioAPI(AsyncWebServer& server) {
 
     server.on("/api/audio/status", HTTP_GET, [](AsyncWebServerRequest *request){
@@ -988,10 +997,7 @@ void setupAudioAPI(AsyncWebServer& server) {
     server.on("/api/cues/go", HTTP_POST, [](AsyncWebServerRequest *request){
         /* `at=<µs>`: dated, as goto's (PROPOSITION_HORLOGE.md §6.4). */
         if (request->hasParam("at", true)) {
-            const int64_t at = strtoll(request->getParam("at", true)->value().c_str(), nullptr, 10);
-            const SharedClock::State st = SharedClock::state();
-            const bool follows = st == SharedClock::State::Locked || st == SharedClock::State::Holdover;
-            Cues::gotoAt(-1, false, follows ? SharedClock::toLocalUs(at) : esp_timer_get_time());
+            Cues::gotoAt(-1, false, datedLocalUs(request));
         }
         else Cues::suivant();
         request->send(200, "application/json", String("{\"status\":\"ok\",\"index\":") + Cues::indexCourant()
@@ -1017,10 +1023,7 @@ void setupAudioAPI(AsyncWebServer& server) {
            that follows the master does it at the same instant, whatever the network took. A card
            that follows none does it at once. Done by the sequencer's loop, never here. */
         if (request->hasParam("at", true)) {
-            const int64_t at = strtoll(request->getParam("at", true)->value().c_str(), nullptr, 10);
-            const SharedClock::State st = SharedClock::state();
-            const bool follows = st == SharedClock::State::Locked || st == SharedClock::State::Holdover;
-            ok = Cues::gotoAt(i, play, follows ? SharedClock::toLocalUs(at) : esp_timer_get_time());
+            ok = Cues::gotoAt(i, play, datedLocalUs(request));
         }
         else if (play && !Cues::enLecture()) { ok = Cues::placeHead(i); if (ok) Cues::demarrer(); }
         else ok = held ? Cues::go(i) : Cues::aller(i);

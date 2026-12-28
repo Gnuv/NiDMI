@@ -51,7 +51,8 @@
 #include "diag/HeapTrough.h"
 #include "mapping/VocabulaireEmbarque.h"
 #include "sync/SharedClock.h"
-#include "sync/CardBeacon.h"           // what the park shows, said to the servers that call (§477)
+#include "sync/CardBeacon.h"
+#include "sync/GroupGo.h"           // what the park shows, said to the servers that call (§477)
 #if defined(NIDMI_USB_MIDI_SUPPORTED) && NIDMI_USB_MIDI_ENABLED_AT_COMPILE_TIME
 #include <esp32-hal-tinyusb.h>
 #endif
@@ -2306,6 +2307,7 @@ void nidmi_loop() {
     static uint32_t beaconAsked = 0;
     if (!beaconOpen && millis() > 3000 && millis() - beaconAsked > 1000) { beaconAsked = millis(); beaconOpen = CardBeacon::begin(); }
     if (upkeep) CardBeacon::service();
+    if (beaconOpen) GroupGo::service();   // every turn: a dated click is due to the millisecond (§528)
     nidmi_section("hors boucle");
 
     /* LA BOUCLE DORT A CHAQUE TOUR (MESURES §170 ; elle cedait la main depuis

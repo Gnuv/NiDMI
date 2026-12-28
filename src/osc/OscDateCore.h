@@ -19,6 +19,11 @@ inline int64_t timetagUs(const uint8_t* p) {
   return (int64_t)(v >> 32) * 1000000 + (int64_t)(((v & 0xffffffffu) * 1000000) >> 32);
 }
 
+/* A DATE ON THE SHARED CLOCK (MESURES §528): the seconds of a wall clock are past 3.9 billion (NTP, from 1900); a
+ * Cuecast master's time counts from its start. Below 2^31 s, the timetag IS the master's time: the server dates
+ * ahead, and every follower plays the message at that instant — no estimate, no delay added. */
+inline bool onSharedClock(int64_t tagUs) { return tagUs > 0 && tagUs < (int64_t)2147483648LL * 1000000; }
+
 class Sender {
  public:
   static constexpr int64_t WINDOW = 10000000;    // the smallest is taken over one to two of these: clocks drift

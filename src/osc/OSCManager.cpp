@@ -5,6 +5,7 @@
 #include <WiFi.h>
 #include "../server/ServerCore.h"   // LectureRadio : lire le WiFi sans courir apres une transition
 #include "OscDateCore.h"
+#include "../sync/SharedClock.h"
 #include <esp_heap_caps.h>
 #include <esp_timer.h>
 #include <new>
@@ -292,14 +293,15 @@ bool OSCManager::sendOSCMessage(OSCMessage& msg) {
  * erreurs se disent encore. */
 namespace {
 constexpr int PACKET = 1472, HELD_BYTES = 240, HELD = 64;      // an Ethernet frame's; a message kept; how many wait
-struct Held { int64_t at; uint16_t n; uint8_t bytes[HELD_BYTES]; };
+struct Held { int64_t at; bool clock; uint16_t n; uint8_t bytes[HELD_BYTES]; };
 struct Dated { uint32_t ip; uint16_t port; OscDate::Sender core; };
 uint8_t* g_packet = nullptr;                                   // these three in PSRAM: the loop alone touches them
 Held*    g_held = nullptr;
 Dated*   g_senders = nullptr;
 constexpr int SENDERS = 4;
 uint8_t  g_order[HELD]; int g_waiting = 0;                     // the places of g_held, by date
-volatile uint32_t g_delayMs = 0, g_datedN = 0, g_undatedN = 0, g_crowded = 0;
+volatile uint32_t g_delayMs = 0, g_datedN = 0, g_undatedN = 0, g_crowded = 0, g_clockN = 0;
+bool g_onClock = false;                                        // the bundle being read is dated by the shared clock
 Dated* volatile g_lastSender = nullptr;
 
 bool ready() {
@@ -330,7 +332,7 @@ void OSCManager::setDelay(uint32_t ms) { g_delayMs = ms > 200 ? 200 : ms; }
 uint32_t OSCManager::delayMs() { return g_delayMs; }
 String OSCManager::timingJson() {
     String j = "{\"delay_ms\":" + String(g_delayMs) + ",\"dated\":" + String(g_datedN) + ",\"undated\":" + String(g_undatedN)
-             + ",\"crowded\":" + String(g_crowded);
+             + ",\"on_clock\":" + String(g_clockN) + ",\"crowded\":" + String(g_crowded);
     if (Dated* s = g_lastSender)
         j += ",\"last\":" + String(s->core.kept()) + ",\"jitter_p95_ms\":" + String(s->core.spreadMs(0.95f), 1)
            + ",\"jitter_max_ms\":" + String(s->core.spreadMs(1.0f), 1) + ",\"missed\":" + String(s->core.missed());
@@ -364,7 +366,13 @@ void OSCManager::_packet(uint8_t* p, int n, int64_t atUs, int depth) {
         if (depth > 3) return;
         const int64_t tag = OscDate::timetagUs(p + 8), now = esp_timer_get_time();
         int64_t at = atUs;
-        if (tag >= 0 && depth == 0) {
+        g_onClock = depth ? g_onClock : OscDate::onSharedClock(tag);
+        if (depth == 0 && g_onClock) {
+            const SharedClock::State st = SharedClock::state();
+            at = st == SharedClock::State::Locked || st == SharedClock::State::Holdover ? SharedClock::toLocalUs(tag) : 0;
+            if (at > now + 10000000) at = 0;         // another master's date: at once, never hours later
+            g_clockN = g_clockN + 1;
+        } else if (tag >= 0 && depth == 0) {
             Dated& s = senderOf((uint32_t)udp.remoteIP(), udp.remotePort());
             at = s.core.due(tag, now, (int64_t)g_delayMs * 1000);
             g_lastSender = &s;
@@ -380,7 +388,13 @@ void OSCManager::_packet(uint8_t* p, int n, int64_t atUs, int depth) {
         }
         return;
     }
-    if (depth == 0) g_undatedN = g_undatedN + 1;
+    if (depth == 0) { g_undatedN = g_undatedN + 1; g_onClock = false; }
+    if (n >= 16 && !memcmp(p, "/nidmi/cancel\0\0\0", 16)) {   // the server's STOP: what it dated and is not due yet
+        int kept = 0;
+        for (int i = 0; i < g_waiting; i++) if (!g_held[g_order[i]].clock) g_order[kept++] = g_order[i];
+        g_waiting = kept;
+        return;
+    }
     if (atUs <= esp_timer_get_time() || n > HELD_BYTES) { _message(p, n); return; }
     if (g_waiting == HELD) {                       // full: the first to come leaves early — never lost
         const int first = g_order[0];
@@ -394,7 +408,7 @@ void OSCManager::_packet(uint8_t* p, int n, int64_t atUs, int depth) {
     int place = 0;
     while (used[place]) place++;
     Held& h = g_held[place];
-    h.at = atUs; h.n = (uint16_t)n; memcpy(h.bytes, p, n);
+    h.at = atUs; h.clock = g_onClock; h.n = (uint16_t)n; memcpy(h.bytes, p, n);
     int i = g_waiting++;
     for (; i > 0 && g_held[g_order[i - 1]].at > atUs; i--) g_order[i] = g_order[i - 1];   // equal dates: the order they came
     g_order[i] = (uint8_t)place;
