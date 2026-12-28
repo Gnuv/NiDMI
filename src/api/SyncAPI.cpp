@@ -1,6 +1,9 @@
 #include "APICommon.h"
 #include "../sync/SharedClock.h"
 #include "../sync/CardBeacon.h"
+#include "../audio/AudioEngine.h"
+#include "../audio/I2sOut.h"
+#include "../osc/OSCManager.h"
 
 /* The shared clock (nidmi PROPOSITION_HORLOGE.md): what this card estimates of the master's time.
  *
@@ -12,6 +15,15 @@
 void setupSyncAPI(AsyncWebServer& server) {
     server.on("/api/sync", HTTP_GET, [](AsyncWebServerRequest *request){
         request->send(200, "application/json", SharedClock::statusJson());
+    });
+    /* WHERE THE LATENCY IS (MESURES §527): the output's, the dated OSC's and how unevenly it comes, the lead the sound
+     * takes on the clock. Read when the page Latence is shown or asks again, never polled. */
+    server.on("/api/latency", HTTP_GET, [](AsyncWebServerRequest *request){
+        request->send(200, "application/json",
+            "{\"output_ms\":" + String(I2sOut::latencyMs()) + ",\"wanted_ms\":" + String(AudioEngine::latencyWanted())
+            + ",\"block_ms\":" + String(120000.0f / I2sOut::sampleRate(), 2) + ",\"starved\":" + String(AudioEngine::starved())
+            + ",\"sync\":" + (AudioEngine::clockLeadUs() ? "true" : "false") + ",\"clock\":" + String((int)SharedClock::state())
+            + ",\"osc\":" + OSCManager::timingJson() + "}");
     });
     /* The card's beacon (MESURES §477): the servers that call it, and what it sent. Read only. */
     server.on("/api/beacon", HTTP_GET, [](AsyncWebServerRequest *request){

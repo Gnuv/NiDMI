@@ -21,7 +21,8 @@ bool begin();
 // Writes FRAMES interleaved stereo frames; blocks until the DMA takes them.
 void write(const int16_t* interleaved, size_t frames);
 void end();
-/* THE LATENCY (MESURES §526): how much sound waits in the DMA — 30 ms (the default), 20, 15 or 10. Longer, it
+/* THE LATENCY (MESURES §526): how much sound waits in the DMA — 30 ms (the default), 20, 15 or 10, or 60 for a piece
+ * nobody plays live. Longer, it
  * covers what holds the audio task up; shorter, a note is heard sooner. validLatency: the one a value means.
  * setLatency counts at the next begin() or reopen(); reopen() closes and opens the output again, clocks kept,
  * with nobody in write(). false: no output any more. */

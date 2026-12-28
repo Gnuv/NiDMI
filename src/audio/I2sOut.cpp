@@ -20,7 +20,7 @@ namespace I2sOut {
 namespace {
 constexpr uint32_t DMA_FRAMES = 120;
 uint32_t descriptors = 12;                   // what is open, or what begin() will open
-uint32_t descFor(uint32_t ms) { return ms <= 10 ? 4 : ms <= 15 ? 6 : ms <= 20 ? 8 : 12; }
+uint32_t descFor(uint32_t ms) { return ms <= 10 ? 4 : ms <= 15 ? 6 : ms <= 20 ? 8 : ms <= 30 ? 12 : 24; }
 }
 uint32_t validLatency(uint32_t ms) { return descFor(ms) * 5 / 2; }
 uint32_t latencyMs() { return descriptors * 5 / 2; }

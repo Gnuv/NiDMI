@@ -1552,6 +1552,7 @@ volatile uint32_t loopTurnMs = 0, fadesHurried = 0;
 constexpr uint8_t STAND_ASIDE_MS = 12;
 volatile uint8_t standAsideMs = 0;
 volatile uint32_t latencyAsked = 30;           // ms of sound in the DMA (setLatency)
+volatile bool clockLead = false;               // the sound on the clock (setClockLead)
 volatile bool parkAsked = false, parked = false;   // the output is being opened again (serviceLatency)
 static bool _hurryLeaving() {
   for (uint8_t s = 0; s < CUE_SLOTS; s++) {
@@ -2039,6 +2040,8 @@ static void _probeDma() {
  * nothing sounds and no cue plays — never under a sound. The audio task stands aside meanwhile: nobody is in write(). */
 void setLatency(uint32_t ms) { latencyAsked = I2sOut::validLatency(ms); }
 uint32_t latencyWanted() { return latencyAsked; }
+void setClockLead(bool on) { clockLead = on; }
+int64_t clockLeadUs() { return clockLead ? (int64_t)I2sOut::latencyMs() * 1000 + 500000LL * FRAMES / SAMPLE_RATE : 0; }   // … and half a block
 uint32_t starved() { return dmaStarved; }
 uint32_t lateBlockMs() { return I2sOut::latencyMs() * 2 / 3; }
 void serviceLatency(bool cuePlays) {
@@ -2118,7 +2121,9 @@ bool ensureStarted() {
   // en amont : ne jamais SONDER GPIO1 (le BCK) au boot. Voir NiDMI.cpp,
   // TOUCH_BOOT_DIAG, désormais à 0 par défaut. MESURES.md §19, CORRECTIFS_AMONT §10.
 
-  if (!I2sOut::begin()) {
+  bool open = I2sOut::begin();
+  if (!open && latencyAsked > 30) { latencyAsked = 30; I2sOut::setLatency(30); open = I2sOut::begin(); }   // no room for 60 ms
+  if (!open) {
     Serial.println("[audio] l'I2S ne s'ouvre pas — le reste du boitier continue");
     vQueueDelete(evenements); evenements = nullptr;
     return false;

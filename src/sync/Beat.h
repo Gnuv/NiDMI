@@ -22,6 +22,8 @@ struct Grid {
 };
 
 bool grid(int64_t nowLocalUs, Grid& out);
+/* The same, the MASTER's grid heard `leadUs` early (what plays on it sounds on the beat); the card's own as it is. */
+bool gridAhead(int64_t nowLocalUs, int64_t leadUs, Grid& out);
 
 /* The conductor's next beat strictly after afterLocalUs (CUECAST_SPEC §7): its local time, its bar
  * and its beat (from 0); num 0 = a free tactus, `bar` is then the beat's number. False when the

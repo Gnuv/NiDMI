@@ -31,10 +31,13 @@
 #include <esp_timer.h>
 #include "../sync/SharedClock.h"
 #include "CueStore.h"
+#include "../audio/AudioEngine.h"
 static int64_t clockNowUs(uint32_t) { return esp_timer_get_time(); }
-static int64_t clockMasterUs(int64_t localUs) { return SharedClock::toMasterUs(localUs); }
-static int64_t clockLocalUs(int64_t masterUs) { return SharedClock::toLocalUs(masterUs); }
-static bool clockGrid(int64_t nowUs, Beat::Grid& g) { return Beat::grid(nowUs, g); }
+/* The master's clock and grid are read AHEAD by what the output takes, when the composition asks that the SOUND fall on
+ * the time (AudioEngine::clockLeadUs, §527). The card's own grid is not: its cue starts with it. */
+static int64_t clockMasterUs(int64_t localUs) { return SharedClock::toMasterUs(localUs + AudioEngine::clockLeadUs()); }
+static int64_t clockLocalUs(int64_t masterUs) { return SharedClock::toLocalUs(masterUs) - AudioEngine::clockLeadUs(); }
+static bool clockGrid(int64_t nowUs, Beat::Grid& g) { return Beat::gridAhead(nowUs, AudioEngine::clockLeadUs(), g); }
 static bool clockTap(int64_t afterUs, int64_t nowUs, Beat::Tap& t) { return Beat::nextTap(afterUs, nowUs, t); }
 static bool clockForm(uint32_t& seq, int& value, uint32_t& atMs) { return Cues::formEvent(seq, value, atMs); }
 #else

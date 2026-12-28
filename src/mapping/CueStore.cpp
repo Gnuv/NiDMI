@@ -6,6 +6,7 @@
 #include "../midi/MidiRouter.h"
 #include "../Globals.h"
 #include "../audio/AudioEngine.h"
+#include "../osc/OSCManager.h"     // the dated OSC's delay (§527)
 #include "../audio/SfzStore.h"
 #include "../audio/SampleStore.h"
 #include "../audio/Effects.h"      // the low-pass and the reverb (§210)
@@ -122,7 +123,7 @@ constexpr uint32_t PENDING_MAX_MS = 3000;
 /* For the externals (External::wanted), which never take the sequencer's lock. */
 volatile int _prepared[3] = {-1, -1, -1};
 bool     _datedPlay = false;
-int64_t  _datedAtUs = 0;
+int64_t  _datedAtUs = 0, _datedSetUs = 0;
 
 // Decoupe "a|b|c" sans allouer de tableau : on avance de separateur en
 // separateur. Retourne le champ n (vide si absent).
@@ -858,26 +859,29 @@ std::shared_ptr<char> _texteCourant(size_t& n, uint32_t* generation = nullptr) {
   xSemaphoreGive(_verrouTexte);
   return t;
 }
+uint32_t _headValue(const char* d, size_t n, const char* key, uint32_t none) {
+  const size_t k = strlen(key);
+  for (size_t i = 0; d && i < n && d[i] == '#'; i++) {
+    if (n - i > k && !memcmp(d + i, key, k)) {
+      uint32_t v = 0;
+      for (i += k; i < n && d[i] >= '0' && d[i] <= '9' && v < 10000; i++) v = v * 10 + (d[i] - '0');
+      return v;
+    }
+    while (i < n && d[i] != '\n') i++;
+  }
+  return none;
+}
 void _adopterTexte(std::shared_ptr<char> t, size_t n) {
   xSemaphoreTake(_verrouTexte, portMAX_DELAY);
   _texte = t;
   _octets = n;
   _generationTexte++;
   xSemaphoreGive(_verrouTexte);
-  /* The composition's output latency (§526): `# latency=<ms>` among the comments at the head; absent, the default. */
-  uint32_t ms = 30;
-  static const char KEY[] = "# latency=";
-  const char* d = t.get();
-  for (size_t i = 0; d && i < n && d[i] == '#';) {
-    if (n - i > sizeof KEY && !memcmp(d + i, KEY, sizeof KEY - 1)) {
-      ms = 0;
-      for (size_t k = i + sizeof KEY - 1; k < n && d[k] >= '0' && d[k] <= '9' && ms < 1000; k++) ms = ms * 10 + (d[k] - '0');
-      break;
-    }
-    while (i < n && d[i] != '\n') i++;
-    i++;
-  }
-  AudioEngine::setLatency(ms);
+  /* The composition's latencies, among the comments at the head; absent, the default. `# latency=<ms>`: the output's
+   * (§526). `# osc=<ms>`: the dated OSC's; `# sync=1`: the sound on the clock (§527). */
+  AudioEngine::setLatency(_headValue(t.get(), n, "# latency=", 30));
+  OSCManager::setDelay(_headValue(t.get(), n, "# osc=", 0));
+  AudioEngine::setClockLead(_headValue(t.get(), n, "# sync=", 0) != 0);
 }
 std::shared_ptr<char> _tamponPsram(size_t n) {
   char* p = (char*)heap_caps_malloc(n ? n : 1, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
@@ -1513,14 +1517,16 @@ const char* lastApplied() { return lastSteps; }
 bool gotoAt(int index, bool play, int64_t dueLocalUs) {
   VerrouSeq verrou;
   if (index >= nombre() || index < -1) return false;
-  _datedTarget = index; _datedPlay = play; _datedAtUs = dueLocalUs;
+  _datedTarget = index; _datedPlay = play; _datedAtUs = dueLocalUs; _datedSetUs = esp_timer_get_time();
   return true;
 }
 static void _serveDated() {
   if (_datedTarget < -1) return;
   const int64_t nowUs = esp_timer_get_time();
-  if (nowUs < _datedAtUs) return;
-  const int target = _datedTarget; const bool play = _datedPlay; const int64_t due = _datedAtUs;
+  int64_t due = _datedAtUs - AudioEngine::clockLeadUs();   // §527: the SOUND falls on the date, if asked
+  if (due < _datedSetUs) due = _datedAtUs < _datedSetUs ? _datedAtUs : _datedSetUs;   // a GO for now: now
+  if (nowUs < due) return;
+  const int target = _datedTarget; const bool play = _datedPlay;
   _datedTarget = -2;
   const int64_t late = nowUs - due;
   Chronos::retardCue.noter((uint32_t)late);
@@ -1644,7 +1650,8 @@ int64_t servePulses(int64_t nowUs) {
   if (!Beat::grid(nowUs, g)) { g.bar0Us = s.t0; g.beatUs = s.beatUs; g.num = s.num; g.den = s.den; g.dotted = false; }
   int64_t next = INT64_MAX, last = 0;
   if (click) {
-    beats.follow(g.bar0Us, g.beatUs, nowUs);
+    /* The click is a sound: ahead on the master's grid as grid() is. The MIDI clock is not. */
+    beats.follow(g.bar0Us - (g.master ? AudioEngine::clockLeadUs() : 0), g.beatUs, nowUs);
     if (beats.take(nowUs, 1, last)) AudioEngine::click(last % (g.num ? g.num : 4) == 0);
     next = beats.atUs(beats.next);
   }

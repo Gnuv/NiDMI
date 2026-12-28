@@ -495,10 +495,14 @@ bool silencePourLaFlash();
 uint32_t pireBlocEtRaz(uint32_t* renduUs = nullptr);
 /** A block is LATE when its round trip (rendering + handing to the DMA) passes this: two thirds of the latency. */
 uint32_t lateBlockMs();
-/** THE LATENCY of the output, ms — the open composition's (`# latency=` in its cues; MESURES §526): 30, 20, 15 or 10.
+/** THE LATENCY of the output, ms — the open composition's (`# latency=` in its cues; MESURES §526): 60, 30, 20, 15 or 10.
  *  Counts at once if nothing sounds and no cue plays, else as soon as that is so (serviceLatency, the loop). */
 void setLatency(uint32_t ms);
 uint32_t latencyWanted();
+/** THE SOUND ON THE CLOCK (MESURES §527), the composition's too: what follows the master's clock — a dated GO, clock(),
+ *  grid(), the click — is done this much early, so that it is HEARD on time. 0 when not asked. */
+void setClockLead(bool on);
+int64_t clockLeadUs();
 void serviceLatency(bool cuePlays);
 /** Holes in the sound since the start: the DMA found nothing to play, 2.5 ms each. */
 uint32_t starved();

@@ -47,11 +47,19 @@ public:
     // Réception
     void setMessageCallback(OSCMessageCallback callback);
     void update();
+    /* DATED MESSAGES (MESURES §527, OscDateCore.h): a bundle's messages play at their date plus this delay, ms — the
+     * composition's (`# osc=`). 0: as they come, dated or not. Any task sets it, the loop reads it. */
+    static void setDelay(uint32_t ms);
+    static uint32_t delayMs();
+    static String timingJson();      // what came, and how unevenly: GET /api/latency
     void printStatus() const;
     void disconnect();
 
 private:
     bool sendOSCMessage(OSCMessage& msg);
+    void _packet(uint8_t* p, int n, int64_t atUs, int depth);
+    void _message(uint8_t* p, int n);
+    void _serveDue();
 
 private:
     WiFiUDP udp;

@@ -32,4 +32,13 @@ bool nextTap(int64_t afterLocalUs, int64_t nowLocalUs, Tap& out) {
     return true;
 }
 
+bool gridAhead(int64_t nowLocalUs, int64_t leadUs, Grid& out) {
+  if (!leadUs) return grid(nowLocalUs, out);
+  const bool on = grid(nowLocalUs + leadUs, out);
+  if (on && !out.master) return grid(nowLocalUs, out);
+  out.bar0Us -= leadUs;
+  if (out.changeUs) out.changeUs -= leadUs;
+  return on;
+}
+
 }  // namespace Beat

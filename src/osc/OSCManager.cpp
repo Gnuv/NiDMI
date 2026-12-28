@@ -4,6 +4,10 @@
 #include "OSCManager.h"
 #include <WiFi.h>
 #include "../server/ServerCore.h"   // LectureRadio : lire le WiFi sans courir apres une transition
+#include "OscDateCore.h"
+#include <esp_heap_caps.h>
+#include <esp_timer.h>
+#include <new>
 #include "../diag/Activite.h"         // la LED d'activite de l'app (MESURES §167)
 
 OSCManager::OSCManager() : 
@@ -286,60 +290,161 @@ bool OSCManager::sendOSCMessage(OSCMessage& msg) {
  * ~25 ms a 115 200 bauds, dont ~15 a attendre la FIFO de l'UART, dans la tache
  * qui lisait. Un potentiometre OSC suffisait a figer la boucle. Seules les
  * erreurs se disent encore. */
+namespace {
+constexpr int PACKET = 1472, HELD_BYTES = 240, HELD = 64;      // an Ethernet frame's; a message kept; how many wait
+struct Held { int64_t at; uint16_t n; uint8_t bytes[HELD_BYTES]; };
+struct Dated { uint32_t ip; uint16_t port; OscDate::Sender core; };
+uint8_t* g_packet = nullptr;                                   // these three in PSRAM: the loop alone touches them
+Held*    g_held = nullptr;
+Dated*   g_senders = nullptr;
+constexpr int SENDERS = 4;
+uint8_t  g_order[HELD]; int g_waiting = 0;                     // the places of g_held, by date
+volatile uint32_t g_delayMs = 0, g_datedN = 0, g_undatedN = 0, g_crowded = 0;
+Dated* volatile g_lastSender = nullptr;
+
+bool ready() {
+    if (g_senders) return true;
+    auto psram = [](size_t n) { return heap_caps_calloc(1, n, MALLOC_CAP_SPIRAM); };
+    if (!g_packet) g_packet = (uint8_t*)psram(PACKET);
+    if (!g_held)   g_held   = (Held*)psram(HELD * sizeof(Held));
+    if (g_packet && g_held) if (void* m = psram(SENDERS * sizeof(Dated))) {
+        for (int i = 0; i < SENDERS; i++) new ((Dated*)m + i) Dated();
+        g_senders = (Dated*)m;
+    }
+    return g_senders != nullptr;
+}
+Dated& senderOf(uint32_t ip, uint16_t port) {
+    int old = 0;
+    for (int i = 0; i < SENDERS; i++) {
+        if (g_senders[i].ip == ip && g_senders[i].port == port) return g_senders[i];
+        if (g_senders[i].core.seen() < g_senders[old].core.seen()) old = i;
+    }
+    g_senders[old].core = OscDate::Sender();
+    g_senders[old].ip = ip; g_senders[old].port = port;
+    return g_senders[old];
+}
+int32_t be32(const uint8_t* p) { return (int32_t)((uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3]); }
+}
+
+void OSCManager::setDelay(uint32_t ms) { g_delayMs = ms > 200 ? 200 : ms; }
+uint32_t OSCManager::delayMs() { return g_delayMs; }
+String OSCManager::timingJson() {
+    String j = "{\"delay_ms\":" + String(g_delayMs) + ",\"dated\":" + String(g_datedN) + ",\"undated\":" + String(g_undatedN)
+             + ",\"crowded\":" + String(g_crowded);
+    if (Dated* s = g_lastSender)
+        j += ",\"last\":" + String(s->core.kept()) + ",\"jitter_p95_ms\":" + String(s->core.spreadMs(0.95f), 1)
+           + ",\"jitter_max_ms\":" + String(s->core.spreadMs(1.0f), 1) + ",\"missed\":" + String(s->core.missed());
+    return j + "}";
+}
+
 void OSCManager::update() {
-    if (!isEnabled() || !initialized) {
+    if (!isEnabled() || !initialized || !ready()) {
         return;
     }
+    _serveDue();
     for (int paquets = 0; paquets < 8; paquets++) {
         const int packetSize = udp.parsePacket();
-        if (packetSize <= 0) return;
+        if (packetSize <= 0) break;
         Activite::noter(Activite::OSC);
-
-        uint8_t buffer[256];
-        const int len = udp.read(buffer, sizeof(buffer) - 1);
+        const int len = udp.read(g_packet, PACKET - 1);
         if (len <= 0) {
             Serial.printf("[OSC] ERREUR: impossible de lire le paquet\n");
             continue;
         }
-        buffer[len] = 0;
+        g_packet[len] = 0;
+        _packet(g_packet, len, 0, 0);
+    }
+    _serveDue();
+}
 
-        OSCMessage msg;
-        msg.fill(buffer, len);
-        if (msg.hasError()) {
-            Serial.printf("[OSC] ERREUR parsing message OSC: code=%d\n", msg.getError());
-            continue;
+/* A message, or a bundle: « #bundle », its date, then [size, element]… each a message or a bundle again. A bundle
+ * made OSCMessage fail: every sender that dates what it says was refused. */
+void OSCManager::_packet(uint8_t* p, int n, int64_t atUs, int depth) {
+    if (n >= 16 && !memcmp(p, "#bundle", 8)) {
+        if (depth > 3) return;
+        const int64_t tag = OscDate::timetagUs(p + 8), now = esp_timer_get_time();
+        int64_t at = atUs;
+        if (tag >= 0 && depth == 0) {
+            Dated& s = senderOf((uint32_t)udp.remoteIP(), udp.remotePort());
+            at = s.core.due(tag, now, (int64_t)g_delayMs * 1000);
+            g_lastSender = &s;
+            g_datedN = g_datedN + 1;
+            if (!g_delayMs) at = 0;
+        } else if (depth == 0) g_undatedN = g_undatedN + 1;
+        for (int i = 16; i + 4 <= n;) {
+            const int k = be32(p + i);
+            i += 4;
+            if (k <= 0 || k > n - i) return;
+            _packet(p + i, k, at, depth + 1);
+            i += k;
         }
-        const char* addr_ptr = msg.getAddress();
-        char addressBuffer[64];
-        addressBuffer[0] = '\0';
-        if (!addr_ptr) msg.getAddress(addressBuffer, sizeof(addressBuffer));
-        const String address = String(addr_ptr ? addr_ptr : addressBuffer);
+        return;
+    }
+    if (depth == 0) g_undatedN = g_undatedN + 1;
+    if (atUs <= esp_timer_get_time() || n > HELD_BYTES) { _message(p, n); return; }
+    if (g_waiting == HELD) {                       // full: the first to come leaves early — never lost
+        const int first = g_order[0];
+        g_crowded = g_crowded + 1;
+        memmove(g_order, g_order + 1, --g_waiting);
+        g_order[g_waiting] = (uint8_t)first;
+        _message(g_held[first].bytes, g_held[first].n);
+    }
+    bool used[HELD] = {};
+    for (int i = 0; i < g_waiting; i++) used[g_order[i]] = true;
+    int place = 0;
+    while (used[place]) place++;
+    Held& h = g_held[place];
+    h.at = atUs; h.n = (uint16_t)n; memcpy(h.bytes, p, n);
+    int i = g_waiting++;
+    for (; i > 0 && g_held[g_order[i - 1]].at > atUs; i--) g_order[i] = g_order[i - 1];   // equal dates: the order they came
+    g_order[i] = (uint8_t)place;
+}
 
-        if (!messageCallback) continue;
-        float value = -1.0f;      // -1 = sentinelle pour "pas de valeur" (tous les canaux)
-        String arg_string = "";
-        if (msg.size() > 0) {
-            if (msg.isFloat(0)) {
-                value = msg.getFloat(0);
-            } else if (msg.isString(0)) {
-                char strBuffer[64];
-                msg.getString(0, strBuffer, sizeof(strBuffer));
-                arg_string = String(strBuffer);
-            } else if (msg.isInt(0)) {
-                // Format MIDI (3 int) : data1, data2, canal ; format simple (1 int) : valeur
-                if (msg.size() >= 3 && msg.isInt(1) && msg.isInt(2)) {
-                    const int32_t data1 = msg.getInt(0);   // note/CC
-                    const int32_t data2 = msg.getInt(1);   // velocite/valeur
-                    const int32_t channel = msg.getInt(2); // canal MIDI
-                    value = (float)data2;
-                    arg_string = String((int)data1) + "," + String((int)channel);
-                } else {
-                    value = (float)msg.getInt(0);
-                }
+void OSCManager::_serveDue() {
+    while (g_waiting && g_held[g_order[0]].at <= esp_timer_get_time()) {
+        const int first = g_order[0];
+        memmove(g_order, g_order + 1, --g_waiting);
+        _message(g_held[first].bytes, g_held[first].n);
+    }
+}
+
+void OSCManager::_message(uint8_t* p, int n) {
+    OSCMessage msg;
+    msg.fill(p, n);
+    if (msg.hasError()) {
+        Serial.printf("[OSC] ERREUR parsing message OSC: code=%d\n", msg.getError());
+        return;
+    }
+    const char* addr_ptr = msg.getAddress();
+    char addressBuffer[64];
+    addressBuffer[0] = '\0';
+    if (!addr_ptr) msg.getAddress(addressBuffer, sizeof(addressBuffer));
+    const String address = String(addr_ptr ? addr_ptr : addressBuffer);
+
+    if (!messageCallback) return;
+    float value = -1.0f;      // -1 = sentinelle pour "pas de valeur" (tous les canaux)
+    String arg_string = "";
+    if (msg.size() > 0) {
+        if (msg.isFloat(0)) {
+            value = msg.getFloat(0);
+        } else if (msg.isString(0)) {
+            char strBuffer[64];
+            msg.getString(0, strBuffer, sizeof(strBuffer));
+            arg_string = String(strBuffer);
+        } else if (msg.isInt(0)) {
+            // Format MIDI (3 int) : data1, data2, canal ; format simple (1 int) : valeur
+            if (msg.size() >= 3 && msg.isInt(1) && msg.isInt(2)) {
+                const int32_t data1 = msg.getInt(0);   // note/CC
+                const int32_t data2 = msg.getInt(1);   // velocite/valeur
+                const int32_t channel = msg.getInt(2); // canal MIDI
+                value = (float)data2;
+                arg_string = String((int)data1) + "," + String((int)channel);
+            } else {
+                value = (float)msg.getInt(0);
             }
         }
-        messageCallback(address, value, arg_string);
     }
+    messageCallback(address, value, arg_string);
 }
 
 void OSCManager::setMessageCallback(OSCMessageCallback callback) {
