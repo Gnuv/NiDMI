@@ -854,6 +854,8 @@ void MidiRouter::setScriptMidi(const String& script, uint8_t emplacement) {
         Emplacement& em = *pem;
         memeCode  = (em.contenu == copie);
         dejaNomme = (em.nom == fichier);
+        /* It runs already: it plays on, its counters and its sequencers where they are. A cue's link keeps the name its cue gave it. */
+        if (memeCode && copie.length() && (dejaNomme || (emplacement >= _nPermanents && em.nom.length() && em.nom[0] != '('))) return;
 
         /* ⚠ LES REPRISES DE L'ANCIEN TEXTE, D'ABORD.
          * Une reprise en attente — del(), makenote(), lag(), ramp() — retient un
@@ -1099,6 +1101,8 @@ void MidiRouter::prepareBranch(const String& scripts, const String& groups) {
             continue;
         }
         em->nom = name;
+        if (MappingEngine::namesSequencer(em->contenu.c_str()))
+            MappingEngine::setSequencers(em->etats, ScriptStore::readSettings(ScriptStore::Lieu::Composition, name.c_str()).c_str());
         em->repond = MappingEngine::evenementsDuScript(em->contenu.c_str());
         em->initEnAttente = true;
         Serial.printf("[MidiRouter] emplacement %u : '%s' pret (%u o)\n", (unsigned)e, name.c_str(), (unsigned)em->contenu.length());
@@ -1212,6 +1216,24 @@ void MidiRouter::setSequencers(const String& texts, uint8_t emplacement) {
     if (Emplacement* em = _assurerEmplacement(emplacement)) MappingEngine::setSequencers(em->etats, texts.c_str());
 }
 
+bool MidiRouter::changeSequencers(const String& texts, uint8_t emplacement, String& why) {
+    return MappingEngine::changeSequencers([&]() -> const MappingEngine::Etat* {
+        return emplacement < emplacements.size() ? emplacements[emplacement]->etats : nullptr;
+    }, texts.c_str(), why);
+}
+
+void MidiRouter::keepSequencers(uint8_t emplacement) {
+    const String file = fichierEmplacement(emplacement);
+    String texts;
+    {
+        MappingEngine::Verrou verrou;
+        if (emplacement >= emplacements.size() || emplacements[emplacement]->nom != file) return;   // a cue's script: its own file, by /api/midi/scripts
+        MappingEngine::sequencerTexts(emplacements[emplacement]->etats, texts);
+    }
+    if (!ScriptStore::writeSettings(ScriptStore::Lieu::Composition, file.c_str(), texts))
+        Serial.printf("[MidiRouter] emplacement %u : reglages des sequenceurs non gardes, un redemarrage les perdrait\n", (unsigned)emplacement);
+}
+
 void MidiRouter::_reduireChaine(uint8_t n) {
     if (emplacements.size() <= n) return;
     /* Leurs noms memorises partent avec eux : chain.txt est reecrit par
@@ -1277,12 +1299,15 @@ bool MidiRouter::chargerScriptNomme(const char* nom, bool persister, uint8_t emp
     }
     const unsigned taille = contenu.length();
     const uint16_t repond = MappingEngine::evenementsDuScript(contenu.c_str());   // hors verrou (§170)
+    String settings;                                                               // of its sequencers: x.seq beside x.nms
+    if (MappingEngine::namesSequencer(contenu.c_str())) settings = ScriptStore::readSettings(ScriptStore::Lieu::Composition, nom);
     {
         MappingEngine::Verrou verrou;
         Emplacement* pem = _assurerEmplacement(emplacement);
         if (!pem) return false;
         Emplacement& em = *pem;
         MappingEngine::viderDifferes(em.contenu.c_str());   // voir setScriptMidi
+        MappingEngine::setSequencers(em.etats, settings.c_str());
         em.contenu = std::move(contenu);
         em.nom     = aucun ? "" : nom;
         em.repond  = repond;

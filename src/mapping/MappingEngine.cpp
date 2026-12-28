@@ -1999,6 +1999,70 @@ void MappingEngine::forgetSequencers(const Etat* etats) {
     if (Rack* r = rackAt(etats)) { takeDown(*r, false); setSequencers(etats, nullptr); }
 }
 
+bool MappingEngine::changeSequencers(const std::function<const Etat*()>& where, const char* texts, String& why) {
+    static const char* const WRONG[] = { "", "reglage inconnu", "nombre de valeurs", "valeur hors limites", "lien illisible",
+                                         "un autre sequenceur", "deux sequenceurs dans un texte", "aucun reglage" };
+    struct Fresh { Sequencer::Text t; bool markov, empty; Sequencer::Step s; Sequencer::Markov m; };
+    struct Aside {                                            // read before the lock: it only holds the swap
+        Fresh* f = nullptr; char *merged = nullptr, *old = nullptr;
+        ~Aside() { free(f); free(merged); free(old); }
+    } a;
+    const size_t size = strlen(texts);
+    if (!(a.f = (Fresh*)psramOr(sizeof(Fresh) * (SEQUENCERS_MAX + 1)))) { why = "memoire insuffisante"; return false; }
+    int n = 0;
+    Sequencer::Text t;
+    for (const char* p = texts; Sequencer::next(p, texts + size, t); n++) {
+        if (n == SEQUENCERS_MAX) { why = "trop de sequenceurs"; return false; }
+        Fresh& f = *new (&a.f[n]) Fresh();
+        f.t = t; f.markov = Sequencer::is(t.word, t.words, Sequencer::Markov::WORD);
+        if (!f.markov && !Sequencer::is(t.word, t.words, Sequencer::Step::WORD)) { why = "sequenceur inconnu de cette carte"; return false; }
+        if (!t.len) { why = "un nom entre guillemets est attendu"; return false; }
+        Fresh& work = *new (&a.f[SEQUENCERS_MAX]) Fresh();
+        const Sequencer::Error e = f.markov ? Sequencer::read(t.from, t.size, f.m, work.m) : Sequencer::read(t.from, t.size, f.s, work.s);
+        f.empty = e.what == Sequencer::EMPTY;
+        if (e.what && !f.empty) { why = "ligne " + String((unsigned)e.line) + " : " + WRONG[e.what]; return false; }
+    }
+    if (!n) { why = "aucun sequenceur dans ce texte"; return false; }
+
+    Verrou verrou;
+    const Etat* etats = where();
+    if (!etats) { why = "ce maillon n'existe pas"; return false; }
+    Rack* r = rackAt(etats);
+    if (!r) {
+        if (!(r = psramNew<Rack>())) { why = "memoire insuffisante"; return false; }
+        r->etats = const_cast<Etat*>(etats); r->next = g_racks; g_racks = r;
+    }
+    const size_t had = r->texts ? strlen(r->texts) : 0;
+    if (!(a.merged = (char*)psramOr(had + size + 2 + SEQUENCERS_MAX))) { why = "memoire insuffisante"; return false; }
+    char* out = a.merged;
+    auto add = [&](const char* from, size_t k) { memcpy(out, from, k); out += k; if (k && out[-1] != '\n') *out++ = '\n'; };
+    if (had) for (const char* p = r->texts; Sequencer::next(p, r->texts + had, t);) {
+        bool replaced = false;
+        for (int i = 0; i < n && !replaced; i++) {
+            const Sequencer::Text& w = a.f[i].t;
+            replaced = w.words == t.words && !memcmp(w.word, t.word, t.words) && w.len == t.len && !memcmp(w.name, t.name, t.len);
+        }
+        if (!replaced) add(t.from, t.size);
+    }
+    for (int i = 0; i < n; i++) if (!a.f[i].empty) add(a.f[i].t.from, a.f[i].t.size);
+    *out = 0;
+    a.old = r->texts; r->texts = a.merged; a.merged = nullptr;
+    for (int i = 0; i < n; i++)
+        for (int k = 0; k < r->n; k++) {
+            Sequence& q = *r->seq[k]; const Fresh& f = a.f[i];
+            if (q.markov != f.markov || strlen(q.name) != f.t.len || memcmp(q.name, f.t.name, f.t.len)) continue;
+            if (q.markov) q.m = f.m; else q.s = f.s;          // it plays on, from the same step
+            settled(q);
+        }
+    return true;
+}
+
+void MappingEngine::sequencerTexts(const Etat* etats, String& out) {
+    Verrou verrou;
+    const Rack* r = rackAt(etats ? etats : g_etats);
+    out = r && r->texts ? r->texts : "";
+}
+
 void MappingEngine::holdSequencers() {
     Verrou verrou;
     for (Rack* r = g_racks; r; r = r->next)

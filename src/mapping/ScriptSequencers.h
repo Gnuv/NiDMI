@@ -73,6 +73,10 @@ void orphan(uint8_t note, uint8_t channel, uint8_t tag, bool horsLigne) {
 template <class T> T* psramNew() { void* p = psramOr(sizeof(T)); return p ? new (p) T() : nullptr; }
 
 /* ── the settings ── */
+void settled(Sequence& q) {
+    q.kept = q.markov ? Sequencer::keep(q.m) : Sequencer::keep(q.s);
+    q.seed = Sequencer::seedOf(q.name, strlen(q.name), q.markov ? q.m.seed : q.s.seed);
+}
 void loadSettings(const Rack& r, Sequence& q) {
     q.s = Sequencer::Step(); q.m = Sequencer::Markov();
     size_t size = 0;
@@ -82,10 +86,9 @@ void loadSettings(const Rack& r, Sequence& q) {
         Sequencer::Error e;
         if (q.markov) { Sequencer::Markov work; e = Sequencer::read(t, size, q.m, work); }
         else          { Sequencer::Step work;   e = Sequencer::read(t, size, q.s, work); }
-        if (e.what) Serial.printf("[nms] reglages de « %s » refuses, ligne %u\n", q.name, (unsigned)e.line);
+        if (e.what && e.what != Sequencer::EMPTY) Serial.printf("[nms] reglages de « %s » refuses, ligne %u\n", q.name, (unsigned)e.line);
     }
-    q.kept = q.markov ? Sequencer::keep(q.m) : Sequencer::keep(q.s);
-    q.seed = Sequencer::seedOf(q.name, strlen(q.name), q.markov ? q.m.seed : q.s.seed);
+    settled(q);
 }
 
 /* The line of a sequencer, prepared: `pipe` whole, the sequencer its first segment. Else left at Prepared::No. */

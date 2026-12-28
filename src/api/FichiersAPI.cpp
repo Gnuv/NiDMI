@@ -131,6 +131,7 @@ Genre genreDe(const String& chemin) {
     if (fichier == Repertoire::OSC)      return Genre::Cc;    // the OSC addresses learnt: as the CCs (§413)
     if (fichier == Repertoire::LISEZMOI) return Genre::Texte;
     if (fichier.endsWith(".nms"))        return Genre::Script;
+    if (fichier.endsWith(".seq"))        return Genre::Script;    // the settings of its sequencers, beside it
   }
   return Genre::Autre;
 }
@@ -250,7 +251,8 @@ int releverUsages(Usage* u) {
   return n;
 }
 
-const char* usageDe(const Usage* u, int n, const String& nom) {
+const char* usageDe(const Usage* u, int n, String nom) {
+  if (nom.endsWith(".seq")) nom = nom.substring(0, nom.length() - 4) + ".nms";   // used by whoever uses its script
   for (int i = 0; i < n; i++) if (nom == u[i].nom) return u[i].par;
   return nullptr;
 }

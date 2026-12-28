@@ -185,8 +185,12 @@ public:
     // l'execute jamais. Debranche, la carte continue d'appliquer le meme
     // traitement — c'est la regle du headless.
     void setScriptMidi(const String& script, uint8_t emplacement = 0);
-    /* The settings of the sequencers this link names (MappingEngine::setSequencers), "" for none. In memory only. */
+    /* The settings of the sequencers this link names (MappingEngine::setSequencers), "" for none; `change`: only those the texts name,
+     * while they play. In memory: a script loaded by its name brings its own (x.seq beside x.nms), and `keep` writes those of a script
+     * pushed as text (a MAIN link) beside it, for the next boot. */
     void setSequencers(const String& texts, uint8_t emplacement);
+    bool changeSequencers(const String& texts, uint8_t emplacement, String& why);
+    void keepSequencers(uint8_t emplacement);
 
     /* Le battement d'horloge du script map. Appele periodiquement par la tache
      * temps reel : c'est lui qui fait tourner metro(), et qui envoie le Init de

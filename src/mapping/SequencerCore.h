@@ -253,20 +253,32 @@ inline bool turn(Markov& d, const Kept&, const char* w, size_t n, int32_t v) {
   return true;
 }
 
-/* THE TEXTS OF A SCRIPT, one after the other: each starts at its first line, `step.seq("melody")`. The one of this name, or null. */
-inline const char* section(const char* text, size_t size, const char* word, const char* name, size_t len, size_t& found) {
-  const char *const end = text + size, *from = nullptr;
-  for (const char* p = text; p < end;) {
-    const char* nl = (const char*)memchr(p, '\n', end - p); const char *stop = nl ? nl : end, *line = p; p = nl ? nl + 1 : end;
-    const char* w; size_t n; Words l { line, stop }; if (!l.next(w, n)) continue;
-    const char* q = (const char*)memchr(w, '(', stop - w), *c = nullptr;
-    for (const char* i = w; i + 1 < stop && !c; i++) if (i[0] == '/' && i[1] == '/') c = i;
-    if (!q || (c && c < q)) continue;
-    if (from) { found = line - from; return from; }
-    const char* called = nullptr; const size_t k = nameOf(q, stop - q, called);
-    if (is(w, q - w, word) && k == len && !memcmp(called, name, len)) from = line;
+/* THE TEXTS OF A SCRIPT, one after the other: each starts at its first line, `step.seq("melody")`. */
+struct Text { const char *from = nullptr, *word = nullptr, *name = nullptr; size_t size = 0, words = 0, len = 0; };
+inline bool heads(const char* line, const char* stop, Text& t) {     // is this line the first of a text?
+  const char* w; size_t n; Words l { line, stop }; if (!l.next(w, n)) return false;
+  const char* q = (const char*)memchr(w, '(', stop - w), *c = nullptr;
+  for (const char* i = w; i + 1 < stop && !c; i++) if (i[0] == '/' && i[1] == '/') c = i;
+  if (!q || (c && c < q)) return false;
+  t.from = line; t.word = w; t.words = q - w; t.name = nullptr; t.len = nameOf(q, stop - q, t.name); return true;
+}
+/* The next one from `p`, which moves past it; false: none is left. */
+inline bool next(const char*& p, const char* end, Text& t) {
+  bool some = false;
+  while (p < end) {
+    const char* nl = (const char*)memchr(p, '\n', end - p); const char *stop = nl ? nl : end; Text one;
+    if (heads(p, stop, one)) { if (some) break; some = true; t = one; }
+    p = nl ? nl + 1 : end;
   }
-  found = from ? end - from : 0; return from;
+  if (some) t.size = p - t.from;
+  return some;
+}
+/* The one of this name, or null. */
+inline const char* section(const char* text, size_t size, const char* word, const char* name, size_t len, size_t& found) {
+  Text t; found = 0;
+  for (const char* p = text; next(p, text + size, t);)
+    if (is(t.word, t.words, word) && t.len == len && !memcmp(t.name, name, len)) { found = t.size; return t.from; }
+  return nullptr;
 }
 
 }  // namespace Sequencer

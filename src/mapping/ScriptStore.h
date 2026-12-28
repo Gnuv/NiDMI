@@ -53,6 +53,13 @@ bool lire(Lieu lieu, const char* nom, String& contenu);
 
 bool existe(Lieu lieu, const char* nom);
 
+/* THE SETTINGS OF A SCRIPT'S SEQUENCERS: `x.seq` beside `x.nms`, one text after the other (SequencerCore.h). A copy of what the
+ * composition holds, written at the silence and read ahead like the script; it goes with its script. "" when there is none, and
+ * writing "" removes it. */
+String settingsName(const char* script);
+String readSettings(Lieu lieu, const char* script);
+bool   writeSettings(Lieu lieu, const char* script, const String& texts);
+
 /** Reads the scripts of the open composition and of the interface into the PSRAM cache —
  *  from core 0, before the loop asks for them (§242). The other compositions' scripts leave
  *  the cache first. Any task but the audio's core: it is a burst of flash reads. */

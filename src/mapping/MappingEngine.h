@@ -302,6 +302,12 @@ public:
      * the script or while it plays, and are kept when the script changes; "" or nullptr takes them away. */
     static void setSequencers(const Etat* etats, const char* texts);
     static void forgetSequencers(const Etat* etats);        // the place itself goes
+    /* THE SAME, FOR THE ONES NAMED ONLY, while they play (a hand on the faceplate): read aside, then swapped between two steps. The
+     * others keep what a script turned in them. `where` is asked under the scripts' lock. A text of its first line alone gives the settings of a new one. False, with the line
+     * and the reason: nothing has changed. */
+    static bool changeSequencers(const std::function<const Etat*()>& where, const char* texts, String& why);
+    static void sequencerTexts(const Etat* etats, String& out);
+    static bool namesSequencer(const char* script) { return script && strstr(script, ".seq("); }
     static void holdSequencers();                           // STOP, PAUSE: what had not begun does not; what sounds ends in its time
 
     /* L'OCCUPATION de cette file, qui est le SEUL reservoir qu'on ne puisse pas

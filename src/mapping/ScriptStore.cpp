@@ -22,7 +22,7 @@ namespace {
  * supprimer() le tiennent a jour — ce sont les seuls chemins d'ecriture des
  * .nms (les ecritures differees ne font qu'y reporter ce qu'ecrire() a pose).
  * Seules des taches y touchent. */
-constexpr int    kGardesMax = 64;          // a composition held 42 scripts on 29/10 (§242)
+constexpr int    kGardesMax = 128;         // a composition held 42 scripts on 29/10 (§242), each may have its settings beside it
 constexpr size_t kNomMax    = 160;         // un CHEMIN complet (§186), en PSRAM
 struct Garde { char nom[kNomMax]; char* texte; size_t n; };
 Garde* _gardes = nullptr;          // kGardesMax entrees, en PSRAM, prises au premier besoin
@@ -250,6 +250,10 @@ String walkTrace(int maxSteps, bool withInfo) {
  * the storage task on core 0 (StorageIndex::run), at boot and after a reopening: a burst of flash reads started on core 1,
  * the audio's core, starved the audio. The scripts of another composition leave the cache
  * first: it holds kGardesMax. */
+namespace {
+bool ofScript(const char* name, size_t k) { return k > 4 && (!strcmp(name + k - 4, ".nms") || !strcmp(name + k - 4, ".seq")); }
+}  // namespace
+
 void preload() {
   if (!monter()) return;
   const String ouvert = Repertoire::dossierOuvert();
@@ -274,13 +278,13 @@ void preload() {
       StorageIndex::visit(d.c_str(), false, [](const char* p, size_t, bool dir, void* c) {
         const char* base = strrchr(p, '/') + 1;
         const size_t k = strlen(base);
-        if (!dir && k > 4 && !strcmp(base + k - 4, ".nms"))
+        if (!dir && ofScript(base, k))
           static_cast<std::vector<String>*>(c)->push_back(String(base));
       }, &noms);
     } else if (DIR* r = opendir((String(BASE) + d).c_str())) {
       while (dirent* e = readdir(r)) {
         const size_t k = strlen(e->d_name);
-        if (e->d_type != DT_DIR && k > 4 && !strcmp(e->d_name + k - 4, ".nms")) noms.push_back(String(e->d_name));
+        if (e->d_type != DT_DIR && ofScript(e->d_name, k)) noms.push_back(String(e->d_name));
       }
       closedir(r);
     }
@@ -344,6 +348,32 @@ bool ecrire(Lieu lieu, const char* nom, const String& contenu) {
 bool supprimer(Lieu lieu, const char* nom) {
   if (!nom || !*nom || !monter() || !existe(lieu, nom)) return false;
   const String c = _chemin(lieu, nom);
+  writeSettings(lieu, nom, "");
+  _oublier(c.c_str());
+  return Differe::supprimerFichier(c.c_str());
+}
+
+String settingsName(const char* script) {
+  String n = script ? script : "";
+  if (!n.endsWith(".nms")) return String();
+  n.remove(n.length() - 4);
+  return n + ".seq";
+}
+
+/* `existe` first: it asks the index, and most scripts have no such file — the flash is not searched for it at each cue. */
+String readSettings(Lieu lieu, const char* script) {
+  String texts;
+  const String n = settingsName(script);
+  if (n.length() && existe(lieu, n.c_str())) lire(lieu, n.c_str(), texts);
+  return texts;
+}
+
+bool writeSettings(Lieu lieu, const char* script, const String& texts) {
+  const String n = settingsName(script);
+  if (!n.length()) return false;
+  if (texts.length()) return ecrire(lieu, n.c_str(), texts);
+  if (!existe(lieu, n.c_str())) return true;
+  const String c = _chemin(lieu, n.c_str());
   _oublier(c.c_str());
   return Differe::supprimerFichier(c.c_str());
 }
@@ -360,7 +390,13 @@ void oublierSous(const char* prefixe) {
 }
 
 bool supprimerChemin(const String& c) {
-  if (!c.endsWith(".nms") || !monter()) return false;
+  const bool script = c.endsWith(".nms");
+  if (!(script || c.endsWith(".seq")) || !monter()) return false;
+  if (script) {                                      // its settings go with it
+    const String beside = settingsName(c.c_str());
+    size_t size = 0, n = 0; std::shared_ptr<char> t; bool gone = false;
+    if (Differe::attente(beside.c_str(), t, n, gone) ? !gone : StorageIndex::fileSize(beside.c_str(), size)) supprimerChemin(beside);
+  }
   _oublier(c.c_str());
   return Differe::supprimerFichier(c.c_str());
 }

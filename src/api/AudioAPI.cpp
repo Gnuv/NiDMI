@@ -1532,16 +1532,24 @@ server.on("/api/midi/scripts", HTTP_GET, [lieuDe](AsyncWebServerRequest *request
             return;
         }
         const String nom = request->getParam("name", true)->value();
+        /* `seq` = the settings of its sequencers, all of them ("" for none), kept beside it. Alone: the script is not touched,
+         * and a link that runs it is not loaded again. */
+        const bool seul = request->hasParam("seq", true) && !request->hasParam("script", true);
         String contenu;
         if (request->hasParam("script", true)) contenu = request->getParam("script", true)->value();
         const ScriptStore::Lieu lieu = lieuDe(request, true);
-        if (!ScriptStore::ecrire(lieu, nom.c_str(), contenu)) {
+        /* The same text again (the app sends both when one changes): nothing to write, and a link that runs it plays on. */
+        String had;
+        const bool pareil = !seul && contenu.length() && ScriptStore::lire(lieu, nom.c_str(), had) && had == contenu;
+        if ((!seul && !pareil && !ScriptStore::ecrire(lieu, nom.c_str(), contenu))
+            || (request->hasParam("seq", true)
+                && !ScriptStore::writeSettings(lieu, nom.c_str(), request->getParam("seq", true)->value()))) {
             request->send(507, "application/json",
                           "{\"status\":\"error\",\"message\":\"ecriture impossible\"}");
             return;
         }
         // Si c'est le script ACTIF qu'on vient de reecrire, on le recharge.
-        if (lieu == ScriptStore::Lieu::Composition && g_midiRouter.nomScript() == nom)
+        if (!seul && !pareil && lieu == ScriptStore::Lieu::Composition && g_midiRouter.nomScript() == nom)
             g_midiRouter.chargerScriptNomme(nom.c_str(), false);
         request->send(200, "application/json",
                       "{\"status\":\"ok\",\"name\":\"" + nom + "\"}");
@@ -1604,8 +1612,8 @@ server.on("/api/midi/scripts", HTTP_GET, [lieuDe](AsyncWebServerRequest *request
     server.on("/api/midi/script", HTTP_POST, [](AsyncWebServerRequest *request){
         if (!compositionAttendue(request)) return;
         /* VERROUILLEE (§197) : les REGLAGES d'un script (un potentiometre) sont un
-         * geste de jeu ; son CODE est de la structure. */
-        if ((request->hasParam("script", true) || request->hasParam("seq", true))
+         * geste de jeu, ceux de ses sequenceurs aussi ; son CODE est de la structure. */
+        if (request->hasParam("script", true)
             && Live::refuse(request, "le code d'un script ne change pas en jeu : la carte est verrouillee")) return;
         // `script` ABSENT = on ne touche pas au code. Auparavant l'absence
         // valait chaine vide et EFFACAIT le script : impossible d'envoyer les
@@ -1616,11 +1624,17 @@ server.on("/api/midi/scripts", HTTP_GET, [lieuDe](AsyncWebServerRequest *request
         // envoie donc `script` explicitement vide.
         const uint8_t emp = request->hasParam("slot", true)
                           ? (uint8_t)request->getParam("slot", true)->value().toInt() : 0;
-        if (request->hasParam("script", true))
-            g_midiRouter.setScriptMidi(request->getParam("script", true)->value(), emp);
-        /* The settings of its sequencers, in memory: gone with the link (a cue that loads its scripts, a restart). */
-        if (request->hasParam("seq", true))
-            g_midiRouter.setSequencers(request->getParam("seq", true)->value(), emp);
+        /* THE SETTINGS OF ITS SEQUENCERS: with the script, all of them, and first, so that it never plays without them; alone,
+         * the ones that changed, while they play. */
+        const bool script = request->hasParam("script", true), seq = request->hasParam("seq", true);
+        String why;
+        if (seq && script) g_midiRouter.setSequencers(request->getParam("seq", true)->value(), emp);
+        else if (seq && !g_midiRouter.changeSequencers(request->getParam("seq", true)->value(), emp, why)) {
+            request->send(422, "application/json", "{\"status\":\"error\",\"message\":\"" + why + "\"}");
+            return;
+        }
+        if (script) g_midiRouter.setScriptMidi(request->getParam("script", true)->value(), emp);
+        if ((seq || script) && !Live::verrouille()) g_midiRouter.keepSequencers(emp);
         // Les REGLAGES du script. Sans eux, r("param","nom",min,max,defaut)
         // retombe sur son defaut et le script parait inerte : c'est ce qui
         // rendait un bloc transpose sans effet alors que son code etait bien

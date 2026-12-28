@@ -17,6 +17,7 @@
 //     cc.txt             les CC appris : quel potentiometre pilote quel parametre
 //     README.txt         les instructions, ecrites a la main
 //     *.nms              les scripts de ses cues et de sa chaine, A PLAT
+//     *.seq              a cote de x.nms, les reglages de ses sequenceurs (ScriptStore::settingsName)
 // A plat : sur cette flash, un dossier coute deux blocs de 4 Ko (LittleFS range
 // chaque dossier dans une paire de metadonnees), et un niveau de plus
 // allongerait les chemins.
