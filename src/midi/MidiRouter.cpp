@@ -792,9 +792,13 @@ void MidiRouter::battreHorloge(uint32_t maintenant) {
                                           maintenant, this, em.etats,
                                           MappingEngine::MAX_PIPELINES_SCRIPT, org, &em.prochainTick);
                     em.tickConnu = true;
-                    em.sonde = (int32_t)(em.prochainTick - maintenant) <= 1;
+                    const bool near = (int32_t)(em.prochainTick - maintenant) <= 1;
+                    em.sonde = near && em.near;
+                    em.near = near;
                 }
-                /* Its next date, for the task to wake at (§524) — a millisecond from the run that gave it is no date. */
+                /* Its next date, for the task to wake at (§524) — a millisecond from the run that gave it, twice in a
+                 * row, is no date. Once, it is one: clock() and grid() count in microseconds, and the task woke just before theirs.
+                 * Taken for no date, their hit waited for the turn, up to 10 ms (§531). */
                 if (em.sonde) continue;
                 if (!_battementConnu || (int32_t)(em.prochainTick - _prochainBattement) < 0) _prochainBattement = em.prochainTick;
                 _battementConnu = true;

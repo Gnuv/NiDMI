@@ -344,6 +344,7 @@ private:
         uint8_t  groupe = 0;              // its track's group, from the cue (§221)
         uint32_t prochainTick = 0;
         bool     tickConnu = false;       // faux : battre au prochain tour
+        bool     near = false;            // its last run said « in a millisecond »
         bool     sonde = false;           // it asks to be looked at every millisecond: at the turn (§524)
         MappingEngine::Etat etats[MappingEngine::MAX_PIPELINES_SCRIPT];
         ~Emplacement() { MappingEngine::forgetSequencers(etats); }
