@@ -11,7 +11,8 @@ their rank), and its SOURCE (§405): the module's folder, a ZIP — module.json,
 (Its module.json alone for a module that says "every_card".) The card never reads it; it travels with the image (storage, .composition, .instrument) so that an
 external a later firmware refuses can be rebuilt (rebuild.sh). `unzip -l x.external` lists it.
 And its version for the BROWSER (§406), `web/<id>.wasm` and `web/<id>.json` in the same ZIP —
-the same source compiled by the app's build-web.py: a simulated card, the relay, a WAM host play it.
+the same source compiled by the app's build-web.py: a simulated card, the relay, a WAM host play it
+(left out when the whole would pass what a card takes, CARD_MAX).
 Every word to relocate is an absolute R_XTENSA_32: into the image (the loader moves it by the
 PSRAM's code or data alias), or to an import's placeholder (IMPORT_BASE + 0x1000 * rank: the
 loader writes the firmware's address of that name). Nothing else is allowed: an image holds no
@@ -20,6 +21,7 @@ import io, json, os, struct, sys, zipfile
 
 R_XTENSA_32 = 1
 IMPORT_BASE, IMPORT_STEP = 0x43000000, 0x1000
+CARD_MAX = 1024 * 1024       # what a card takes for one external, storage or SD
 
 
 def source_zip(folder, web=None, only=None):
@@ -89,6 +91,12 @@ def main(src, imports_file, abi, folder, out, web=None):
     # Talk's word bank would travel three times. Its source and its browser build stay in the repositories.
     bare = json.load(open(os.path.join(folder, "module.json"), encoding="utf-8")).get("every_card")
     source = source_zip(folder, web, only="module.json") if bare else source_zip(folder, web)
+    fixed = 36 + len(image) + 4 * len(relocs) + sum(len(n.encode()) + 1 for n in imports)
+    if web and not bare and fixed + len(source) > CARD_MAX:     # Elements: the app has this browser build in its own folder
+        source = source_zip(folder)
+        print("  ! sans sa version pour le navigateur : l'external dépasserait les 1024 Ko qu'une carte accepte")
+    if fixed + len(source) > CARD_MAX:
+        sys.exit("external de %d Ko : une carte en accepte 1024 au plus" % ((fixed + len(source)) // 1024))
     head = struct.pack("<4sHHIIIIIII", b"NMIM", 3, int(abi), base, text_end - base, image_end - base,
                        len(relocs), sym["nidmi_module_header"] - base, len(imports), len(source))
     names = b"".join(n.encode() + b"\0" for n in imports)
