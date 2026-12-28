@@ -176,6 +176,11 @@ public:
         float   raws[MAX_INLETS]   = {0, 0, 0, 0};
         uint8_t nInlets  = 0;
         uint32_t instant = 0;    // millis() — n'a de sens que pour Tick
+        /* What the clock source that fired says to a sequencer after it: how long a step lasts (0: it does not know),
+         * and, behind clock() and grid(), WHICH step this is. Kept through a del(). */
+        uint32_t step = 0;
+        float    stepMs = 0;
+        bool     stepGiven = false;
     };
 
     /* Longueur d'une adresse OSC. Choisie sur MESURE :
@@ -289,7 +294,15 @@ public:
      * n'a pas de MidiSender, et c'est lui qui prouve ces verbes. */
     static int  battreDifferes(uint32_t maintenant, Sortie* sorties, int max,
                                bool horsLigne = false);
-    static void viderDifferes(const char* script = nullptr);
+    /* The notes a script held are closed, said by the next turn; `silent`: forgotten (a bench starts again). */
+    static void viderDifferes(const char* script = nullptr, bool silent = false);
+
+    /* THE SEQUENCERS OF A SCRIPT (ScriptSequencers.h). Their settings: the texts of SequencerCore.h one after the other, given to
+     * the place the script runs in — `etats`, the states it is run with (nullptr: the engine's own). Copied. They may come before
+     * the script or while it plays, and are kept when the script changes; "" or nullptr takes them away. */
+    static void setSequencers(const Etat* etats, const char* texts);
+    static void forgetSequencers(const Etat* etats);        // the place itself goes
+    static void holdSequencers();                           // STOP, PAUSE: what had not begun does not; what sounds ends in its time
 
     /* L'OCCUPATION de cette file, qui est le SEUL reservoir qu'on ne puisse pas
      * dimensionner a la configuration : le nombre de del() et de lag()

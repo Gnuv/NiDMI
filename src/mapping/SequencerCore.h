@@ -81,9 +81,11 @@ inline uint8_t forced(const Markov& d, uint32_t seed, uint32_t n) {
   const uint8_t f = d.force[n % d.steps];
   return f && f <= d.places && draw(seed, n, 0, 100) < d.chance[n % d.steps] ? f : 0;
 }
+/* Every 4096 steps the walk starts again from the last place: a card that joins after a night has at most that many to take. */
+constexpr uint32_t AGAIN = 4096;
 /* Takes the step `w.next`. A place with no way out goes to the one after it. */
 inline uint8_t walk(const Markov& d, uint32_t seed, Walk& w) {
-  const uint32_t n = w.next++, from = w.at < d.places ? w.at : d.places - 1;
+  const uint32_t n = w.next++, from = n % AGAIN && w.at < d.places ? w.at : d.places - 1;
   if (const uint8_t f = forced(d, seed, n)) return w.at = f - 1;
   uint32_t sum = 0; for (uint8_t j = 0; j < d.places; j++) sum += d.link[from][j];
   if (!sum) return w.at = (from + 1) % d.places;
@@ -91,11 +93,12 @@ inline uint8_t walk(const Markov& d, uint32_t seed, Walk& w) {
   while (r >= d.link[from][to]) r -= d.link[from][to++];
   return w.at = to;
 }
-/* Brings the walk to just before step `n`, as if it had taken every step since 0, `budget` steps at most a call: false while it is not
+/* Brings the walk to just before step `n`, as if it had taken every step since the last start, `budget` steps at most a call: false while it is not
  * there. A forced place needs no past: the last one, looked for over four turns, spares what came before it. */
 inline bool reach(const Markov& d, uint32_t seed, Walk& w, uint32_t n, uint32_t budget) {
   if (w.next == n) return true;
   if (w.next > n) w = Walk();
+  if (w.next < n - n % AGAIN) { w = Walk(); w.next = n - n % AGAIN; }
   const uint32_t back = 4u * d.steps, low = n - w.next > back ? n - back : w.next;
   for (uint32_t j = n; j-- > low;) if (const uint8_t f = forced(d, seed, j)) { w.next = j + 1; w.at = f - 1; break; }
   while (w.next != n && budget--) walk(d, seed, w);
@@ -217,6 +220,53 @@ inline size_t nameOf(const char* text, size_t size, const char*& name) {
   const char *a = (const char*)memchr(text, '"', size), *end = text + size; if (!a) return 0;
   const char* b = (const char*)memchr(a + 1, '"', end - a - 1); if (!b) return 0;
   name = a + 1; return b - name;
+}
+
+
+/* ── A SETTING TURNED WHILE IT PLAYS ── `s("melody.steps")` in a script. The settings of one value only. `keep` is called once, on the
+ * settings read: past their number of steps the rows repeat themselves, so `steps` may grow, shrink and come back without losing a
+ * value. A row that had every step keeps every step; a shorter one keeps its length. */
+struct Kept { uint8_t steps = 16, length[5] = { 16, 16, 16, 16, 16 }; };
+inline void again(uint8_t* row, uint8_t steps) { for (uint8_t i = steps; i < STEPS_MAX; i++) row[i] = row[i - steps]; }
+inline Kept keep(Step& d) {
+  Kept k; k.steps = d.steps; memcpy(k.length, d.length, sizeof k.length);
+  again(d.note, d.steps); again(d.on, d.steps); again(d.vel, d.steps); again(d.chance, d.steps); again(d.repeat, d.steps);
+  return k;
+}
+inline Kept keep(Markov& d) { Kept k; k.steps = d.steps; again(d.force, d.steps); again(d.chance, d.steps); return k; }
+inline uint8_t within(int32_t v, uint8_t lo, uint8_t hi) { return v < lo ? lo : v > hi ? hi : v; }
+/* False: it has no such setting. A value out of its range takes the nearest. */
+inline bool turn(Step& d, const Kept& k, const char* w, size_t n, int32_t v) {
+  if (is(w, n, "steps")) { d.steps = within(v, 1, STEPS_MAX); for (uint8_t i = 0; i < 5; i++) d.length[i] = k.length[i] == k.steps || k.length[i] > d.steps ? d.steps : k.length[i]; }
+  else if (is(w, n, "direction")) d.direction = within(v, 0, 3);
+  else if (is(w, n, "duration"))  d.duration = within(v, 5, 100);
+  else if (is(w, n, "seed"))      d.seed = within(v, 0, 255);
+  else return false;
+  return true;
+}
+inline bool turn(Markov& d, const Kept&, const char* w, size_t n, int32_t v) {
+  if (is(w, n, "steps"))         d.steps = within(v, 1, STEPS_MAX);
+  else if (is(w, n, "places"))   d.places = within(v, 3, PLACES_MAX);
+  else if (is(w, n, "duration")) d.duration = within(v, 5, 200);
+  else if (is(w, n, "seed"))     d.seed = within(v, 0, 255);
+  else return false;
+  return true;
+}
+
+/* THE TEXTS OF A SCRIPT, one after the other: each starts at its first line, `step.seq("melody")`. The one of this name, or null. */
+inline const char* section(const char* text, size_t size, const char* word, const char* name, size_t len, size_t& found) {
+  const char *const end = text + size, *from = nullptr;
+  for (const char* p = text; p < end;) {
+    const char* nl = (const char*)memchr(p, '\n', end - p); const char *stop = nl ? nl : end, *line = p; p = nl ? nl + 1 : end;
+    const char* w; size_t n; Words l { line, stop }; if (!l.next(w, n)) continue;
+    const char* q = (const char*)memchr(w, '(', stop - w), *c = nullptr;
+    for (const char* i = w; i + 1 < stop && !c; i++) if (i[0] == '/' && i[1] == '/') c = i;
+    if (!q || (c && c < q)) continue;
+    if (from) { found = line - from; return from; }
+    const char* called = nullptr; const size_t k = nameOf(q, stop - q, called);
+    if (is(w, q - w, word) && k == len && !memcmp(called, name, len)) from = line;
+  }
+  found = from ? end - from : 0; return from;
 }
 
 }  // namespace Sequencer

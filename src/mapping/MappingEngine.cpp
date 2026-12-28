@@ -1,6 +1,8 @@
 #include "MappingEngine.h"
 #include "../sync/Beat.h"
+#include "SequencerCore.h"
 #include <math.h>
+#include <new>
 
 /* NMS_BANC_HOTE : compilation sur le poste de developpement, pour le banc de
  * conformite (hardware/bench/nms/ du depot nidmi). Le pipeline .nms est du
@@ -40,6 +42,7 @@ static int64_t clockLocalUs(int64_t masterUs) { return SharedClock::toLocalUs(ma
 static bool clockGrid(int64_t nowUs, Beat::Grid& g) { return Beat::gridAhead(nowUs, AudioEngine::clockLeadUs(), g); }
 static bool clockTap(int64_t afterUs, int64_t nowUs, Beat::Tap& t) { return Beat::nextTap(afterUs, nowUs, t); }
 static bool clockForm(uint32_t& seq, int& value, uint32_t& atMs) { return Cues::formEvent(seq, value, atMs); }
+static bool clockCueStart(uint32_t& seq, int64_t& localUs) { return Cues::cueStart(seq, localUs); }
 #else
 static int64_t clockNowUs(uint32_t instantMs) { return (int64_t)instantMs * 1000; }
 static int64_t clockMasterUs(int64_t localUs) { return localUs; }
@@ -47,6 +50,7 @@ static int64_t clockLocalUs(int64_t masterUs) { return masterUs; }
 static bool clockGrid(int64_t, Beat::Grid& g) { g = Beat::Grid(); g.beatUs = 500000.0; return true; }
 static bool clockTap(int64_t, int64_t, Beat::Tap&) { return false; }
 static bool clockForm(uint32_t&, int&, uint32_t&) { return false; }
+static bool clockCueStart(uint32_t&, int64_t&) { return false; }
 #endif
 
 /* Le verrou des scripts : voir MappingEngine.h. Cree a l'initialisation
@@ -425,6 +429,8 @@ void MappingEngine::setTag(uint8_t t) { g_tag = t; }
 uint8_t MappingEngine::tag() { return g_tag; }
 void MappingEngine::onTag(TagHandler fn) { g_onTag = fn; }
 
+static void dropOrphans();
+
 void MappingEngine::reinitialiser() {
     Verrou verrou;
     for (int i = 0; i < MAX_PIPELINES; i++) g_etats[i].reinitialiser();
@@ -432,6 +438,8 @@ void MappingEngine::reinitialiser() {
      * script. Changer de script libere ce texte — rejouer ensuite lirait de la
      * memoire rendue. */
     for (int i = 0; i < MAX_REPRISES; i++) g_reprises[i].actif = false;
+    viderDifferes(nullptr, true);
+    dropOrphans();
 }
 
 namespace {
@@ -480,7 +488,13 @@ void lireDeuxFiltres(const String& args, int& a, int& b) {
     b = (n >= 2 && m[1].length()) ? (int)m[1].toInt() : -1;
 }
 
-Source evaluerSource(const String& seg, const Evt& e, MappingEngine::Etat& st) {
+/* THE CLOCK SOURCES, their argument already read: evaluerSource() reads it from the text, a prepared line (ScriptSequencers.h)
+ * keeps it. They say on the event which step the hit is, and how long a step lasts. */
+Source metroHit(long ms, Evt& e, MappingEngine::Etat& st);
+Source clockHit(long ms, Evt& e, MappingEngine::Etat& st);
+Source gridHit(long sub, Evt& e, MappingEngine::Etat& st);
+
+Source evaluerSource(const String& seg, Evt& e, MappingEngine::Etat& st) {
     Source non;
 
     /* SUR UN BATTEMENT, SEULES LES SOURCES D'HORLOGE TIRENT.
@@ -579,28 +593,7 @@ Source evaluerSource(const String& seg, const Evt& e, MappingEngine::Etat& st) {
     // immediat : le premier battement planifie, le suivant tire.
     if (verbe(seg, "metro", args)) {
         if (e.type != Evt::Tick) return non;
-        const long ms = (long)valeurArg(args.length() ? args : String("0"));
-        /* Eteint (periode nulle) : a revoir des le battement suivant — sa
-         * periode peut revenir par le bus, « metro(r("tempo")) » (§170). */
-        if (ms <= 0) { noterIndice(e.instant + 1); return non; }
-        if (!st.metroArme) {
-            st.metroArme = true; st.metroProchain = e.instant + (uint32_t)ms;
-            noterIndice(st.metroProchain);
-            return non;
-        }
-        if ((int32_t)(e.instant - st.metroProchain) < 0) { noterIndice(st.metroProchain); return non; }
-        /* Replanification : « prochain += ms », donc SANS DERIVE — et
-         * resynchronisation sur maintenant seulement si l'on a plus d'une
-         * periode de retard. C'est mot pour mot la regle du moteur web ; y
-         * mettre « instant + ms » aurait fait deriver la carte a chaque
-         * battement un peu tardif.
-         * Le rattrapage (metro(ms,catchup[,max]), qui tire plusieurs bangs dans
-         * un meme battement) n'est PAS porte : ici un pipeline ne tourne qu'une
-         * fois par appel. Divergence declaree dans le vocabulaire, pas tue. */
-        if ((int32_t)(e.instant - st.metroProchain) > (int32_t)ms) st.metroProchain = e.instant;
-        st.metroProchain += (uint32_t)ms;
-        noterIndice(st.metroProchain);
-        return { 1.0f, true };
+        return metroHit((long)valeurArg(args.length() ? args : String("0")), e, st);
     }
     /* ONE SOURCE PER LAYER OF CUECAST (nidmi CUECAST_SPEC.md, appendix C), beside metro(), which
      * stays the card's own. Each is a clock source (Tick), to the loop's millisecond; the pipeline's
@@ -612,27 +605,7 @@ Source evaluerSource(const String& seg, const Evt& e, MappingEngine::Etat& st) {
      * grid(), the period that falls as the pipeline arms (less than 20 ms ago) fires. */
     if (verbe(seg, "clock", args)) {
         if (e.type != Evt::Tick) return non;
-        const long ms = (long)valeurArg(args.length() ? args : String("0"));
-        if (ms <= 0) { st.metroArme = false; noterIndice(e.instant + 1); return non; }
-        const int64_t nowUs = clockNowUs(e.instant);
-        const int64_t m = clockMasterUs(nowUs);
-        const int64_t per = (int64_t)ms * 1000;
-        const int64_t k = m >= 0 ? m / per : -1;
-        /* When to look again: the next multiple, in local time. */
-        int64_t d = (clockLocalUs((k + 1) * per) - nowUs + 999) / 1000;
-        if (d < 1) d = 1;
-        if (d > 1000) d = 1000;
-        noterIndice(e.instant + (uint32_t)d);
-        if (k < 0) return non;
-        const uint32_t kk = (uint32_t)k;
-        if (!st.metroArme) {
-            st.metroArme = true;
-            const bool justFell = m - k * per < 20000;
-            st.metroProchain = justFell ? kk - 1 : kk;
-        }
-        if ((int32_t)(kk - st.metroProchain) <= 0) return non;
-        st.metroProchain = kk;
-        return { (float)(k % 16777216), true };
+        return clockHit((long)valeurArg(args.length() ? args : String("0")), e, st);
     }
     /* grid([n]) — n bangs per beat (1 by default, 16 at most) of the GRID THAT RULES (layer 1): the
      * master's when it rules, the card's own measured cue otherwise; silent without (a cue without
@@ -641,43 +614,7 @@ Source evaluerSource(const String& seg, const Evt& e, MappingEngine::Etat& st) {
      * fires — the first beat of a cue is heard. */
     if (verbe(seg, "grid", args)) {
         if (e.type != Evt::Tick) return non;
-        long sub = args.length() ? (long)valeurArg(args) : 1;
-        if (sub < 1) sub = 1;
-        if (sub > 16) sub = 16;
-        const int64_t nowUs = clockNowUs(e.instant);
-        Beat::Grid g;
-        if (!clockGrid(nowUs, g)) {
-            st.metroArme = false;
-            /* A grid announced (a measured cue after silence): looked at again at its instant. */
-            int64_t d = g.changeUs > nowUs ? (g.changeUs - nowUs + 999) / 1000 : 20;
-            if (d < 1) d = 1;
-            if (d > 20) d = 20;
-            noterIndice(e.instant + (uint32_t)d);
-            return non;
-        }
-        const double step = g.beatUs / (double)sub;
-        const double el = (double)(nowUs - g.bar0Us);
-        const int64_t k = el >= 0 ? (int64_t)floor(el / step) : -1;
-        /* When to look again: the next subdivision, or the next grid if it comes first. */
-        int64_t next = g.bar0Us + (int64_t)((double)(k + 1) * step);
-        if (g.changeUs && g.changeUs < next) next = g.changeUs;
-        int64_t d = (next - nowUs + 999) / 1000;
-        if (d < 1) d = 1;
-        if (d > 1000) d = 1000;
-        noterIndice(e.instant + (uint32_t)d);
-        if (k < 0) return non;
-        const int32_t last = (int32_t)st.metroProchain;
-        /* Armed now, or the grid went BACK (a new cue: its count starts again) — the subdivision
-         * that has just fallen (less than 20 ms ago) is heard, any older one is not. */
-        if (!st.metroArme || (int32_t)k < last - 1) {
-            st.metroArme = true;
-            const bool justFell = el - (double)k * step < 20000.0;
-            st.metroProchain = (uint32_t)(justFell ? k - 1 : k);
-        }
-        if ((int32_t)k <= (int32_t)st.metroProchain) return non;
-        st.metroProchain = (uint32_t)k;
-        const int64_t perBar = (int64_t)g.num * sub;
-        return { (float)(k % perBar + 1), true };
+        return gridHit(args.length() ? (long)valeurArg(args) : 1, e, st);
     }
     /* tactus() — each beat of the CONDUCTOR (layer 2), as soon as it is heard: never predicted, never
      * subdivided (the beat exists once beaten). Its value: the beat's place in the bar, from 1; a free
@@ -779,6 +716,101 @@ Source evaluerSource(const String& seg, const Evt& e, MappingEngine::Etat& st) {
         return non;
     }
     return non;
+}
+
+Source metroHit(long ms, Evt& e, MappingEngine::Etat& st) {
+    const Source non;
+    /* Eteint (periode nulle) : a revoir des le battement suivant — sa
+     * periode peut revenir par le bus, « metro(r("tempo")) » (§170). */
+    if (ms <= 0) { noterIndice(e.instant + 1); return non; }
+    if (!st.metroArme) {
+        st.metroArme = true; st.metroProchain = e.instant + (uint32_t)ms;
+        noterIndice(st.metroProchain);
+        return non;
+    }
+    if ((int32_t)(e.instant - st.metroProchain) < 0) { noterIndice(st.metroProchain); return non; }
+    /* Replanification : « prochain += ms », donc SANS DERIVE — et
+     * resynchronisation sur maintenant seulement si l'on a plus d'une
+     * periode de retard. C'est mot pour mot la regle du moteur web ; y
+     * mettre « instant + ms » aurait fait deriver la carte a chaque
+     * battement un peu tardif.
+     * Le rattrapage (metro(ms,catchup[,max]), qui tire plusieurs bangs dans
+     * un meme battement) n'est PAS porte : ici un pipeline ne tourne qu'une
+     * fois par appel. Divergence declaree dans le vocabulaire, pas tue. */
+    if ((int32_t)(e.instant - st.metroProchain) > (int32_t)ms) st.metroProchain = e.instant;
+    st.metroProchain += (uint32_t)ms;
+    noterIndice(st.metroProchain);
+    e.stepMs = (float)ms;
+    return { 1.0f, true };
+}
+Source clockHit(long ms, Evt& e, MappingEngine::Etat& st) {
+    const Source non;
+    if (ms <= 0) { st.metroArme = false; noterIndice(e.instant + 1); return non; }
+    const int64_t nowUs = clockNowUs(e.instant);
+    const int64_t m = clockMasterUs(nowUs);
+    const int64_t per = (int64_t)ms * 1000;
+    const int64_t k = m >= 0 ? m / per : -1;
+    /* When to look again: the next multiple, in local time. */
+    int64_t d = (clockLocalUs((k + 1) * per) - nowUs + 999) / 1000;
+    if (d < 1) d = 1;
+    if (d > 1000) d = 1000;
+    noterIndice(e.instant + (uint32_t)d);
+    if (k < 0) return non;
+    const uint32_t kk = (uint32_t)k;
+    if (!st.metroArme) {
+        st.metroArme = true;
+        const bool justFell = m - k * per < 20000;
+        st.metroProchain = justFell ? kk - 1 : kk;
+    }
+    if ((int32_t)(kk - st.metroProchain) <= 0) return non;
+    st.metroProchain = kk;
+    /* THE STEP: since the start of the cue, read on the master's clock — two cards given the same date count alike, whenever they
+     * joined. 2 ms of grace: a start dated on a period is that period, whatever the clocks' last microseconds. No cue: since the
+     * clock's origin. */
+    uint32_t cue; int64_t startUs, first = 0;
+    if (clockCueStart(cue, startUs)) first = (clockMasterUs(startUs) - 2000 + per - 1) / per;
+    e.stepGiven = true; e.step = k > first ? (uint32_t)(k - first) : 0; e.stepMs = (float)ms;
+    return { (float)(k % 16777216), true };
+}
+Source gridHit(long sub, Evt& e, MappingEngine::Etat& st) {
+    const Source non;
+    if (sub < 1) sub = 1;
+    if (sub > 16) sub = 16;
+    const int64_t nowUs = clockNowUs(e.instant);
+    Beat::Grid g;
+    if (!clockGrid(nowUs, g)) {
+        st.metroArme = false;
+        /* A grid announced (a measured cue after silence): looked at again at its instant. */
+        int64_t d = g.changeUs > nowUs ? (g.changeUs - nowUs + 999) / 1000 : 20;
+        if (d < 1) d = 1;
+        if (d > 20) d = 20;
+        noterIndice(e.instant + (uint32_t)d);
+        return non;
+    }
+    const double step = g.beatUs / (double)sub;
+    const double el = (double)(nowUs - g.bar0Us);
+    const int64_t k = el >= 0 ? (int64_t)floor(el / step) : -1;
+    /* When to look again: the next subdivision, or the next grid if it comes first. */
+    int64_t next = g.bar0Us + (int64_t)((double)(k + 1) * step);
+    if (g.changeUs && g.changeUs < next) next = g.changeUs;
+    int64_t d = (next - nowUs + 999) / 1000;
+    if (d < 1) d = 1;
+    if (d > 1000) d = 1000;
+    noterIndice(e.instant + (uint32_t)d);
+    if (k < 0) return non;
+    const int32_t last = (int32_t)st.metroProchain;
+    /* Armed now, or the grid went BACK (a new cue: its count starts again) — the subdivision
+     * that has just fallen (less than 20 ms ago) is heard, any older one is not. */
+    if (!st.metroArme || (int32_t)k < last - 1) {
+        st.metroArme = true;
+        const bool justFell = el - (double)k * step < 20000.0;
+        st.metroProchain = (uint32_t)(justFell ? k - 1 : k);
+    }
+    if ((int32_t)k <= (int32_t)st.metroProchain) return non;
+    st.metroProchain = (uint32_t)k;
+    const int64_t perBar = (int64_t)g.num * sub;
+    e.stepGiven = true; e.step = (uint32_t)k; e.stepMs = (float)(step / 1000.0);   // since the start of the grid
+    return { (float)(k % perBar + 1), true };
 }
 
 /* LES EVENEMENTS AUXQUELS UNE SOURCE PEUT REPONDRE — un bit par
@@ -892,6 +924,7 @@ struct Contexte {
     uint8_t pipe   = 0;
     uint8_t seg    = 0;
     bool    horsLigne = false;   // cf. executer(..., horsLigne)
+    uint32_t hash = 0;           // of the script's text; 0: not kept cut
 };
 
 /* L'horloge de CE contexte. Une simulation et la carte vivante ne comptent pas
@@ -958,6 +991,13 @@ bool differer(const Contexte* c, float valeur, const Evt& e, uint32_t echeance) 
     Serial.println("[nms] file des differes pleine — une valeur est perdue");
     return false;
 }
+
+void* psramOr(size_t n);
+}  // namespace
+static int rejouerDepuis(const char* script, uint8_t pipeIdx, uint8_t segIdx, float valeur, const Evt& evt, Etat* etats, int nEtats,
+                         Sortie* sorties, int max, bool horsLigne);
+namespace {
+#include "ScriptSequencers.h"
 
 /* `e` n'est PAS const : makenote() reecrit l'evenement lui-meme — sa nature,
  * sa note, sa velocite. C'est ainsi que le moteur de reference procede, et
@@ -1130,10 +1170,11 @@ bool evaluerSegment(const String& seg, float& courant, Evt& e,
             /* SAUF A BLANC (MESURES §183) : un appel horsLigne SIMULE, il ne
              * pilote pas la carte — l'essai d'un script qui fait s("sys.wifi")
              * forcait pourtant la radio, et s("sys.nextcue") faisait GO. */
-            if (!(ctx && ctx->horsLigne)) nidmi_sys_recevoir(nom.c_str(), courant);
+            if (!(ctx && ctx->horsLigne) && !g_closing) nidmi_sys_recevoir(nom.c_str(), courant);
             return true;
         }
 #endif
+        if (turnSetting(ctx, nom, courant)) return true;      // s("melody.steps"): a sequencer of this script first
         FluxRegistry::update(nom.c_str(), courant);
         return true;
     }
@@ -1156,14 +1197,19 @@ bool evaluerSegment(const String& seg, float& courant, Evt& e,
         return true;
     }
     if (verbe(seg, "seq", a)) {
-        String m[16];
-        const int k = decouperArgs(a, m, 16);
-        if (k > 0) {
-            st.seq = (int16_t)((st.seq + 1) % k);
-            courant = valeurArg(m[st.seq]);
-        }
+        /* As many values as are written: counted, then the one of the turn is cut out. It stopped at 16 without a word. */
+        int k = 0;
+        for (int from = 0; from != -1; k++) { from = prochainSep(a, from, ','); if (from != -1) from++; }
+        st.seq = (int16_t)((st.seq + 1) % k);
+        int from = 0;
+        for (int i = 0; i < st.seq; i++) from = prochainSep(a, from, ',') + 1;
+        const int to = prochainSep(a, from, ',');
+        courant = valeurArg(a.substring(from, to == -1 ? a.length() : to));
         return true;
     }
+    /* step.seq("name"), markov.seq("name") — a hit is a step, and the rest of the line has already run, once per note: the
+     * line stops here (ScriptSequencers.h). */
+    if (verbe(seg, "step.seq", a) || verbe(seg, "markov.seq", a)) { sequence(ctx, e, sorties, max, n); return false; }
     if (seg == "rand()") { courant = (float)rand() / (float)RAND_MAX; return true; }
     if (verbe(seg, "rand", a)) {
         String m[2];
@@ -1519,7 +1565,7 @@ bool evaluerSegment(const String& seg, float& courant, Evt& e,
  * scripts' lock, like all that runs here. PSRAM. */
 /* srcEnd: its ':' or its end. channel 0 and number -1: any — what its source filters, read once by the same
  * lireDeuxFiltres as evaluerSource: a script of twenty polytouch.in read all twenty at each pressure (4 ms). */
-struct CutPipe { uint16_t start, end, srcEnd, mask; int channel, number; };
+struct CutPipe { uint16_t start, end, srcEnd, mask; int channel, number; bool sequencer; };   // it names a sequencer
 struct Cut {
     uint32_t hash, length, used;                            // of the text as given; the last time it served
     char*    text;                                          // cleaned
@@ -1600,11 +1646,26 @@ const Cut* cutOf(const char* script) {
             p.start = (uint16_t)from; p.end = (uint16_t)to; p.srcEnd = (uint16_t)(src == -1 ? to : from + src);
             p.mask = evenementsDeSource(source);
             sourceFilters(source, p.channel, p.number);
+            p.sequencer = pipe.indexOf(".seq(") != -1;
         }
         if (sep == -1) break;
         from = sep + 1;
     }
     return c.n ? &c : nullptr;
+}
+
+/* The hit of a prepared line (ScriptSequencers.h): the clock, the step, its notes, without reading a word. False: read it. */
+bool runPrepared(const Contexte& c, Etat& st, Evt& e, Sortie* out, int max, int& n) {
+    Rack* r = rackAt(c.etats);
+    if (!r || r->script != c.script || r->hash != c.hash) return false;
+    for (int i = 0; i < r->n; i++) {
+        Sequence& q = *r->seq[i];
+        if (q.pipe != c.pipe || !q.line.source) continue;
+        const Source hit = q.line.source == Prepared::Metro ? metroHit(q.line.every, e, st) : q.line.source == Prepared::Clock ? clockHit(q.line.every, e, st) : gridHit(q.line.every, e, st);
+        if (hit.declenche && (r = rackOf(c))) playStep(*r, q, e, horlogeDe(&c), out, max, n);   // rackOf: a cue arrived since?
+        return true;
+    }
+    return false;
 }
 
 }  // namespace
@@ -1652,7 +1713,12 @@ int MappingEngine::executer(const char* script, const Evenement& evt,
             const CutPipe& p = cut->pipe[pi];
             if (!(p.mask & masqueDe(e.type)) || (p.channel != 0 && p.channel != (int)e.canal)
                 || (p.number >= 0 && p.number != (int)e.a)) { pi++; continue; }
-        }
+            e.stepGiven = false; e.stepMs = 0;
+            if (p.sequencer && e.type == Evenement::Tick) {
+                Contexte c; c.script = script; c.etats = etats; c.nEtats = nEtats; c.pipe = (uint8_t)pi; c.horsLigne = horsLigne; c.hash = cut->hash;
+                if (runPrepared(c, etats[(pi < nEtats) ? pi : nEtats - 1], e, sorties, max, n)) { pi++; continue; }
+            }
+        } else { e.stepGiven = false; e.stepMs = 0; }
         const int finPipe = cut ? 0 : prochainSep(s, debutPipe, ';');
         const String pipe = cut ? cutOut(cut->text, cut->pipe[pi].start, cut->pipe[pi].end)
                                 : s.substring(debutPipe, (finPipe == -1) ? s.length() : finPipe);
@@ -1687,6 +1753,7 @@ int MappingEngine::executer(const char* script, const Evenement& evt,
                 ctx.script = script; ctx.etats = etats; ctx.nEtats = nEtats;
                 ctx.pipe = (uint8_t)pi;
                 ctx.horsLigne = horsLigne;
+                ctx.hash = cut ? cut->hash : 0;
 
                 int debut = (finSrc == -1) ? (int)pipe.length() + 1 : finSrc + 1;
                 uint8_t si = 0;
@@ -1740,6 +1807,8 @@ static int rejouerDepuis(const char* script, uint8_t pipeIdx, uint8_t segIdx,
     if (!etats || nEtats <= 0) { etats = g_etats; nEtats = MAX_PIPELINES; }
 
     Evt e = evt;                      // copie MUTABLE : cf. evaluerSegment
+    const Cut* const cut = cutOf(script);
+    const uint32_t hash = cut ? cut->hash : 0;
     /* -1: the line's text did not come (no memory for a String): the caller tries again at the next turn. Forgotten,
      * it was the note-off of a del() or a makenote(). */
     auto replay = [&](const String& pipe) {
@@ -1752,6 +1821,7 @@ static int rejouerDepuis(const char* script, uint8_t pipeIdx, uint8_t segIdx,
         Contexte ctx;
         ctx.script = script; ctx.etats = etats; ctx.nEtats = nEtats; ctx.pipe = pipeIdx;
         ctx.horsLigne = horsLigne;   // un del() qui en rejoue un autre y reste
+        ctx.hash = hash;
         while (debut <= (int)pipe.length()) {
             const int fin = prochainSep(pipe, debut, ':');
             if (si > segIdx) {                 // on ne rejoue que l'AVAL
@@ -1769,7 +1839,7 @@ static int rejouerDepuis(const char* script, uint8_t pipeIdx, uint8_t segIdx,
         return n;
     };
     /* A lag() replays its line at every turn: the script is not cut again for each. */
-    if (const Cut* cut = cutOf(script))
+    if (cut)
         return pipeIdx < cut->n ? replay(cutOut(cut->text, cut->pipe[pipeIdx].start, cut->pipe[pipeIdx].end)) : 0;
 
     const String s = nettoyer(script);
@@ -1793,6 +1863,14 @@ int MappingEngine::battreDifferes(uint32_t maintenant, Sortie* sorties, int max,
     Verrou verrou;   // une reprise pointe un texte qu'une autre tache peut rendre (§170)
     (horsLigne ? g_horsLigneMaintenant : g_maintenant) = maintenant;
     int total = 0;
+    /* First the ends of what is gone (viderDifferes). */
+    for (int i = 0; i < g_nOrphans && total < max;) {
+        const Orphan o = g_orphans[i];
+        if (o.horsLigne != horsLigne) { i++; continue; }
+        Sortie s; s.type = Sortie::NoteOff; s.a = o.note; s.canal = o.channel; s.tag = o.tag;
+        sorties[total++] = s;
+        memmove(g_orphans + i, g_orphans + i + 1, sizeof(Orphan) * (--g_nOrphans - i));
+    }
     for (int i = 0; i < MAX_REPRISES; i++) {
         Reprise& r = g_reprises[i];
         if (!r.actif) continue;
@@ -1833,6 +1911,7 @@ int MappingEngine::battreDifferes(uint32_t maintenant, Sortie* sorties, int max,
             total += k;
         }
     }
+    turnSequencers(maintenant, horsLigne, sorties, max, total);
     return total;
 }
 
@@ -1845,11 +1924,94 @@ bool MappingEngine::prochainDiffere(uint32_t maintenant, uint32_t& echeance) {
         if (!any || (int32_t)(r.echeance - echeance) < 0) echeance = r.echeance;
         any = true;
     }
+    for (const Rack* r = g_racks; r; r = r->next)
+        for (int i = 0; !r->horsLigne && i < r->n; i++) {
+            const Sequence& q = *r->seq[i];
+            if (!q.waiting) continue;
+            if (!any || (int32_t)(q.due - echeance) < 0) echeance = q.due;
+            any = true;
+        }
+    for (int i = 0; i < g_nOrphans; i++)
+        if (!g_orphans[i].horsLigne) { echeance = maintenant; return true; }
     return any;
 }
 
-void MappingEngine::viderDifferes(const char* script) {
+/* A SCRIPT GOES, THE NOTES IT OPENED ARE CLOSED. Its text is still there, for the last time: the note-offs that waited — a
+ * makenote()'s, a del()'s, a sequencer's — run their line now, and what comes out is said by the next turn. They were
+ * forgotten: a script replaced, or a cue left, between a note and its end held that note for ever. */
+static void dropOrphans() { g_nOrphans = 0; }
+static void closeNotes(const char* script) {
+    constexpr int MOST = 16;
+    static Sortie* out = nullptr;                          // not on the stack of whoever takes the script away
+    if (!out && !(out = (Sortie*)psramOr(sizeof(Sortie) * MOST))) return;
+    g_closing = true;
+    auto run = [&](const Reprise& r) {
+        const int k = rejouerDepuis(script, r.pipe, r.seg, r.valeur, r.evt, r.etats, r.nEtats, out, MOST, r.horsLigne);
+        for (int j = 0; j < k; j++) if (out[j].type == Sortie::NoteOff) orphan(out[j].a, out[j].canal, r.tag, r.horsLigne);
+    };
+    for (const Rack* k = g_racks; k; k = k->next) {
+        if (k->script != script) continue;
+        for (int i = 0; i < k->n; i++)
+            for (Waiting& w : k->seq[i]->place) {
+                if (w.kind != Waiting::CloseLine) continue;
+                Reprise r; r.pipe = k->seq[i]->pipe; r.seg = k->seq[i]->seg; r.valeur = w.note; r.etats = k->etats; r.nEtats = k->nEtats;
+                r.horsLigne = k->horsLigne; r.tag = g_tag = w.tag;
+                r.evt.type = Evt::NoteOff; r.evt.a = w.note; r.evt.canal = w.channel;
+                run(r);
+            }
+    }
+    for (int round = 0; round < 4; round++) {              // a makenote() before a del(): the end waits again
+        bool some = false;
+        for (Reprise& r : g_reprises) {
+            if (!r.actif || r.script != script || r.genre != RepDifferee || r.evt.type != Evt::NoteOff) continue;
+            const Reprise was = r;
+            r.actif = false; some = true; g_tag = was.tag;
+            run(was);
+        }
+        if (!some) break;
+    }
+    g_closing = false;
+}
+
+void MappingEngine::setSequencers(const Etat* etats, const char* texts) {
     Verrou verrou;
+    if (!etats) etats = g_etats;
+    Rack* r = rackAt(etats);
+    if (!r && texts && *texts) {
+        if (!(r = psramNew<Rack>())) return;
+        r->etats = const_cast<Etat*>(etats); r->next = g_racks; g_racks = r;
+    }
+    if (!r) return;
+    free(r->texts); r->texts = nullptr;
+    if (texts && *texts && (r->texts = (char*)psramOr(strlen(texts) + 1))) strcpy(r->texts, texts);
+    for (int i = 0; i < r->n; i++) loadSettings(*r, *r->seq[i]);   // they play on, from the same step
+    if (r->texts || r->script) return;
+    for (Rack** p = &g_racks; *p; p = &(*p)->next) if (*p == r) { *p = r->next; free(r); return; }
+}
+
+void MappingEngine::forgetSequencers(const Etat* etats) {
+    Verrou verrou;
+    if (Rack* r = rackAt(etats)) { takeDown(*r, false); setSequencers(etats, nullptr); }
+}
+
+void MappingEngine::holdSequencers() {
+    Verrou verrou;
+    for (Rack* r = g_racks; r; r = r->next)
+        for (int i = 0; !r->horsLigne && i < r->n; i++) {
+            for (Waiting& w : r->seq[i]->place) if (w.kind == Waiting::Open) w = Waiting();
+            look(*r->seq[i]);
+        }
+}
+
+void MappingEngine::viderDifferes(const char* script, bool silent) {
+    Verrou verrou;
+    if (script && !silent) { const uint8_t tag = g_tag; closeNotes(script); g_tag = tag; }
+    for (Rack* r = g_racks, *next; r; r = next) {
+        next = r->next;
+        if (script && r->script != script) continue;
+        takeDown(*r, silent);
+        if (!r->texts) setSequencers(r->etats, nullptr);
+    }
     for (int i = 0; i < MAX_REPRISES; i++)
         if (!script || g_reprises[i].script == script) g_reprises[i].actif = false;
 }

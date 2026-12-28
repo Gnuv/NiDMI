@@ -101,7 +101,10 @@ public:
      * par le sequenceur embarque (Cues::demarrer / Cues::arreter) : les deux
      * chemins mènent au même drapeau, sinon une carte headless aurait sa propre
      * idee du transport. */
-    void fixerTransport(bool enLecture) { _enLecture = enLecture; }
+    void fixerTransport(bool enLecture) {
+        _enLecture = enLecture;
+        if (!enLecture) MappingEngine::holdSequencers();   // what a sequencer had not begun does not; what sounds ends in its time
+    }
     bool enLecture() const { return _enLecture; }
 
     /* ── LES SCRIPTS DE LA CUE QUI PART (MESURES §212) ──────────────────────
@@ -182,6 +185,8 @@ public:
     // l'execute jamais. Debranche, la carte continue d'appliquer le meme
     // traitement — c'est la regle du headless.
     void setScriptMidi(const String& script, uint8_t emplacement = 0);
+    /* The settings of the sequencers this link names (MappingEngine::setSequencers), "" for none. In memory only. */
+    void setSequencers(const String& texts, uint8_t emplacement);
 
     /* Le battement d'horloge du script map. Appele periodiquement par la tache
      * temps reel : c'est lui qui fait tourner metro(), et qui envoie le Init de
@@ -341,6 +346,7 @@ private:
         bool     tickConnu = false;       // faux : battre au prochain tour
         bool     sonde = false;           // it asks to be looked at every millisecond: at the turn (§524)
         MappingEngine::Etat etats[MappingEngine::MAX_PIPELINES_SCRIPT];
+        ~Emplacement() { MappingEngine::forgetSequencers(etats); }
     };
     /* Alloues un par un, jamais deplaces : voir PLAFOND_SCRIPTS_MAP. */
     std::vector<Emplacement*> emplacements;

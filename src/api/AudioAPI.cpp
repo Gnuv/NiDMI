@@ -1605,7 +1605,7 @@ server.on("/api/midi/scripts", HTTP_GET, [lieuDe](AsyncWebServerRequest *request
         if (!compositionAttendue(request)) return;
         /* VERROUILLEE (§197) : les REGLAGES d'un script (un potentiometre) sont un
          * geste de jeu ; son CODE est de la structure. */
-        if (request->hasParam("script", true)
+        if ((request->hasParam("script", true) || request->hasParam("seq", true))
             && Live::refuse(request, "le code d'un script ne change pas en jeu : la carte est verrouillee")) return;
         // `script` ABSENT = on ne touche pas au code. Auparavant l'absence
         // valait chaine vide et EFFACAIT le script : impossible d'envoyer les
@@ -1618,6 +1618,9 @@ server.on("/api/midi/scripts", HTTP_GET, [lieuDe](AsyncWebServerRequest *request
                           ? (uint8_t)request->getParam("slot", true)->value().toInt() : 0;
         if (request->hasParam("script", true))
             g_midiRouter.setScriptMidi(request->getParam("script", true)->value(), emp);
+        /* The settings of its sequencers, in memory: gone with the link (a cue that loads its scripts, a restart). */
+        if (request->hasParam("seq", true))
+            g_midiRouter.setSequencers(request->getParam("seq", true)->value(), emp);
         // Les REGLAGES du script. Sans eux, r("param","nom",min,max,defaut)
         // retombe sur son defaut et le script parait inerte : c'est ce qui
         // rendait un bloc transpose sans effet alors que son code etait bien
@@ -2381,14 +2384,14 @@ server.on("/api/midi/scripts", HTTP_GET, [lieuDe](AsyncWebServerRequest *request
          * remplacer — sinon on rejouerait sur de la memoire rendue. */
         static String scriptEssai;
         const String demande = par("script");
-        if (demande != scriptEssai) {
-            MappingEngine::viderDifferes(scriptEssai.c_str());
+        const bool anew = par("reset") == "1";   // what the last trial held is forgotten, not closed
+        if (demande != scriptEssai || anew) {
+            MappingEngine::viderDifferes(scriptEssai.c_str(), anew);
             scriptEssai = demande;
         }
-        if (par("reset") == "1") {
-            for (auto& e : etats) e.reinitialiser();
-            MappingEngine::viderDifferes(scriptEssai.c_str());
-        }
+        if (anew) for (auto& e : etats) e.reinitialiser();
+        /* The settings of its sequencers, as a link has them. */
+        if (anew || request->hasParam("seq", true)) MappingEngine::setSequencers(etats, par("seq").c_str());
         // genre=reset : on remet a zero et on N'EXECUTE PAS. Sans ce
         // court-circuit, la requete de remise a zero jouait aussi un evenement
         // et faisait avancer toggle/seq/counter d'un cran avant meme le premier

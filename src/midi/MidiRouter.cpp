@@ -1203,6 +1203,11 @@ MidiRouter::Emplacement* MidiRouter::_assurerEmplacement(uint8_t e) {
     return emplacements[e];
 }
 
+void MidiRouter::setSequencers(const String& texts, uint8_t emplacement) {
+    MappingEngine::Verrou verrou;
+    if (Emplacement* em = _assurerEmplacement(emplacement)) MappingEngine::setSequencers(em->etats, texts.c_str());
+}
+
 void MidiRouter::_reduireChaine(uint8_t n) {
     if (emplacements.size() <= n) return;
     /* Leurs noms memorises partent avec eux : chain.txt est reecrit par

@@ -171,6 +171,9 @@ int64_t servePulses(int64_t nowUs);
 /* THE FORM, for cue() of the scripts: the latest start of a cue (`value` = its number from 1) or stop
  * (0), its sequence number (0: none yet) and when (millis). Lock-free. */
 bool   formEvent(uint32_t& seq, int& value, uint32_t& atMs);
+/* When the cue that plays started, on this card's clock (µs) — a dated GO's own date, moved by a pause. `seq`: one more at each
+ * start, written even when it answers false (nothing plays). From any task, without the sequencer's lock. */
+bool   cueStart(uint32_t& seq, int64_t& localUs);
 
 /* THE POLYPHONY OF A BLOCK, live (MESURES §220) — the inspector bar's « Voix », for every engine:
  * the block's instrument in the cue that plays — its play-sf keyboard (1..8), its SFZ kit (1..32),

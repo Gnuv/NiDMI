@@ -1233,6 +1233,21 @@ static void _annoncer() {
  * each stop (0), with a sequence number and when — packed for the scripts, read lock-free. */
 portMUX_TYPE _formMux = portMUX_INITIALIZER_UNLOCKED;
 uint32_t _formSeq = 0; int _formValue = 0; uint32_t _formAtMs = 0;
+static uint32_t _startSeq = 0;
+static int64_t  _startUs = 0;
+static bool     _started = false;
+/* `fresh`: a cue starts; otherwise the same start, at another instant. */
+static void _noteStart(bool playing, bool fresh = false) {
+  portENTER_CRITICAL(&_formMux);
+  _startUs = _meterT0Us; _started = playing; if (fresh) _startSeq++;
+  portEXIT_CRITICAL(&_formMux);
+}
+bool cueStart(uint32_t& seq, int64_t& localUs) {
+  portENTER_CRITICAL(&_formMux);
+  seq = _startSeq; localUs = _startUs; const bool on = _started;
+  portEXIT_CRITICAL(&_formMux);
+  return on;
+}
 static void _noteForm(int value) {
   portENTER_CRITICAL(&_formMux);
   _formSeq++; _formValue = value; _formAtMs = millis();
@@ -1253,6 +1268,7 @@ static bool _allerMaintenant(int index, const Cue& c) {
   _meterT0Us = esp_timer_get_time();
   _beatSeen = -1; _goHeld = -1;
   _enPause = false;          // changer de cue annule une pause en cours
+  _noteStart(true, true);    // before its scripts: their first step counts from here
   _appliquer(c);
   AudioEngine::soundsCueArrived();
   _noteForm(index + 1);      // after its scripts are loaded: cue() of the cue's own scripts hears it
@@ -1324,6 +1340,7 @@ void demarrer() {
     _enPause = false;
     _debutMs = millis() - _ecouleMs;
     _meterT0Us = esp_timer_get_time() - _meterPausedUs;   // the count goes on from where it froze
+    _noteStart(true);
     _lecture = true;
     /* La porte est deja ouverte — la pause n'y touche plus. On la rouvre
      * quand meme : /api/audio/stop peut l'avoir fermee pendant la pause, et
@@ -1401,6 +1418,7 @@ void arreter() {
   _releaseSortant = 0.0f;    // STOP fades out in 10 ms: the next PLAY releases nothing (§211)
   AudioEngine::couperSon();
   g_midiRouter.fixerTransport(false);   // idem : l'horloge des scripts s'arrete
+  _noteStart(false);
   _noteForm(0);
   _annoncer();
   Serial.println("[cues] arret");
@@ -1469,6 +1487,7 @@ static void _rebase(int64_t dueUs) {
   const int64_t late = esp_timer_get_time() - dueUs;
   _meterT0Us = dueUs;
   _debutMs = millis() - (uint32_t)(late / 1000);
+  _noteStart(true);
 }
 
 /* THE MEASURED CUE, each turn of the loop (§329): its beats (the bus), the GO it holds, its last barline. */
