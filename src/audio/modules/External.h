@@ -61,8 +61,10 @@ constexpr size_t STORAGE_MARGIN = 256 * 1024;
  * crashes in a row). */
 void begin(bool restoreStored);
 /* The SD card's reserve, indexed again: new or changed files read, gone ones forgotten; then what the open
- * composition names is loaded. In the sd-card task only (SdCard.cpp). */
+ * composition names is loaded. Only those it names are read here; the others one at a time by scanSdNext, false once
+ * none is left (§529: 300 of them take 40 s). In the sd-card task only (SdCard.cpp). */
 void scanSd();
+bool scanSdNext();
 /* The sd-card task wrote (`image`, `len` bytes) or deleted (`image` null) SD_FOLDER/<file> — or failed to (`ok`). */
 void sdChanged(const char* file, const uint8_t* image, size_t len, bool ok);
 /* Does the SD hold `id`? Any task but the audio's. */

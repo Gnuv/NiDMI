@@ -39,6 +39,7 @@ volatile bool     _wantWiring  = false;
 volatile bool     _wantHeads   = false;
 volatile bool     _wantSfz     = false;
 volatile bool     _wantExternals = false;   // the externals' reserve to index (§427)
+volatile bool     _externalsLeft = false;   // some of the reserve still to read, in the background
 volatile bool     _externalsRead = false;   // indexed at least once since the mount (§529)
 volatile bool     _jobIsRemove   = false;   // the job deletes `_jobPath`
 volatile bool     _wantInstData = false;    // an instrument's data to read (§448)
@@ -683,17 +684,21 @@ void _task(void*) {
     if (_wantMeasure) { _wantMeasure = false; _measure();  continue; }
     if (_wantWiring)  { _wantWiring  = false; if (_declared && !_mounted) _probeWiring(); continue; }
     if (_wantHeads)   { _wantHeads   = false; SdStream::loadHeads(); continue; }
-    if (_wantExternals) { _wantExternals = false; Modules::External::scanSd(); if (_mounted) _externalsRead = true; continue; }
+    if (_wantExternals) { _wantExternals = false; Modules::External::scanSd(); _externalsLeft = true; continue; }
     if (_wantLoad)    { _wantLoad    = false; _loadSounds(); continue; }
     if (_wantSettle)  { _wantSettle  = false; AudioEngine::settleSdSounds(); _soundsPending = _wantLoad; continue; }
     if (_wantSfz)     { _wantSfz     = false; SfzStore::servir(); continue; }
     if (_wantInstData) { _wantInstData = false; InstData::serve(); continue; }
     if (_wantJob)     { _wantJob     = false; _job();      continue; }
+    if (_externalsLeft) {                                 // the rest of the reserve, one at a time, after everything else
+      if (!Modules::External::scanSdNext()) { _externalsLeft = false; if (_mounted) _externalsRead = true; }
+      continue;
+    }
     __sync_lock_release(&_taskAlive);
     // A flag raised between the last turn and the release: back to work, unless its
     // raiser already took the flag — then its notification wakes us at once.
     if ((_wantRebuild || _wantVerify || _wantCheck || _wantUnmount || _wantMount || _wantLoad || _wantSettle || _wantMeasure
-         || _wantWiring || _wantHeads || _wantSfz || _wantJob || _wantExternals || _wantInstData) && !__sync_lock_test_and_set(&_taskAlive, 1)) continue;
+         || _wantWiring || _wantHeads || _wantSfz || _wantJob || _wantExternals || _wantInstData || _externalsLeft) && !__sync_lock_test_and_set(&_taskAlive, 1)) continue;
     ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
   }
 }

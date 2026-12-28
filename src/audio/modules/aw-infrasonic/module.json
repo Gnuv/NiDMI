@@ -8,7 +8,7 @@
   "class": "AwInfrasonic",
   "header": "AwInfrasonic.h",
   "sources": [],
-  "prefix": "awinf",
+  "prefix": "awinfr",
   "inputs": 2,
   "outputs": 2,
   "params": [

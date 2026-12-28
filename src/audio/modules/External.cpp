@@ -897,9 +897,75 @@ void sdChanged(const char* file, const uint8_t* image, size_t len, bool ok) {
   nidmi_ws_pousser("NIDMI_MODULES");                   // the tabs ask GET /api/audio/modules again
 }
 
+/* THE COMPOSITION'S FIRST (§529): 300 externals take 40 s to read. Those the open composition names are read at
+ * once and loaded, the others one by one after the sounds (scanSdNext): a cue played at power-on waits for neither. */
+namespace {
+struct Entry { String file; size_t size; };
+std::vector<Entry> toRead;                          // sd-card task only
+unsigned readCount = 0;                             // read since the last announce
+
+/* One more of the SD's externals read and declared, out of the Guard (the SD takes its time): one the open composition
+ * names if there is one (`namedOnly`: nothing else). False: none left. */
+bool readNext(bool namedOnly) {
+  if (!SdCard::mounted()) { toRead.clear(); return false; }
+  if (toRead.empty()) return false;
+  size_t at = 0;
+  bool named = false;
+  {
+    const std::vector<String> want = wanted();
+    for (size_t i = 0; i < toRead.size() && !named; i++)
+      for (const String& id : want) if (toRead[i].file == id + ".external") { at = i; named = true; break; }
+  }
+  if (namedOnly && !named) return false;
+  const Entry f = toRead[at];
+  toRead.erase(toRead.begin() + at);
+  vTaskDelay(1);
+  std::shared_ptr<char> image;
+  size_t n = 0;
+  Stored x;
+  x.file = f.file;
+  x.sd = true;
+  String decl, names, why;
+  if (!readSd(f.file, image, n, why)) { NIDMI_WEB_LOG("[externals] SD : %s illisible : %s", f.file.c_str(), why.c_str()); return true; }
+  x.bytes = n;
+  if (!peek((const uint8_t*)image.get(), n, x.id, x.role, decl, x.refused, &names)) {
+    NIDMI_WEB_LOG("[externals] SD : %s refusé : %s", f.file.c_str(), x.refused.c_str());
+    return true;
+  }
+  x.crc = crcOf((const uint8_t*)image.get(), n);
+  {
+    Guard g;
+    uint8_t bi = 0;
+    if (const Stored* y = shelved(x.id.c_str()); y && y->sd) return true;                    // one per id
+    if (builtinOf(x.id.c_str(), bi)) return true;                                           // the firmware carries it
+    dropStorageCopy(x.id.c_str(), x.crc);
+    if ((why = clash(x.id, x.role, names)).length()) { NIDMI_WEB_LOG("[externals] SD : %s refusé : %s", f.file.c_str(), why.c_str()); return true; }
+    x.declared = psramCopy(decl);
+    x.names = psramCopy(names);
+    PsramSmallAllocs ps;   // the copy's Strings in PSRAM: the SD's reserve holds a hundred and more (§478)
+    shelf.push_back(x);
+  }
+  readCount++;
+  if (named && !namedOnly) follow();                // the composition was opened since the scan
+  return true;
+}
+}  // namespace
+
+bool scanSdNext() {
+  if (readNext(false)) return true;
+  if (!readCount) return false;
+  unsigned onSd = 0;
+  { Guard g; for (const Stored& y : shelf) onSd += y.sd; }
+  NIDMI_WEB_LOG("[externals] réserve de la SD : %u external(s), %u nouveau(x)", onSd, readCount);
+  readCount = 0;
+  nidmi_ws_pousser("NIDMI_MODULES");                // the tabs ask GET /api/audio/modules again
+  follow();                                         // a stored copy that left, an external late to its cue
+  return false;
+}
+
 void scanSd() {
+  toRead.clear();
   if (!SdCard::mounted()) return;
-  struct Entry { String file; size_t size; };
   std::vector<Entry> files;
   SdSpiDisk::listDir(SD_FOLDER, [](const char* name, bool dir, uint32_t size, void* ctx) {
     String n = name;
@@ -928,43 +994,10 @@ void scanSd() {
       if (!known) fresh.push_back(f);
     }
   }
-  // The new ones read, out of the Guard (the SD takes its time), a tick's pause between two.
-  unsigned added = 0;
-  for (const Entry& f : fresh) {
-    if (!SdCard::mounted()) break;
-    vTaskDelay(1);
-    std::shared_ptr<char> image;
-    size_t n = 0;
-    Stored x;
-    x.file = f.file;
-    x.sd = true;
-    String decl, names, why;
-    if (!readSd(f.file, image, n, why)) { NIDMI_WEB_LOG("[externals] SD : %s illisible : %s", f.file.c_str(), why.c_str()); continue; }
-    x.bytes = n;
-    if (!peek((const uint8_t*)image.get(), n, x.id, x.role, decl, x.refused, &names)) {
-      NIDMI_WEB_LOG("[externals] SD : %s refusé : %s", f.file.c_str(), x.refused.c_str());
-      continue;
-    }
-    x.crc = crcOf((const uint8_t*)image.get(), n);
-    Guard g;
-    uint8_t bi = 0;
-    if (const Stored* y = shelved(x.id.c_str()); y && y->sd) continue;                       // one per id
-    if (builtinOf(x.id.c_str(), bi)) continue;                                              // the firmware carries it
-    dropStorageCopy(x.id.c_str(), x.crc);
-    if ((why = clash(x.id, x.role, names)).length()) { NIDMI_WEB_LOG("[externals] SD : %s refusé : %s", f.file.c_str(), why.c_str()); continue; }
-    x.declared = psramCopy(decl);
-    x.names = psramCopy(names);
-    {
-      PsramSmallAllocs ps;   // the copy's Strings in PSRAM: the SD's reserve holds a hundred and more (§478)
-      shelf.push_back(x);
-    }
-    added++;
-    changed = true;
-  }
-  unsigned onSd = 0;
-  { Guard g; for (const Stored& y : shelf) onSd += y.sd; }
-  NIDMI_WEB_LOG("[externals] réserve de la SD : %u external(s), %u nouveau(x)", onSd, added);
-  if (changed) nidmi_ws_pousser("NIDMI_MODULES");   // the tabs ask GET /api/audio/modules again
+  toRead = std::move(fresh);
+  bool named = false;
+  while (readNext(true)) named = true;
+  if (changed || named) nidmi_ws_pousser("NIDMI_MODULES");   // the tabs ask GET /api/audio/modules again
   follow();                                         // what the open composition names, loaded from it
 }
 

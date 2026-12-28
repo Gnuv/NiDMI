@@ -1,5 +1,5 @@
 MODULES = [
-dict(upstream='Holt2', prefix='awholt', mesures='§426',
+dict(upstream='Holt2', prefix='awhol2', mesures='§426',
   doc='Holt2: a resonant lowpass made of Holt’s double exponential smoothing (level and trend, forecast one sample\n'
       ' * ahead), cascaded up to eight times — Poles fades the stages in one after another.',
   params=[('freq','Fréquence',0,1,1,0.01), ('reso','Résonance',0,1,0.5,0.01), ('poles','Pôles',0,1,1,0.01),
