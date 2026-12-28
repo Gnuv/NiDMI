@@ -31,6 +31,9 @@ void setupInterfaceAPI(AsyncWebServer& server);
 void setupTransportNotesAPI(AsyncWebServer& server);   // the transport notes (§215)
 extern "C" void nidmi_announce_memory_now();           // NiDMI.cpp: the memory, to a tab that asked (§217)
 void setupLiveAPI(AsyncWebServer& server);
+#ifdef NIDMI_SEQUENCER_BENCH
+void setupSequencerBench(AsyncWebServer& server);   // src/diag/SequencerBench.cpp
+#endif
 void setupSyncAPI(AsyncWebServer& server);         // the shared clock (PROPOSITION_HORLOGE.md)
 void setupLibraryAPI(AsyncWebServer& server);         // script models and presets (§249)
 
@@ -670,6 +673,9 @@ void setupWebAPI(AsyncWebServer& server, AsyncWebSocket& ws) {
     setupSystemAPI(server);
     setupOtaAPI(server);
     setupAudioAPI(server);
+#ifdef NIDMI_SEQUENCER_BENCH
+    setupSequencerBench(server);
+#endif
     setupFichiersAPI(server);
     setupInterfaceAPI(server);
     setupLiveAPI(server);
