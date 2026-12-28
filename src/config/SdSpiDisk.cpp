@@ -641,6 +641,16 @@ bool writeFile(const char* path, const uint8_t* data, size_t n, String& reason) 
   if (!writeMore(data, n, reason)) return false;
   return writeEnd(true, reason);
 }
+bool removeFile(const char* path, String& reason) {
+  if (!_ready) { reason = "carte SD absente ou perdue"; return false; }
+  char full[200];
+  snprintf(full, sizeof full, "%c:%s", (char)('0' + _pdrv), path);
+  const FRESULT r = f_unlink(full);
+  _written = _written + 1;                 // its folder's list is stale
+  if (r == FR_OK || r == FR_NO_FILE) return true;
+  reason = "suppression refusee (FatFs " + String((int)r) + ")";
+  return false;
+}
 bool writeReset() { return _writeReset; }
 uint32_t blocksWritten() { return _blocksWritten; }
 uint32_t lastWriteBusyUs() { return _lastBusyUs; }

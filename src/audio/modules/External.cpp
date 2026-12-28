@@ -128,7 +128,6 @@ struct Stored {
   uint32_t crc = 0;                 // its image's fingerprint (§407)
   String other;                     // the open composition was installed with another image of it (§407)
   bool   sd = false;                // its image lives in the SD card's reserve, not in storage (§427)
-  bool   alsoSd = false;            // stored, and the SD's reserve holds it too: the first made room for (§427)
   size_t bytes = 0;                 // its file's size
 };
 std::vector<Stored> shelf;          // under the Guard
@@ -735,8 +734,8 @@ void scan() {
     else if (String names; peek((const uint8_t*)image.get(), n, x.id, x.role, decl, x.refused, &names)) {
       uint8_t bi = 0;
       x.crc = crcOf((const uint8_t*)image.get(), n);
-      // Storage's file wins over the SD reserve's of the same id (§427).
-      if (Stored* y = shelved(x.id.c_str()); y && y->sd) { x.alsoSd = true; shelf.erase(shelf.begin() + (y - shelf.data())); }
+      // The SD holds it: storage's copy goes (§529).
+      if (const Stored* y = shelved(x.id.c_str()); y && y->sd) { Differe::supprimerFichier((String(FOLDER) + "/" + file).c_str()); continue; }
       if (builtinOf(x.id.c_str(), bi)) x.refused = "le firmware porte désormais " + x.id;
       else if (shelved(x.id.c_str())) x.refused = x.id + " : déjà rangé sous " + shelved(x.id.c_str())->file;
       else if ((x.refused = clash(x.id, x.role, names)).length()) {}
@@ -785,9 +784,8 @@ void forgetLocked(const char* id) {
 
 /* ROOM IN STORAGE (§427): what LittleFS uses, from its last measure, plus what was handed to the writes since
  * (the measure is taken again at the silence after them) — an external whose blocks would leave less than
- * STORAGE_MARGIN is refused, once the stored externals no cue of the open composition names, none loaded, have
- * made room: those the SD's reserve holds too first, then the others (the server's reserve keeps them). Said in the
- * console. Under the Guard. */
+ * STORAGE_MARGIN is refused, once the stored externals no cue of the open composition names have made room (the
+ * server's reserve keeps them). Said in the console. A card without an SD only (§529). Under the Guard. */
 long   pending = 0;
 /* Are the externals handed over all written, and measured since? (§516: "the measure has changed" was the test — one that
  * came back to a value already seen counted Talk twice, and refused it.) */
@@ -807,16 +805,16 @@ bool roomFor(size_t len, const String& id, String& why) {
   if (Stored* old = shelved(id.c_str()); old && !old->sd) need -= (long)blocksOf(old->bytes);   // replaced: its blocks go
   auto fits = [&] { return (long)st.used + pending + need + (long)STORAGE_MARGIN <= (long)st.total; };
   const std::vector<String> want = named();
-  // Passes: unloaded ones the SD keeps too, then unloaded ones, then loaded ones (an upload loads its external at
-  // once): unloaded first, if no voice holds them — never one a cue names.
+  // Passes: unloaded ones, then loaded ones (an upload loads its external at once) if no voice holds them — never
+  // one a cue names.
   // A GENERATOR (Talk, §515) is asked for outside the cues, by hand: only once nothing else can go.
   auto tool = [](const Stored& y) { return y.declared && isGenerator(y.declared.get()); };
-  for (int pass = 0; pass < 4 && !fits(); pass++)
+  for (int pass = 0; pass < 3 && !fits(); pass++)
     for (size_t i = 0; i < shelf.size() && !fits();) {
       Stored& y = shelf[i];
       Slot* s = slotOf(y.id.c_str());
-      const bool spare = !y.sd && y.id != id && tool(y) == (pass == 3) && (pass == 2 ? (s && !s->builtin) : !s) &&
-                         std::find(want.begin(), want.end(), y.id) == want.end() && (pass != 0 || y.alsoSd);
+      const bool spare = !y.sd && y.id != id && tool(y) == (pass == 2) && (pass == 1 ? (s && !s->builtin) : !s) &&
+                         std::find(want.begin(), want.end(), y.id) == want.end();
       if (!spare) { i++; continue; }
       if (s) {
         if (!releaseVoices(*s)) { i++; continue; }           // held by a voice: kept
@@ -826,16 +824,13 @@ bool roomFor(size_t len, const String& id, String& why) {
         release(*s);
       }
       const String gone = y.id;
-      const bool sdToo = y.alsoSd;
       pending -= (long)blocksOf(y.bytes);
-      NIDMI_WEB_LOG("[externals] %s retiré de la mémoire interne pour faire de la place (%s le garde)", gone.c_str(),
-                    sdToo ? "la réserve de la SD" : "la réserve du serveur");
+      NIDMI_WEB_LOG("[externals] %s retiré de la mémoire interne pour faire de la place (la réserve du serveur le garde)", gone.c_str());
       forgetLocked(gone.c_str());                            // its entry erased: shelf[i] is the next one
-      if (sdToo) SdCard::rescanExternals();
     }
   if (!fits()) {
     why = "mémoire interne pleine : " + String((unsigned)(st.total / 1024)) + " Ko, dont " + String((unsigned)(STORAGE_MARGIN / 1024)) +
-          " gardés libres — retirer des externals, ou les ranger dans la réserve de la SD";
+          " gardés libres — mettre une carte SD : les externals y vivent";
     return false;
   }
   pending += need;
@@ -843,6 +838,64 @@ bool roomFor(size_t len, const String& id, String& why) {
 }
 
 }  // namespace
+
+namespace {
+/* An image of `id` that is not `crc` leaves its place, unless a voice still holds it (then at the next start). */
+void unloadOther(const char* id, uint32_t loadedCrc, uint32_t crc) {
+  Slot* s = slotOf(id);
+  if (!s || s->builtin || loadedCrc == crc || !releaseVoices(*s)) return;
+  s->ready = false;
+  __sync_synchronize();
+  vTaskDelay(pdMS_TO_TICKS(20));   // a block the audio task may still be in has ended
+  release(*s);
+}
+/* THE SD FIRST (§529): it holds `id`, so storage does not keep its copy — an old one there played in place of the
+ * SD's, for good. Under the Guard. */
+void dropStorageCopy(const char* id, uint32_t sdCrc) {
+  const Stored* y = shelved(id);
+  if (!y || y->sd) return;
+  const uint32_t old = y->crc;
+  NIDMI_WEB_LOG("[externals] %s retiré de la mémoire interne : la SD le porte", id);
+  forgetLocked(id);
+  unloadOther(id, old, sdCrc);
+}
+}  // namespace
+
+void sdChanged(const char* file, const uint8_t* image, size_t len, bool ok) {
+  String id = file;
+  if (!id.endsWith(".external")) return;
+  id = id.substring(0, id.length() - strlen(".external"));
+  {
+    Guard g;
+    Stored* y = shelved(id.c_str());
+    const uint32_t old = y ? y->crc : 0;
+    if (!ok) {                                        // what the SD holds now: read again by the scan that follows
+      if (y && y->sd) shelf.erase(shelf.begin() + (y - shelf.data()));
+      return;
+    }
+    if (!image) {                                     // deleted
+      if (y && y->sd) shelf.erase(shelf.begin() + (y - shelf.data()));
+      unloadOther(id.c_str(), old, ~old);
+    } else {
+      Stored x;
+      String decl, names;
+      uint8_t bi = 0;
+      if (!peek(image, len, x.id, x.role, decl, x.refused, &names) || x.id != id || builtinOf(id.c_str(), bi)) return;
+      x.crc = crcOf(image, len);
+      if (y && !y->sd) forgetLocked(id.c_str());
+      else if (y) shelf.erase(shelf.begin() + (y - shelf.data()));
+      if (y) unloadOther(id.c_str(), old, x.crc);
+      PsramSmallAllocs ps;                            // the entry's Strings in PSRAM (§478)
+      x.file = file;
+      x.sd = true;
+      x.bytes = len;
+      x.declared = psramCopy(decl);
+      x.names = psramCopy(names);
+      shelf.push_back(x);
+    }
+  }
+  nidmi_ws_pousser("NIDMI_MODULES");                   // the tabs ask GET /api/audio/modules again
+}
 
 void scanSd() {
   if (!SdCard::mounted()) return;
@@ -856,7 +909,7 @@ void scanSd() {
       static_cast<std::vector<Entry>*>(ctx)->push_back({n, (size_t)size});
     return true;
   }, &files);
-  // What changed: SD entries whose file is gone or another size leave; storage's entries say whether the SD holds them too.
+  // What changed: SD entries whose file is gone or another size leave.
   std::vector<Entry> fresh;
   bool changed = false;
   {
@@ -869,11 +922,9 @@ void scanSd() {
       shelf.erase(shelf.begin() + i);
       changed = true;
     }
-    for (Stored& y : shelf)
-      if (!y.sd) y.alsoSd = std::any_of(files.begin(), files.end(), [&](const Entry& f) { return f.file == y.id + ".external"; });
     for (const Entry& f : files) {
       const bool known = std::any_of(shelf.begin(), shelf.end(), [&](const Stored& y) {
-        return (y.sd && y.file == f.file) || (!y.sd && y.id + ".external" == f.file); });
+        return y.sd && y.file == f.file; });
       if (!known) fresh.push_back(f);
     }
   }
@@ -897,8 +948,9 @@ void scanSd() {
     x.crc = crcOf((const uint8_t*)image.get(), n);
     Guard g;
     uint8_t bi = 0;
-    if (Stored* y = shelved(x.id.c_str())) { if (!y->sd) y->alsoSd = true; continue; }   // storage's wins; one per id
+    if (const Stored* y = shelved(x.id.c_str()); y && y->sd) continue;                       // one per id
     if (builtinOf(x.id.c_str(), bi)) continue;                                              // the firmware carries it
+    dropStorageCopy(x.id.c_str(), x.crc);
     if ((why = clash(x.id, x.role, names)).length()) { NIDMI_WEB_LOG("[externals] SD : %s refusé : %s", f.file.c_str(), why.c_str()); continue; }
     x.declared = psramCopy(decl);
     x.names = psramCopy(names);
@@ -910,15 +962,16 @@ void scanSd() {
     changed = true;
   }
   unsigned onSd = 0;
-  { Guard g; for (const Stored& y : shelf) onSd += y.sd || y.alsoSd; }
+  { Guard g; for (const Stored& y : shelf) onSd += y.sd; }
   NIDMI_WEB_LOG("[externals] réserve de la SD : %u external(s), %u nouveau(x)", onSd, added);
   if (changed) nidmi_ws_pousser("NIDMI_MODULES");   // the tabs ask GET /api/audio/modules again
   follow();                                         // what the open composition names, loaded from it
 }
 
-bool load(const uint8_t* image, size_t len, String& id, String& reason, bool* loaded) {
+bool load(const uint8_t* image, size_t len, String& id, String& reason, bool* loaded, uint32_t* job) {
   Guard g;
   if (loaded) *loaded = false;
+  if (job) *job = 0;
   Role role = FX_ROLE;
   String decl, names;
   if (!peek(image, len, id, role, decl, reason, &names)) return false;
@@ -932,6 +985,26 @@ bool load(const uint8_t* image, size_t len, String& id, String& reason, bool* lo
   /* AN EXTERNAL OF ITS OWN: its card names its alone (§407), refused before anything is written; loaded if it
    * is (replaced), or if a place is free or can be freed; stored in any case. */
   if ((reason = clash(id, role, names)).length()) return false;
+  /* THE SD FIRST (§529), whoever sends it and wherever they aimed: a card with an SD keeps its externals there and
+   * storage holds none. Before its SD is read (the first seconds of a start), nobody can say what it holds: refused,
+   * to be sent again — it is then that an app sent Plaits "missing" to storage, at each restart. */
+  if (SdCard::externalsPending()) { reason = "la carte lit encore les externals de sa SD : reessayer"; return false; }
+  if (SdCard::mounted()) {
+    const Stored* y = shelved(id.c_str());
+    if (y && y->sd && y->bytes == len && y->crc == crcOf(image, len)) {      // the same image: nothing written
+      if (loaded) *loaded = slotOf(id.c_str()) != nullptr;
+      return true;
+    }
+    if (const Slot* s = slotOf(id.c_str()); s && !releaseVoices(*s)) { reason = id + " : une cue le tient — l'arrêter d'abord"; return false; }
+    uint8_t* body = heap_caps_get_free_size(MALLOC_CAP_SPIRAM) > len + 256 * 1024
+                    ? (uint8_t*)heap_caps_malloc(len, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) : nullptr;
+    if (!body) { reason = "mémoire : pas la place de garder " + id + " le temps de l'écrire sur la SD"; return false; }
+    memcpy(body, image, len);
+    uint32_t n = 0;
+    if (!SdCard::requestWrite((String(SD_FOLDER) + "/" + id + ".external").c_str(), body, len, n, reason)) return false;
+    if (job) *job = n;
+    return true;                                      // indexed by sdChanged, loaded by the follow after it
+  }
   if (!roomFor(len, id, reason)) return false;
   const bool was = slotOf(id.c_str()) != nullptr;
   // A generator no cue names is kept, not loaded (§515): the test lane loads it while it plays.
@@ -958,7 +1031,7 @@ bool load(const uint8_t* image, size_t len, String& id, String& reason, bool* lo
   x->names = psramCopy(names);
   x->crc = crc;
   x->bytes = len;
-  if (x->sd) { x->sd = false; x->alsoSd = true; }   // the SD's reserve held it: storage's now wins
+  x->sd = false;                              // a card lost since: storage's, until it is back
   x->refused = x->failed = x->other = String();
   const bool kept = same || Differe::poserFichierCopie(storedPath(id.c_str()).c_str(), (const char*)image, len);
   if (Slot* s = slotOf(id.c_str())) s->stored = kept;
@@ -966,19 +1039,24 @@ bool load(const uint8_t* image, size_t len, String& id, String& reason, bool* lo
   return true;
 }
 
-bool remove(const char* id, String& reason) {
+bool remove(const char* id, String& reason, uint32_t* job) {
   Guard g;
+  if (job) *job = 0;
   Slot* s = slotOf(id);
   const Stored* kept = shelved(id);
   const bool onSd = kept && kept->sd;
-  if (!s && onSd) { reason = String(id) + " est dans la réserve de la SD : la carte n'y supprime rien"; return false; }
+  if (onSd && (!s || !s->builtin)) {
+    if (s && !releaseVoices(*s)) { reason = String(id) + " : une cue le tient — l'arrêter d'abord"; return false; }
+    uint32_t n = 0;
+    if (!SdCard::requestRemove((String(SD_FOLDER) + "/" + kept->file).c_str(), n, reason)) return false;
+    if (job) *job = n;
+    return true;                                      // forgotten by sdChanged
+  }
   if (!s) {
     // Not loaded: a stored image, deleted all the same.
     size_t size = 0;
     if (shelved(id) || (fileId(id) && StorageIndex::fileSize(storedPath(id).c_str(), size))) {
-      const bool sdToo = kept && kept->alsoSd;
       forgetLocked(id);
-      if (sdToo) SdCard::rescanExternals();   // the SD's reserve still holds it
       return true;
     }
     reason = String("aucun external chargé ni rangé pour ") + id;
@@ -995,11 +1073,7 @@ bool remove(const char* id, String& reason) {
   __sync_synchronize();
   vTaskDelay(pdMS_TO_TICKS(20));
   release(*s);
-  if (own && !onSd) {
-    const bool sdToo = kept && kept->alsoSd;
-    forgetLocked(id);
-    if (sdToo) SdCard::rescanExternals();   // the SD's reserve still holds it
-  }
+  if (own) forgetLocked(id);
   return true;
 }
 
@@ -1007,6 +1081,12 @@ void forget(const char* id) {
   if (!fileId(id)) return;
   Guard g;
   forgetLocked(id);
+}
+
+bool onSd(const char* id) {
+  Guard g;
+  const Stored* x = shelved(id);
+  return x && x->sd;
 }
 
 /* ── the test lane's place (§515) ── */
@@ -1185,6 +1265,8 @@ String status() {
   Guard g;
   String j = offer();
   j.remove(j.length() - 1);                  // its "}": the rest follows
+  // Where they live (§529): its SD, or storage without one; `reading`: its SD not indexed yet, what follows is not all.
+  j += String(",\"home\":\"") + (SdCard::mounted() ? "sd" : "storage") + "\",\"reading\":" + (SdCard::externalsPending() ? "true" : "false");
   j += ",\"externals\":[";
   bool first = true;
   for (const Slot& s : slots) {
@@ -1208,7 +1290,7 @@ String status() {
     j += "\"file\":\"" + x.file + "\",\"id\":\"" + x.id + "\",\"role\":\"" + (x.role == INST_ROLE ? "inst" : "fx") +
          "\",\"loaded\":" + (slotOf(x.id.c_str()) ? "true" : "false");
     if (x.crc)                  j += ",\"crc\":\"" + hex8(x.crc) + "\"";
-    j += ",\"bytes\":" + String((unsigned)x.bytes) + ",\"where\":\"" + (x.sd ? "sd" : x.alsoSd ? "storage+sd" : "storage") + "\"";
+    j += ",\"bytes\":" + String((unsigned)x.bytes) + ",\"where\":\"" + (x.sd ? "sd" : "storage") + "\"";
     if (x.refused.length())     j += ",\"refused\":\"" + x.refused + "\"";
     else if (x.failed.length()) j += ",\"failed\":\"" + x.failed + "\"";
     if (x.other.length())       j += ",\"other\":\"" + x.other + "\"";

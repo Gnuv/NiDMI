@@ -39,6 +39,8 @@ volatile bool     _wantWiring  = false;
 volatile bool     _wantHeads   = false;
 volatile bool     _wantSfz     = false;
 volatile bool     _wantExternals = false;   // the externals' reserve to index (§427)
+volatile bool     _externalsRead = false;   // indexed at least once since the mount (§529)
+volatile bool     _jobIsRemove   = false;   // the job deletes `_jobPath`
 volatile bool     _wantInstData = false;    // an instrument's data to read (§448)
 /* THE JOB (§248): one at a time — a kit's file WRITTEN (the editor saves) or READ (the editor opens
  * it, a waveform). The web server posts it, the task does it: the SD is never read from async_tcp — a
@@ -390,6 +392,7 @@ void _mount() {
   _wantLoad = true;
   _wantHeads = true;                                    // clip heads may have been waiting for the card
   _wantSfz = true;                                      // so may an SFZ kit that was asked for (SfzStore::servir)
+  _externalsRead = false;
   _wantExternals = true;                                // the externals' reserve (§427), before the sounds settle
 }
 
@@ -633,14 +636,19 @@ void _job() {
   if (!_mounted) reason = "carte SD absente ou perdue";
   else if (_jobIsPeaks) { _readPeaks(reason); ok = reason.isEmpty(); }
   else if (_jobIsStream) ok = _streamWrite(reason);
+  else if (_jobIsRemove) ok = SdSpiDisk::removeFile(_jobPath, reason);
   else if (_jobIsWrite) ok = SdSpiDisk::writeFile(_jobPath, _jobData, _jobBytes, reason);
   else { _read(reason); ok = reason.isEmpty(); }
+  /* The reserve changed (§427, §529): its index says it before the job is done. */
+  if ((_jobIsWrite || _jobIsRemove) && !strncmp(_jobPath, "/externals/", 11)) {
+    Modules::External::sdChanged(_jobPath + 11, _jobIsRemove ? nullptr : _jobData, _jobBytes, ok);
+    _wantExternals = true;
+  }
   if (_jobIsWrite) {
     heap_caps_free(_jobData);
     _jobData = nullptr;
     if (!_jobIsStream || !_soundName[0]) _jobReloaded = ok ? SfzStore::refresh(_jobPath) : 0;
     if (ok && !_jobIsStream && InstData::pathOk(_jobPath)) InstData::refresh(_jobPath);   // a model written again (§448)
-    if (ok && !strncmp(_jobPath, "/externals/", 11)) _wantExternals = true;   // the reserve grew (§427)
     /* The card reset under the write (its supply sags under the programming current, MESURES
      * §248): the driver initialised it again, but FatFs still holds what it read before and
      * what it failed to write. Mounted again from the card itself. */
@@ -655,9 +663,9 @@ void _job() {
     NIDMI_WEB_LOG("[SD] forme d'onde de %s : %s (%lu ms)", _jobPath, ok ? "lue" : _jobReason, (unsigned long)_jobMs);
     return;
   }
-  if (!_jobIsWrite && ok) return;                           // a read says nothing: it is taken at once
+  if (!_jobIsWrite && !_jobIsRemove && ok) return;                           // a read says nothing: it is taken at once
   NIDMI_WEB_LOG("[SD] %s : %s (%u o, %lu ms%s%s)", _jobPath,
-                ok ? "ecrit" : (_jobIsWrite ? "NON ecrit" : "NON lu"),
+                ok ? (_jobIsRemove ? "supprime" : "ecrit") : (_jobIsRemove ? "NON supprime" : _jobIsWrite ? "NON ecrit" : "NON lu"),
                 (unsigned)_jobBytes, (unsigned long)_jobMs, ok ? "" : " — ", ok ? "" : _jobReason);
   if (!_jobIsWrite) return;
   char frame[240];
@@ -675,7 +683,7 @@ void _task(void*) {
     if (_wantMeasure) { _wantMeasure = false; _measure();  continue; }
     if (_wantWiring)  { _wantWiring  = false; if (_declared && !_mounted) _probeWiring(); continue; }
     if (_wantHeads)   { _wantHeads   = false; SdStream::loadHeads(); continue; }
-    if (_wantExternals) { _wantExternals = false; Modules::External::scanSd(); continue; }
+    if (_wantExternals) { _wantExternals = false; Modules::External::scanSd(); if (_mounted) _externalsRead = true; continue; }
     if (_wantLoad)    { _wantLoad    = false; _loadSounds(); continue; }
     if (_wantSettle)  { _wantSettle  = false; AudioEngine::settleSdSounds(); _soundsPending = _wantLoad; continue; }
     if (_wantSfz)     { _wantSfz     = false; SfzStore::servir(); continue; }
@@ -826,6 +834,12 @@ void rescanExternals() {
   _startTask();
 }
 
+bool externalsPending() {
+  if (!_declared) return false;
+  if (!_mounted) return _attempts == 0;               // absent or lost: never waited for
+  return !_externalsRead;
+}
+
 void loadSounds() {
   if (!_mounted) return;
   _soundsPending = true;
@@ -899,12 +913,13 @@ static bool _takeSlot(String& reason) {
   return true;
 }
 
-static bool _post(bool write, const char* path, uint8_t* data, size_t n, uint32_t& job, String& reason) {
+static bool _post(bool write, const char* path, uint8_t* data, size_t n, uint32_t& job, String& reason, bool remove = false) {
   if (!_declared || !_mounted) { reason = "carte SD absente ou perdue"; return false; }
   if (!path || strlen(path) >= sizeof _jobPath) { reason = "chemin trop long"; return false; }
   if (!_takeSlot(reason)) return false;
   strlcpy(_jobPath, path, sizeof _jobPath);
   _jobIsWrite = write;
+  _jobIsRemove = remove;
   _jobIsPeaks = false;
   _jobIsStream = false;
   _jobData = data; _jobBytes = n;
@@ -922,6 +937,11 @@ bool requestWrite(const char* path, uint8_t* data, size_t n, uint32_t& job, Stri
   return false;
 }
 
+bool requestRemove(const char* path, uint32_t& job, String& reason) {
+  if (!path || strncmp(path, "/externals/", 11)) { reason = "la carte ne supprime sur la SD que des externals"; return false; }
+  return _post(false, path, nullptr, 0, job, reason, true);
+}
+
 bool beginSoundWrite(const char* path, size_t total, uint32_t& job, String& reason) {
   if (!_declared || !_mounted) { reason = "carte SD absente ou perdue"; return false; }
   if (!path || !total) { reason = "fichier vide"; return false; }
@@ -934,6 +954,7 @@ bool beginSoundWrite(const char* path, size_t total, uint32_t& job, String& reas
   strlcpy(_jobPath, path, sizeof _jobPath);
   strlcpy(_soundName, sound ? name : "", sizeof _soundName);
   _jobIsWrite = true;
+  _jobIsRemove = false;
   _jobIsPeaks = false;
   _jobIsStream = true;
   _jobData = nullptr; _jobBytes = total;
@@ -994,6 +1015,7 @@ bool requestPeaks(const char* path, uint32_t dataOffset, uint32_t frames, uint32
   if (!_takeSlot(reason)) return false;
   strlcpy(_jobPath, path, sizeof _jobPath);
   _jobIsWrite = false;
+  _jobIsRemove = false;
   _jobIsPeaks = true;
   _jobIsStream = false;
   _jobData = nullptr; _jobBytes = (size_t)frames * 2u * channels;
@@ -1041,7 +1063,7 @@ String jobStatus() {
   static const char* const states[] = { "none", "pending", "done", "failed" };
   String r = _jobReason; r.replace("\"", "'");
   String p = _jobPath;   p.replace("\"", "'");
-  return "{\"job\":" + String((unsigned long)_jobId) + ",\"kind\":\"" + (_jobIsPeaks ? "peaks" : _jobIsStream ? "sound" : _jobIsWrite ? "write" : "read")
+  return "{\"job\":" + String((unsigned long)_jobId) + ",\"kind\":\"" + (_jobIsPeaks ? "peaks" : _jobIsRemove ? "remove" : _jobIsStream ? "sound" : _jobIsWrite ? "write" : "read")
        + "\",\"state\":\"" + states[_jobState & 3]
        + "\",\"path\":\"" + p + "\",\"bytes\":" + String((unsigned)_jobBytes)
        + ",\"ms\":" + String((unsigned long)_jobMs) + ",\"reloaded\":" + String(_jobReloaded)

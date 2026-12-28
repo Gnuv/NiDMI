@@ -38,14 +38,18 @@
 namespace Modules {
 namespace External {
 
-constexpr const char* FOLDER = "/externals";   // in storage
-/* THE RESERVE ON THE SD CARD (MESURES §427). One composes before knowing which externals one will use: the
+constexpr const char* FOLDER = "/externals";   // in storage: a card WITHOUT an SD only
+/* THE SD FIRST (MESURES §529). An external lives on the SD card. A card that has one keeps NONE in storage: an image
+ * sent goes to the SD, whoever sends it and wherever they aimed, and a copy found in storage is deleted as soon as
+ * the SD holds that id. Storage is for a card with no SD in its slot. Before (§427-528) storage's copy won, and an
+ * app that asked before the SD was read sent Plaits there at each restart: an old Plaits played for good.
+ *
+ * THE RESERVE ON THE SD CARD (MESURES §427). One composes before knowing which externals one will use: the
  * reserve must always be at hand — the server's (the Salle), and the SD card's when there is one, to compose
  * on the card with no server. SD_FOLDER/<id>.external, filled from a computer or through the card (POST
  * /api/fichier volume=sd, written by the sd-card task). The card indexes it in that task once the card is
  * mounted (each image's head read, a tick's pause between two), DECLARES it with what storage keeps, and loads
- * from it what the open composition names, in the storage task — storage then holds only what was sent to it.
- * A file storage keeps wins over the SD's of the same id. Nothing is deleted on the SD by the card. */
+ * from it what the open composition names, in the storage task. Deleted there only when asked to (remove). */
 constexpr const char* SD_FOLDER = "/externals";   // on the SD card
 /* What storage keeps free (§427): an external that would leave less is refused — after the stored externals the
  * open composition does not name have made room, those the SD also holds first. A full LittleFS walked itself
@@ -59,6 +63,10 @@ void begin(bool restoreStored);
 /* The SD card's reserve, indexed again: new or changed files read, gone ones forgotten; then what the open
  * composition names is loaded. In the sd-card task only (SdCard.cpp). */
 void scanSd();
+/* The sd-card task wrote (`image`, `len` bytes) or deleted (`image` null) SD_FOLDER/<file> — or failed to (`ok`). */
+void sdChanged(const char* file, const uint8_t* image, size_t len, bool ok);
+/* Does the SD hold `id`? Any task but the audio's. */
+bool onSd(const char* id);
 
 /* The open composition's cues changed (a list arrived, a composition opened): load the
  * externals they name, in the storage task; returns once done. */
@@ -89,10 +97,11 @@ void retryTick(uint32_t nowMs);
  * A writer: the web server. False, with the reason, if the image is not one, is of another ABI,
  * calls what this firmware does not offer, is not a valid module (or names parameters another
  * module has), a cue holds the one it replaces, or the PSRAM is short. */
-bool load(const uint8_t* image, size_t len, String& id, String& reason, bool* loaded = nullptr);
+/* `job`: the write on the SD card it became (SdCard::jobStatus), 0 when it is in storage or already there. */
+bool load(const uint8_t* image, size_t len, String& id, String& reason, bool* loaded = nullptr, uint32_t* job = nullptr);
 /* Remove the external as `id` (a stand-in switched off, a module of its own no cue
  * holds), its PSRAM given back, its stored file deleted. */
-bool remove(const char* id, String& reason);
+bool remove(const char* id, String& reason, uint32_t* job = nullptr);
 /* Delete the stored image of `id`, if storage holds one (loaded or not), and its index entry. */
 void forget(const char* id);
 /* Play the stand-in for `id` in place of the built-in one (true), or the built-in again. */

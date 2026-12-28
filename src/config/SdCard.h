@@ -85,6 +85,9 @@ void loadHeads();
 /* The externals' reserve on the card (External.h, SD_FOLDER, MESURES §427) to be indexed again: at each
  * mount, after a file written under it, and when storage forgot one the SD holds too. Callable from ANY task. */
 void rescanExternals();
+/* The card is declared and its externals are not indexed yet (the first seconds after a start, a mount): nobody
+ * can say whether it holds one. False with no card in the slot. Any task. */
+bool externalsPending();
 /* The SFZ store has a wish or housekeeping waiting (SfzStore.h): the task serves it —
  * reads the kit, retires what no cue names. Callable from ANY task; never waits. */
 void requestSfz();
@@ -103,6 +106,8 @@ void requestInstData();
  * jobStatus(): the last job, as JSON — {"job","kind":"read"|"write","state":"pending"|"done"|"failed",
  * "path","bytes","ms","reloaded","reason"}. Any task. */
 bool   requestWrite(const char* path, uint8_t* data, size_t n, uint32_t& job, String& reason);
+/* Delete a file: the externals' reserve only (External::remove) — nothing else on the SD is deleted by the card. */
+bool   requestRemove(const char* path, uint32_t& job, String& reason);
 /* THE WAVEFORM OF A STREAMED SOUND (MESURES §253): the same slot, a third kind — the task reads
  * the sound's data (`frames` frames of `channels` from byte `dataOffset`), whole up to 2 MB, else
  * its head (up to its first sound, 1 MB at most) and one 4 KB window per column, and keeps the

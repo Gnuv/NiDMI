@@ -6,7 +6,8 @@
 
 > **Tout module neuf est un EXTERNAL** (règle de Gaël, 04/12, MESURES §418) : `"external": true` dans son `module.json`
 > (`import-faust.py` le pose d'office pour un module neuf), construit à part par `bash scripts/externals/build.sh <id>
-> <sortie>.external`, téléversé dans `storage` — jamais dans une recette ni dans l'image. Un external n'appelle que les
+> <sortie>.external`, envoyé à la carte, qui le range sur sa SD — jamais en mémoire
+> interne si elle a une SD (MESURES §529), jamais dans une recette ni dans l'image. Un external n'appelle que les
 > fonctions d'`Imports.cpp`. `"every_card": true` (MESURES §515, Talk) : posé sur chaque carte après son image ; à réserver à un
 > outil de la carte elle-même. Ce qui est déjà dans le firmware y reste jusqu'à décision.
 

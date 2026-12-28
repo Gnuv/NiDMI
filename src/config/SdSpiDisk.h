@@ -46,6 +46,7 @@ bool writeFile(const char* path, const uint8_t* data, size_t n, String& reason);
 bool writeBegin(const char* path, String& reason);
 bool writeMore(const uint8_t* data, size_t n, String& reason);
 bool writeEnd(bool commit, String& reason);
+bool removeFile(const char* path, String& reason);   // one file; a missing one is not a failure. THE SD-CARD TASK ONLY
 uint32_t blocksWritten();        // 512-byte blocks written since boot
 uint32_t lastWriteBusyUs();      // the last written block's programming time
 uint32_t lastWriteSettleUs();    // from the end of its busy time until it answered CMD13

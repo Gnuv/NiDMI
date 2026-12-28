@@ -324,11 +324,17 @@ bool cheminReserve(const String& c) {
     if (!isalnum((unsigned char)base[i]) && base[i] != '-' && base[i] != '_') return false;
   return true;
 }
+/* AN EXTERNAL IS WHERE THE CARD KEEPS IT (§529): a client names it, never its medium. */
+bool isExternal(const String& nom) { return genreTeleverse(nom) == Genre::External; }
+String idExternal(const String& c) {
+  const String b = baseDe(c);
+  return b.substring(0, b.length() - strlen(".external"));
+}
 /* The largest file the SD takes from the app, by kind. */
 size_t maxSd(const String& c) {
   String bas = c; bas.toLowerCase();
   if (InstData::pathOk(c.c_str())) return InstData::FILE_MAX;       // a mold's model (§448)
-  return cheminReserve(c) ? EXTERNAL_MAX : SD_SFZ_MAX;
+  return SD_SFZ_MAX;
 }
 bool cheminKit(const String& c, String& raison) {
   if (cheminReserve(c) || InstData::pathOk(c.c_str())) return true;   // the externals' reserve, a mold's model (§448)
@@ -591,7 +597,7 @@ void setupFichiersAPI(AsyncWebServer& server) {
                "{\"extension\":\".interface\",\"genre\":\"interface\",\"volume\":\"%s\",\"dossier\":\"%s\"},"
                "{\"extension\":\".external\",\"genre\":\"external\",\"volume\":\"%s\",\"dossier\":\"%s\"}],",
                VOLUME_INTERNE, SampleStore::DOSSIER, VOLUME_INTERNE, Interface::DOSSIER_ENREGISTREES,
-               VOLUME_INTERNE, Modules::External::FOLDER);
+               sdMounted ? SdCard::VOLUME_ID : VOLUME_INTERNE, Modules::External::FOLDER);
     e.ajouter("\"liste\":[");
     bool premier = true;
     int n = 0;
@@ -643,7 +649,7 @@ void setupFichiersAPI(AsyncWebServer& server) {
    * recent), sinon depuis la flash — lu d'un coup en PSRAM, puis servi. */
   server.on("/api/fichier", HTTP_GET, [](AsyncWebServerRequest* request) {
     const String chemin = request->hasParam("chemin") ? request->getParam("chemin")->value() : String();
-    if (volumeSd(request)) {
+    if (volumeSd(request) || (cheminReserve(chemin) && Modules::External::onSd(idExternal(chemin).c_str()))) {
       /* A kit's file, for the SFZ editor (§248): the sd-card task reads it into PSRAM, then
        * /api/sd/read serves it — 202 here, /api/sd/job says when. The bus is the streams' when
        * live: refused then. */
@@ -696,7 +702,7 @@ void setupFichiersAPI(AsyncWebServer& server) {
                       + ",\"chemin\":\"" + baseSon + "\"}");
         return;
       }
-      if (volumeSd(request)) {
+      if (volumeSd(request) && !isExternal(nom)) {
         /* A kit's file (§248): the body is in PSRAM, the sd-card task writes it. */
         uint8_t* corps = (uint8_t*)request->_tempObject;
         const size_t n = request->contentLength();
@@ -712,7 +718,7 @@ void setupFichiersAPI(AsyncWebServer& server) {
                       + ",\"chemin\":\"" + nom + "\"}");
         return;
       }
-      if (!volumeInterne(request)) { repondre(request, 501, "volume inconnu"); return; }
+      if (!volumeInterne(request) && !isExternal(nom)) { repondre(request, 501, "volume inconnu"); return; }
       switch (genreTeleverse(nom)) {
         case Genre::Son: {
           if (!SampleStore::ecrireFin(request, raison)) { repondre(request, 422, raison); return; }
@@ -751,11 +757,17 @@ void setupFichiersAPI(AsyncWebServer& server) {
           }
           String id;
           bool loaded = false;
-          if (!Modules::External::load(image, n, id, raison, &loaded)) { repondre(request, 422, raison); return; }
+          uint32_t job = 0;
+          if (!Modules::External::load(image, n, id, raison, &loaded, &job)) {
+            repondre(request, raison.endsWith("reessayer") ? 409 : 422, raison);   // 409: the SD is busy, or not read yet
+            return;
+          }
           nidmi_ws_pousser("NIDMI_MODULES");   // the tabs ask GET /api/audio/modules again
           request->send(200, "application/json",
             "{\"status\":\"ok\",\"id\":\"" + id + "\",\"chemin\":\"" + String(Modules::External::FOLDER) + "/" + id +
-            ".external\",\"loaded\":" + (loaded ? "true" : "false") + ",\"en_attente\":true}");
+            ".external\",\"loaded\":" + (loaded ? "true" : "false") + ",\"volume\":\"" +
+            (SdCard::mounted() ? SdCard::VOLUME_ID : VOLUME_INTERNE) + "\"" +
+            (job ? ",\"job\":" + String((unsigned long)job) : String()) + ",\"en_attente\":true}");
           return;
         }
         default:
@@ -770,7 +782,7 @@ void setupFichiersAPI(AsyncWebServer& server) {
         envoyerSonSd(request, baseSon, data, len, index, total);
         return;
       }
-      if (volumeSd(request)) {
+      if (volumeSd(request) && !isExternal(nom)) {
         const size_t max = maxSd(nom);
         if (index == 0 && total && total <= max
             && heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM) > total
@@ -780,7 +792,7 @@ void setupFichiersAPI(AsyncWebServer& server) {
           memcpy((uint8_t*)request->_tempObject + index, data, len);
         return;                                    // checked at the end, with the reason
       }
-      if (!volumeInterne(request)) return;          // refuse a la fin, avec la raison
+      if (!volumeInterne(request) && !isExternal(nom)) return;          // refuse a la fin, avec la raison
       switch (genreTeleverse(nom)) {
         case Genre::Son:
           if (index == 0) {
@@ -812,7 +824,7 @@ void setupFichiersAPI(AsyncWebServer& server) {
    * un script ou une interface enregistree s'effacent au silence (Differe). */
   server.on("/api/fichier", HTTP_DELETE, [](AsyncWebServerRequest* request) {
     const String chemin = request->hasParam("chemin") ? request->getParam("chemin")->value() : String();
-    if (!volumeInterne(request)) { repondre(request, 501, "rien ne se supprime sur la SD par la carte"); return; }
+    if (!volumeInterne(request) && !cheminReserve(chemin)) { repondre(request, 501, "la carte ne supprime sur la SD que des externals"); return; }
     if (!cheminValide(chemin)) { repondre(request, 400, "chemin invalide"); return; }
     const Genre g = genreDe(chemin);
     if (!supprimable(g)) {
@@ -835,7 +847,12 @@ void setupFichiersAPI(AsyncWebServer& server) {
         // Through its store: unloaded with its file, refused while a cue holds it (§398).
         String why;
         const String id = nom.substring(0, nom.length() - strlen(".external"));
-        if (!Modules::External::remove(id.c_str(), why)) { repondre(request, 409, why.c_str()); return; }
+        uint32_t job = 0;
+        if (!Modules::External::remove(id.c_str(), why, &job)) { repondre(request, 409, why.c_str()); return; }
+        if (job) {                                   // on the SD: its task deletes it, then says it
+          request->send(202, "application/json", "{\"status\":\"pending\",\"job\":" + String((unsigned long)job) + "}");
+          return;
+        }
         nidmi_ws_pousser("NIDMI_MODULES");
         ok = true;
         break;
