@@ -1,6 +1,6 @@
 #pragma once
-/* THE SEQUENCERS OF THE SCRIPTS (PROPOSITION_SEQUENCEURS.md in the app repository): what `step.seq("name")` and
- * `markov.seq("name")` play at a step, and how their settings are read from a text.
+/* THE SEQUENCERS OF THE SCRIPTS (PROPOSITION_SEQUENCEURS.md in the app repository): what `step.seq("name")`, `drum.seq("name")`,
+ * `euclid.seq("name")` and `markov.seq("name")` play at a step, and how their settings are read from a text.
  *
  * THE SAME CORE AS THE BROWSER'S, engines/core/midi-script/web/sequencer-core.js: a change here is a change there, and
  * `bash hardware/bench/sequencers/run.sh` (app repository) gives both the same texts and the same steps.
@@ -8,13 +8,17 @@
  * - No Arduino, no allocation, no float, no clock: the caller gives the step's number, `n`, and never the core counts it. Two cards that
  *   name the same step play the same notes, whenever they joined.
  * - Chance is not drawn, it is CALCULATED from the seed and the step (`draw`): same name, same `seed`, same chance everywhere.
- * - step.seq has no past. markov.seq has one, its place: `reach` finds it for any step, a few steps at a time. */
+ * - Only markov.seq has a past, its place: `reach` finds it for any step, a few steps at a time.
+ * - ONE KIND IS ITS TABLE (`Kind`) and what it plays; reading, turning and keeping are written once, for all. Its settings are bytes, and
+ *   its first two say how many values the others have. */
+#include <stddef.h>
 #include <stdint.h>
 #include <string.h>
+#include <new>
 
 namespace Sequencer {
 
-constexpr uint8_t  STEPS_MAX = 64, PLACES_MAX = 16, HITS_MAX = 4;
+constexpr uint8_t  STEPS_MAX = 64, PLACES_MAX = 16, LINES_MAX = 16, REPEAT_MAX = 4, HITS_MAX = 16;
 constexpr uint16_t STEP = 960;                         // a step, in the units of a hit's times
 
 struct Hit { uint8_t note, vel; uint16_t at, len; };   // `at`, `len`: 960 = one step
@@ -33,7 +37,6 @@ inline uint32_t seedOf(const char* name, size_t len, uint8_t seed) {
 
 /* ── step.seq ── */
 struct Step {
-  static constexpr const char* WORD = "step.seq";
   uint8_t steps = 16, direction = 0, duration = 60, seed = 0;
   uint8_t length[5];                                   // of the rows, in the order below
   uint8_t note[STEPS_MAX], on[STEPS_MAX], vel[STEPS_MAX], chance[STEPS_MAX], repeat[STEPS_MAX];
@@ -59,15 +62,50 @@ inline uint8_t play(const Step& d, uint32_t seed, uint32_t n, Hit* out) {
   return times;
 }
 
+/* ── drum.seq: a line is a note; each step of it, a strength or nothing ── */
+struct Drum {
+  uint8_t steps = 16, lines = 6, swing = 0;            // swing: how late every other step is, in hundredths of a step
+  uint8_t length[LINES_MAX], mute[LINES_MAX], note[LINES_MAX], hit[LINES_MAX][STEPS_MAX];
+  Drum() {                                             // a new one is heard: kick, snare, hat
+    static constexpr uint8_t KIT[LINES_MAX] = { 36, 38, 42, 46, 76, 56, 45, 50, 49, 51, 39, 37, 54, 70, 62, 63 };
+    memset(length, 16, sizeof length); memset(mute, 0, sizeof mute); memcpy(note, KIT, sizeof note); memset(hit, 0, sizeof hit);
+    for (uint8_t i = 0; i < STEPS_MAX; i++) { if (i % 4 == 0) hit[0][i] = 110; if (i % 8 == 4) hit[1][i] = 100; if (i % 2 == 0) hit[2][i] = 80; }
+  }
+};
+inline uint8_t play(const Drum& d, uint32_t n, Hit* out) {
+  const uint16_t at = n & 1 ? STEP * d.swing / 100 : 0; uint8_t k = 0;
+  for (uint8_t l = 0; l < d.lines; l++) if (const uint8_t v = d.hit[l][n % d.length[l]]) if (!d.mute[l]) out[k++] = { d.note[l], v, at, STEP / 5 };
+  return k;
+}
+
+/* ── euclid.seq: rings of hits spread as evenly as can be, each with its own number of steps ── */
+struct Euclid {
+  uint8_t rings = 4, unused = 0;
+  uint8_t steps[LINES_MAX], hits[LINES_MAX], rotation[LINES_MAX], note[LINES_MAX], vel[LINES_MAX], duration[LINES_MAX], mute[LINES_MAX];
+  Euclid() {
+    static constexpr uint8_t S[8] = { 16, 12, 16, 7, 9, 13, 8, 11 }, H[8] = { 5, 7, 3, 2, 4, 5, 3, 2 }, V[4] = { 110, 84, 90, 76 },
+                             N[LINES_MAX] = { 48, 60, 67, 72, 55, 63, 70, 75, 51, 58, 65, 79, 43, 82, 53, 84 };
+    for (uint8_t i = 0; i < LINES_MAX; i++) { steps[i] = S[i & 7]; hits[i] = H[i & 7]; vel[i] = V[i & 3]; }
+    memcpy(note, N, sizeof note); memset(rotation, 0, sizeof rotation); memset(duration, 60, sizeof duration); memset(mute, 0, sizeof mute);
+  }
+};
+inline uint8_t play(const Euclid& d, uint32_t n, Hit* out) {
+  uint8_t k = 0;
+  for (uint8_t l = 0; l < d.rings; l++) {
+    const uint32_t s = d.steps[l], i = (n % s + s - d.rotation[l]) % s;
+    if (!d.mute[l] && i * d.hits[l] % s < d.hits[l]) out[k++] = { d.note[l], d.vel[l], 0, (uint16_t)(STEP * d.duration[l] / 100) };
+  }
+  return k;
+}
+
 /* ── markov.seq ── */
 struct Markov {
-  static constexpr const char* WORD = "markov.seq";
   uint8_t steps = 16, places = 8, duration = 60, seed = 0;
   uint8_t note[PLACES_MAX], vel[PLACES_MAX], stroke[PLACES_MAX];
   uint8_t force[STEPS_MAX], chance[STEPS_MAX];         // a step may force a place (1..places, 0: free), with a chance
   uint8_t link[PLACES_MAX][PLACES_MAX];                // the weight of each way
   Markov() {
-    for (uint8_t i = 0; i < PLACES_MAX; i++) note[i] = 48 + i; 
+    for (uint8_t i = 0; i < PLACES_MAX; i++) note[i] = 48 + i;
     memset(vel, 96, sizeof vel); memset(stroke, 0, sizeof stroke); memset(force, 0, sizeof force); memset(chance, 100, sizeof chance);
     memset(link, 0, sizeof link);
   }
@@ -144,57 +182,98 @@ inline Wrong values(Words l, uint8_t* to, uint8_t count, uint8_t lo, uint8_t hi)
   for (; l.next(w, n); k++) { if (k == count) return COUNT; const int v = number(w, n); if (v < lo || v > hi) bad = VALUE; else to[k] = v; }
   return k != count ? COUNT : bad;
 }
-/* The settings that say how many values the others have: read first. */
-inline bool sizes(Step& d, const char* w, size_t n, Words l, Wrong& e) {
-  if (!is(w, n, "steps")) return false;
-  e = values(l, &d.steps, 1, 1, STEPS_MAX); return true;
-}
-inline bool sizes(Markov& d, const char* w, size_t n, Words l, Wrong& e) {
-  if (is(w, n, "steps")) e = values(l, &d.steps, 1, 1, STEPS_MAX);
-  else if (is(w, n, "places")) e = values(l, &d.places, 1, 3, PLACES_MAX);
-  else return false;
-  return true;
-}
-inline Wrong setting(Step& d, const char* w, size_t n, Words l) {
-  if (is(w, n, "direction")) return values(l, &d.direction, 1, 0, 3);
-  if (is(w, n, "duration"))  return values(l, &d.duration, 1, 5, 100);
-  if (is(w, n, "seed"))      return values(l, &d.seed, 1, 0, 255);
-  if (is(w, n, "length"))    return values(l, d.length, 5, 1, STEPS_MAX);
-  if (is(w, n, "note"))      return values(l, d.note, d.steps, 0, 127);
-  if (is(w, n, "on"))        return values(l, d.on, d.steps, 0, 1);
-  if (is(w, n, "velocity"))  return values(l, d.vel, d.steps, 1, 127);
-  if (is(w, n, "chance"))    return values(l, d.chance, d.steps, 0, 100);
-  if (is(w, n, "repeat"))    return values(l, d.repeat, d.steps, 1, HITS_MAX);
-  return UNKNOWN;
-}
 /* `link 1>2:100 2>7:60`: from, to, weight. The ways it does not name are closed. */
-inline Wrong links(Markov& d, Words l) {
-  memset(d.link, 0, sizeof d.link); const char* w; size_t n;
+inline Wrong links(uint8_t* link, Words l) {
+  memset(link, 0, PLACES_MAX * PLACES_MAX); const char* w; size_t n;
   while (l.next(w, n)) {
     const char *a = (const char*)memchr(w, '>', n), *b = a ? (const char*)memchr(a, ':', w + n - a) : nullptr; if (!b) return LINK;
     const int from = number(w, a - w), to = number(a + 1, b - a - 1), v = number(b + 1, w + n - b - 1);
     if (from < 1 || from > PLACES_MAX || to < 1 || to > PLACES_MAX || v < 0 || v > 100) return LINK;
-    d.link[from - 1][to - 1] = v;
+    link[(from - 1) * PLACES_MAX + to - 1] = v;
   }
   return FINE;
 }
-inline Wrong setting(Markov& d, const char* w, size_t n, Words l) {
-  if (is(w, n, "duration")) return values(l, &d.duration, 1, 5, 200);
-  if (is(w, n, "seed"))     return values(l, &d.seed, 1, 0, 255);
-  if (is(w, n, "note"))     return values(l, d.note, d.places, 0, 127);
-  if (is(w, n, "velocity")) return values(l, d.vel, d.places, 1, 127);
-  if (is(w, n, "stroke"))   return values(l, d.stroke, d.places, 0, 4);
-  if (is(w, n, "force"))    return values(l, d.force, d.steps, 0, PLACES_MAX);
-  if (is(w, n, "chance"))   return values(l, d.chance, d.steps, 0, 100);
-  if (is(w, n, "link"))     return links(d, l);
-  return UNKNOWN;
+
+/* ── THE TABLE OF A KIND ── */
+enum How : uint8_t {
+  ONE,                                                 // one value: what s("name.setting") may turn
+  SIZE,                                                // one too, that says how many the others have: read first
+  FIVE, FIRST, SECOND_,                                // as many values as: five, the first byte, the second
+  EACH_STEP,                                           // as the first byte, and they repeat when there are more steps
+  ROWS,                                                // `line1` to `line16`: a row of EACH_STEP for each
+  LINKS
+};
+struct Setting { const char* word; uint16_t at; uint8_t lo, hi, how; };
+struct Kind {
+  const char*    word;
+  const Setting* form;
+  uint16_t       size;
+  uint8_t        settings, lengths;                    // `lengths`: how many rows have a `length`, 0 if none
+  uint16_t       length;                               // where they are
+  void    (*fresh)(void* d);
+  uint8_t (*play)(const void* d, uint32_t seed, uint32_t n, Walk& w, Hit* out);   // the hits of step `n`, HITS_MAX at most
+};
+#define NIDMI_AT(S, field) (uint16_t)offsetof(S, field)
+constexpr Setting STEP_FORM[] = {
+  { "steps", NIDMI_AT(Step, steps), 1, STEPS_MAX, SIZE }, { "direction", NIDMI_AT(Step, direction), 0, 3, ONE }, { "duration", NIDMI_AT(Step, duration), 5, 100, ONE },
+  { "seed", NIDMI_AT(Step, seed), 0, 255, ONE }, { "length", NIDMI_AT(Step, length), 1, STEPS_MAX, FIVE }, { "note", NIDMI_AT(Step, note), 0, 127, EACH_STEP },
+  { "on", NIDMI_AT(Step, on), 0, 1, EACH_STEP }, { "velocity", NIDMI_AT(Step, vel), 1, 127, EACH_STEP }, { "chance", NIDMI_AT(Step, chance), 0, 100, EACH_STEP },
+  { "repeat", NIDMI_AT(Step, repeat), 1, REPEAT_MAX, EACH_STEP } };
+constexpr Setting DRUM_FORM[] = {
+  { "steps", NIDMI_AT(Drum, steps), 1, STEPS_MAX, SIZE }, { "lines", NIDMI_AT(Drum, lines), 1, LINES_MAX, SIZE }, { "swing", NIDMI_AT(Drum, swing), 0, 60, ONE },
+  { "length", NIDMI_AT(Drum, length), 1, STEPS_MAX, SECOND_ }, { "mute", NIDMI_AT(Drum, mute), 0, 1, SECOND_ }, { "note", NIDMI_AT(Drum, note), 0, 127, SECOND_ },
+  { "line", NIDMI_AT(Drum, hit), 0, 127, ROWS } };
+constexpr Setting EUCLID_FORM[] = {
+  { "rings", NIDMI_AT(Euclid, rings), 1, LINES_MAX, SIZE }, { "steps", NIDMI_AT(Euclid, steps), 1, STEPS_MAX, FIRST }, { "hits", NIDMI_AT(Euclid, hits), 0, STEPS_MAX, FIRST },
+  { "rotation", NIDMI_AT(Euclid, rotation), 0, STEPS_MAX - 1, FIRST }, { "note", NIDMI_AT(Euclid, note), 0, 127, FIRST }, { "velocity", NIDMI_AT(Euclid, vel), 1, 127, FIRST },
+  { "duration", NIDMI_AT(Euclid, duration), 5, 200, FIRST }, { "mute", NIDMI_AT(Euclid, mute), 0, 1, FIRST } };
+constexpr Setting MARKOV_FORM[] = {
+  { "steps", NIDMI_AT(Markov, steps), 1, STEPS_MAX, SIZE }, { "places", NIDMI_AT(Markov, places), 3, PLACES_MAX, SIZE }, { "duration", NIDMI_AT(Markov, duration), 5, 200, ONE },
+  { "seed", NIDMI_AT(Markov, seed), 0, 255, ONE }, { "note", NIDMI_AT(Markov, note), 0, 127, SECOND_ }, { "velocity", NIDMI_AT(Markov, vel), 1, 127, SECOND_ },
+  { "stroke", NIDMI_AT(Markov, stroke), 0, 4, SECOND_ }, { "force", NIDMI_AT(Markov, force), 0, PLACES_MAX, EACH_STEP }, { "chance", NIDMI_AT(Markov, chance), 0, 100, EACH_STEP },
+  { "link", NIDMI_AT(Markov, link), 0, 100, LINKS } };
+constexpr uint32_t BUDGET = 256;                       // the steps a walk may take at once, to catch up
+template <class D> void begin(void* d) { new (d) D(); }
+constexpr Kind KINDS[] = {
+  { "step.seq", STEP_FORM, sizeof(Step), sizeof STEP_FORM / sizeof *STEP_FORM, 5, NIDMI_AT(Step, length), begin<Step>,
+    [](const void* d, uint32_t seed, uint32_t n, Walk&, Hit* out) { return play(*(const Step*)d, seed, n, out); } },
+  { "drum.seq", DRUM_FORM, sizeof(Drum), sizeof DRUM_FORM / sizeof *DRUM_FORM, LINES_MAX, NIDMI_AT(Drum, length), begin<Drum>,
+    [](const void* d, uint32_t, uint32_t n, Walk&, Hit* out) { return play(*(const Drum*)d, n, out); } },
+  { "euclid.seq", EUCLID_FORM, sizeof(Euclid), sizeof EUCLID_FORM / sizeof *EUCLID_FORM, 0, 0, begin<Euclid>,
+    [](const void* d, uint32_t, uint32_t n, Walk&, Hit* out) { return play(*(const Euclid*)d, n, out); } },
+  { "markov.seq", MARKOV_FORM, sizeof(Markov), sizeof MARKOV_FORM / sizeof *MARKOV_FORM, 0, 0, begin<Markov>,
+    [](const void* d, uint32_t seed, uint32_t n, Walk& w, Hit* out) {
+      const Markov& m = *(const Markov*)d; return reach(m, seed, w, n, BUDGET) ? play(m, walk(m, seed, w), out) : (uint8_t)0; } },
+};
+#undef NIDMI_AT
+constexpr size_t DATA_MAX = sizeof(Drum);
+static_assert(sizeof(Step) <= DATA_MAX && sizeof(Euclid) <= DATA_MAX && sizeof(Markov) <= DATA_MAX, "DATA_MAX is the largest");
+struct Data { uint8_t b[DATA_MAX]; };                  // the settings of any of them
+
+inline const Kind* kindOf(const char* w, size_t n) { for (const Kind& k : KINDS) if (is(w, n, k.word)) return &k; return nullptr; }
+inline uint8_t countOf(const Setting& f, const uint8_t* d) { return f.how <= SIZE ? 1 : f.how == FIVE ? 5 : f.how == SECOND_ ? d[1] : d[0]; }
+/* The setting of this word, and where its values are; null: it has none. */
+inline const Setting* settingOf(const Kind& k, const char* w, size_t n, size_t& at) {
+  for (uint8_t i = 0; i < k.settings; i++) {
+    const Setting& f = k.form[i]; at = f.at;
+    if (f.how != ROWS) { if (is(w, n, f.word)) return &f; continue; }
+    const size_t head = strlen(f.word); if (n <= head || memcmp(w, f.word, head) || w[head] == '0') continue;
+    const int row = number(w + head, n - head); if (row >= 1 && row <= LINES_MAX) { at += (row - 1) * STEPS_MAX; return &f; }
+  }
+  return nullptr;
 }
-inline void settle(Step& d) { for (uint8_t& l : d.length) if (l > d.steps) l = d.steps; }
-inline void settle(Markov&) {}
+inline uint32_t seedIn(const Kind& k, const uint8_t* d, const char* name, size_t len) {
+  size_t at; return seedOf(name, len, settingOf(k, "seed", 4, at) ? d[at] : 0);
+}
+/* What holds between the settings, once they are all read: a row is not longer than the pattern, a ring has no more hits than steps. */
+inline void settle(const Kind& k, uint8_t* d) {
+  for (uint8_t i = 0; i < k.lengths; i++) if (d[k.length + i] > d[0]) d[k.length + i] = d[0];
+  if (k.form == EUCLID_FORM) { Euclid& e = *(Euclid*)d; for (uint8_t i = 0; i < LINES_MAX; i++) { if (e.hits[i] > e.steps[i]) e.hits[i] = e.steps[i]; e.rotation[i] %= e.steps[i]; } }
+}
 
 /* `work` is where the text is read: the settings played, `d`, are only written once all of it is good. */
-template <class D> Error read(const char* text, size_t size, D& d, D& work) {
-  work = d; const char* const end = text + size;
+inline Error read(const Kind& k, const char* text, size_t size, Data& d, Data& work) {
+  memcpy(work.b, d.b, k.size); const char* const end = text + size;
   for (uint8_t pass = 0; pass < 2; pass++) {
     bool some = false; uint16_t line = 0;
     for (const char* p = text; p < end;) {
@@ -204,16 +283,17 @@ template <class D> Error read(const char* text, size_t size, D& d, D& work) {
       Words l { start, stop }; const char* w; size_t n; if (!l.next(w, n)) continue;
       if (const char* q = (const char*)memchr(w, '(', stop - w)) {      // what it is
         if (some) return { SECOND, line };
-        if (!is(w, q - w, D::WORD)) return { OTHER, line };
+        if (!is(w, q - w, k.word)) return { OTHER, line };
         some = false; continue;
       }
-      some = true; Wrong e = FINE; const bool size = sizes(work, w, n, l, e);
-      if (pass && !size) e = setting(work, w, n, l);
+      some = true; size_t at; const Setting* f = settingOf(k, w, n, at); Wrong e = FINE;
+      if (!f) { if (pass) e = UNKNOWN; }
+      else if (pass || f->how == SIZE) e = f->how == LINKS ? links(work.b + at, l) : values(l, work.b + at, countOf(*f, work.b), f->lo, f->hi);
       if (e) return { e, line };
     }
     if (!some) return { EMPTY, 0 };
   }
-  settle(work); d = work; return {};
+  settle(k, work.b); memcpy(d.b, work.b, k.size); return {};
 }
 /* The name a text gives, between the quotes; 0 if it gives none. */
 inline size_t nameOf(const char* text, size_t size, const char*& name) {
@@ -222,34 +302,23 @@ inline size_t nameOf(const char* text, size_t size, const char*& name) {
   name = a + 1; return b - name;
 }
 
-
 /* ── A SETTING TURNED WHILE IT PLAYS ── `s("melody.steps")` in a script. The settings of one value only. `keep` is called once, on the
  * settings read: past their number of steps the rows repeat themselves, so `steps` may grow, shrink and come back without losing a
  * value. A row that had every step keeps every step; a shorter one keeps its length. */
-struct Kept { uint8_t steps = 16, length[5] = { 16, 16, 16, 16, 16 }; };
-inline void again(uint8_t* row, uint8_t steps) { for (uint8_t i = steps; i < STEPS_MAX; i++) row[i] = row[i - steps]; }
-inline Kept keep(Step& d) {
-  Kept k; k.steps = d.steps; memcpy(k.length, d.length, sizeof k.length);
-  again(d.note, d.steps); again(d.on, d.steps); again(d.vel, d.steps); again(d.chance, d.steps); again(d.repeat, d.steps);
-  return k;
+struct Kept { uint8_t steps = 16, length[LINES_MAX]; };
+inline Kept keep(const Kind& k, uint8_t* d) {
+  Kept was; was.steps = d[0]; memcpy(was.length, d + k.length, k.lengths);
+  for (uint8_t i = 0; i < k.settings; i++) {
+    const Setting& f = k.form[i];
+    for (uint8_t r = 0; r < (f.how == ROWS ? LINES_MAX : f.how == EACH_STEP); r++) { uint8_t* row = d + f.at + r * STEPS_MAX; for (uint8_t j = d[0]; j < STEPS_MAX; j++) row[j] = row[j - d[0]]; }
+  }
+  return was;
 }
-inline Kept keep(Markov& d) { Kept k; k.steps = d.steps; again(d.force, d.steps); again(d.chance, d.steps); return k; }
-inline uint8_t within(int32_t v, uint8_t lo, uint8_t hi) { return v < lo ? lo : v > hi ? hi : v; }
 /* False: it has no such setting. A value out of its range takes the nearest. */
-inline bool turn(Step& d, const Kept& k, const char* w, size_t n, int32_t v) {
-  if (is(w, n, "steps")) { d.steps = within(v, 1, STEPS_MAX); for (uint8_t i = 0; i < 5; i++) d.length[i] = k.length[i] == k.steps || k.length[i] > d.steps ? d.steps : k.length[i]; }
-  else if (is(w, n, "direction")) d.direction = within(v, 0, 3);
-  else if (is(w, n, "duration"))  d.duration = within(v, 5, 100);
-  else if (is(w, n, "seed"))      d.seed = within(v, 0, 255);
-  else return false;
-  return true;
-}
-inline bool turn(Markov& d, const Kept&, const char* w, size_t n, int32_t v) {
-  if (is(w, n, "steps"))         d.steps = within(v, 1, STEPS_MAX);
-  else if (is(w, n, "places"))   d.places = within(v, 3, PLACES_MAX);
-  else if (is(w, n, "duration")) d.duration = within(v, 5, 200);
-  else if (is(w, n, "seed"))     d.seed = within(v, 0, 255);
-  else return false;
+inline bool turn(const Kind& k, uint8_t* d, const Kept& was, const char* w, size_t n, int32_t v) {
+  size_t at; const Setting* f = settingOf(k, w, n, at); if (!f || f->how > SIZE) return false;
+  d[at] = v < f->lo ? f->lo : v > f->hi ? f->hi : v;
+  if (!at) for (uint8_t i = 0; i < k.lengths; i++) d[k.length + i] = was.length[i] == was.steps || was.length[i] > d[0] ? d[0] : was.length[i];
   return true;
 }
 

@@ -46,11 +46,14 @@ FORME_REGISTRE = re.compile(r'static constexpr int (CAPACITY|NAME_LENGTH)\s*=\s*
 # controle croise en fin de fichier est la pour la rendre visible.
 FORME_VERBE = re.compile(r'verbe\(seg,\s*"([^"]+)"')
 FORME_EGAL  = re.compile(r'seg\s*==\s*"([^"]+?)(?:\(\))?"')
+# The sequencers are a table of SequencerCore.h, Sequencer::KINDS: { "step.seq", ... }.
+SEQUENCERS  = re.compile(r'\{\s*"([a-z]+\.seq)"')
 
 def noms_du_moteur(source):
     noms = set()
     for m in FORME_VERBE.finditer(source): noms.add(m.group(1))
     for m in FORME_EGAL.finditer(source):  noms.add(m.group(1))
+    noms.update(SEQUENCERS.findall((MOTEUR.parent / "SequencerCore.h").read_text(encoding="utf-8")))
     return sorted(noms)
 
 # LES FONCTIONS DE LA CARTE (MESURES §155). s("sys.<nom>") commande la carte,

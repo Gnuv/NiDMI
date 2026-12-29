@@ -1,6 +1,6 @@
 #pragma once
 /* THE SEQUENCERS A SCRIPT NAMES, WHILE THEY PLAY (PROPOSITION_SEQUENCEURS.md of the app repository): step.seq("name"),
- * markov.seq("name"). What a step plays is SequencerCore.h; here is what a run of the script needs around it. A PART OF
+ * drum.seq("name")... — the kinds of SequencerCore.h. What a step plays is there; here is what a run of the script needs around it. A PART OF
  * MappingEngine.cpp, included once, in the middle of its unnamed namespace: everything below runs under the scripts' lock.
  *
  * - ONE HIT RECEIVED IS ONE STEP. Behind clock() and grid() the step is CALCULATED (Evenement::step), so two cards play the same one;
@@ -8,6 +8,7 @@
  * - THE REST OF THE LINE RUNS ONCE PER NOTE. What it played is remembered, and closed as it was opened: a transposition moved
  *   meanwhile leaves nothing held. Only a line with a del() is run again for the end.
  * - EACH HAS ITS OWN 32 PLACES for the notes that wait, not the 16 the whole card shares. Full: the note is skipped and said.
+ * - A TURN TAKES 16 MESSAGES, and a step may play 16 notes and close as many: what has no room left waits for the next turn.
  * - A LINE IS PREPARED WHEN IT CAN BE (MESURES §530): a clock of fixed values, one sequencer, `+ - *` by fixed values, note.out(n).
  *   Its text is not read again at each step: 360 to 610 µs a note, against 6. */
 
@@ -30,13 +31,13 @@ struct Prepared {
 struct Sequence {
     char     name[NAME_BYTES + 1] = {0};
     char     origin[12] = {0};                               // who runs it, for a print() after it
-    bool     markov = false, deferring = false, told = false;
+    bool     deferring = false, told = false;
     uint8_t  pipe = 0, seg = 0, channel = 1;
     Prepared line;
-    Sequencer::Step   s;
-    Sequencer::Markov m;
-    Sequencer::Kept   kept;
-    Sequencer::Walk   walk;
+    const Sequencer::Kind* kind = nullptr;
+    Sequencer::Data  d;
+    Sequencer::Kept  kept;
+    Sequencer::Walk  walk;
     uint32_t seed = 0, count = 0, last = 0;
     float    gap = 125;                                      // ms between its last two hits
     bool     hit = false;
@@ -74,21 +75,25 @@ template <class T> T* psramNew() { void* p = psramOr(sizeof(T)); return p ? new 
 
 /* ── the settings ── */
 void settled(Sequence& q) {
-    q.kept = q.markov ? Sequencer::keep(q.m) : Sequencer::keep(q.s);
-    q.seed = Sequencer::seedOf(q.name, strlen(q.name), q.markov ? q.m.seed : q.s.seed);
+    q.kept = Sequencer::keep(*q.kind, q.d.b);
+    q.seed = Sequencer::seedIn(*q.kind, q.d.b, q.name, strlen(q.name));
 }
 void loadSettings(const Rack& r, Sequence& q) {
-    q.s = Sequencer::Step(); q.m = Sequencer::Markov();
+    static Sequencer::Data* work = nullptr;                  // a kilobyte: not on the stack of whoever arrives on a cue
+    q.kind->fresh(q.d.b);
     size_t size = 0;
-    const char* t = !r.texts ? nullptr
-                  : Sequencer::section(r.texts, strlen(r.texts), q.markov ? Sequencer::Markov::WORD : Sequencer::Step::WORD, q.name, strlen(q.name), size);
-    if (t) {
-        Sequencer::Error e;
-        if (q.markov) { Sequencer::Markov work; e = Sequencer::read(t, size, q.m, work); }
-        else          { Sequencer::Step work;   e = Sequencer::read(t, size, q.s, work); }
+    const char* t = r.texts ? Sequencer::section(r.texts, strlen(r.texts), q.kind->word, q.name, strlen(q.name), size) : nullptr;
+    if (t && (work || (work = psramNew<Sequencer::Data>()))) {
+        const Sequencer::Error e = Sequencer::read(*q.kind, t, size, q.d, *work);
         if (e.what && e.what != Sequencer::EMPTY) Serial.printf("[nms] reglages de « %s » refuses, ligne %u\n", q.name, (unsigned)e.line);
     }
     settled(q);
+}
+
+/* The sequencer this segment names, `a` what is between its parentheses; null: it is something else. */
+const Sequencer::Kind* kindIn(const String& seg, String& a) {
+    for (const Sequencer::Kind& k : Sequencer::KINDS) if (verbe(seg, k.word, a)) return &k;
+    return nullptr;
 }
 
 /* The line of a sequencer, prepared: `pipe` whole, the sequencer its first segment. Else left at Prepared::No. */
@@ -138,8 +143,7 @@ void lookAt(Rack& r, const char* script, uint32_t hash) {
         for (int si = 0; src.length() && at != -1 && si < 255; si++) {
             const int to = prochainSep(pipe, at + 1, ':');
             String seg = pipe.substring(at + 1, to == -1 ? pipe.length() : to), a; seg.trim();
-            const bool markov = verbe(seg, Sequencer::Markov::WORD, a);
-            if (markov || verbe(seg, Sequencer::Step::WORD, a)) {
+            if (const Sequencer::Kind* kind = kindIn(seg, a)) {
                 a.trim();
                 const int len = (int)a.length() - 2;
                 Sequence* q = nullptr;
@@ -149,7 +153,7 @@ void lookAt(Rack& r, const char* script, uint32_t hash) {
                 else if (!(q = psramNew<Sequence>())) Serial.printf("[nms] %s : plus de memoire\n", seg.c_str());
                 if (q) {
                     memcpy(q->name, a.c_str() + 1, len);
-                    q->markov = markov; q->pipe = (uint8_t)pi; q->seg = (uint8_t)si;
+                    q->kind = kind; q->pipe = (uint8_t)pi; q->seg = (uint8_t)si;
                     q->deferring = to != -1 && pipe.indexOf("del(", to) != -1;
                     if (hash && si == 0) q->line = prepare(pipe);
                     loadSettings(r, *q);
@@ -249,6 +253,9 @@ void open(const Rack& r, Sequence& q, const Waiting& w, uint32_t now, Sortie* ou
     }
 }
 
+/* Room for one more note of `q` in what this turn says: itself and the end of the one it replaces, more for a line that may play a chord. */
+bool roomy(const Sequence& q, int max, int n) { return !n || n + (q.line.source ? 2 : 8) <= max; }
+
 /* A HIT: one step. The first note of a step sounds at once behind a clock. Behind a note, a button, a controller it sounds at the
  * next turn, within the millisecond: its beginning leaves by the way its end will take, not through the links that follow. */
 void playStep(const Rack& r, Sequence& q, const Evt& e, uint32_t now, Sortie* out, int max, int& n) {
@@ -261,9 +268,7 @@ void playStep(const Rack& r, Sequence& q, const Evt& e, uint32_t now, Sortie* ou
     q.last = now; q.hit = true;
     const uint32_t step = e.stepGiven ? e.step : q.count++;
     Sequencer::Hit hits[Sequencer::HITS_MAX];
-    uint8_t k = 0;
-    if (!q.markov) k = Sequencer::play(q.s, q.seed, step, hits);
-    else if (Sequencer::reach(q.m, q.seed, q.walk, step, 256)) k = Sequencer::play(q.m, Sequencer::walk(q.m, q.seed, q.walk), hits);
+    const uint8_t k = q.kind->play(q.d.b, q.seed, step, q.walk, hits);
     memcpy(q.origin, e.origine, sizeof q.origin);
 #ifndef NMS_BANC_HOTE
     /* Lit on its faceplate, when a page shows it: which link (« map:2 »), which of its sequencers, where. */
@@ -274,7 +279,7 @@ void playStep(const Rack& r, Sequence& q, const Evt& e, uint32_t now, Sortie* ou
         w.kind = Waiting::Open; w.note = hits[i].note; w.vel = hits[i].vel; w.channel = e.canal ? e.canal : 1; w.tag = g_tag;
         w.length = (uint32_t)(hits[i].len * ms / Sequencer::STEP + 0.5f); if (!w.length) w.length = 1;
         w.due = now + (uint32_t)(hits[i].at * ms / Sequencer::STEP + 0.5f);
-        if (e.type == Evt::Tick && !hits[i].at) { open(r, q, w, now, out, max, n); continue; }
+        if (e.type == Evt::Tick && !hits[i].at && roomy(q, max, n)) { open(r, q, w, now, out, max, n); continue; }
         if (Waiting* p = room(q)) *p = w; else skipped(q);
     }
     look(q);
@@ -300,9 +305,9 @@ bool turnSetting(const Contexte* c, const String& name, float value) {
         if ((int)strlen(q.name) != dot || memcmp(q.name, name.c_str(), dot)) continue;
         const char* w = name.c_str() + dot + 1;
         const int32_t v = (int32_t)arrondi(value);
-        const bool known = q.markov ? Sequencer::turn(q.m, q.kept, w, strlen(w), v) : Sequencer::turn(q.s, q.kept, w, strlen(w), v);
+        const bool known = Sequencer::turn(*q.kind, q.d.b, q.kept, w, strlen(w), v);
         if (!known && !q.told) { q.told = true; Serial.printf("[nms] « %s » n'a pas de reglage « %s »\n", q.name, w); }
-        q.seed = Sequencer::seedOf(q.name, strlen(q.name), q.markov ? q.m.seed : q.s.seed);
+        q.seed = Sequencer::seedIn(*q.kind, q.d.b, q.name, strlen(q.name));
         mine = true;
     }
     return mine;
@@ -314,7 +319,7 @@ void turnSequencers(uint32_t now, bool horsLigne, Sortie* out, int max, int& n) 
         if (r->horsLigne != horsLigne) continue;
         for (int i = 0; i < r->n; i++) {
             Sequence& q = *r->seq[i];
-            while (q.waiting && (int32_t)(now - q.due) >= 0 && n < max) {
+            while (q.waiting && (int32_t)(now - q.due) >= 0 && roomy(q, max, n)) {
                 Waiting* w = nullptr;
                 for (Waiting& o : q.place)
                     if (o.kind && (int32_t)(now - o.due) >= 0 && (!w || (int32_t)(o.due - w->due) < 0 || (o.due == w->due && w->kind == Waiting::Open && o.kind != Waiting::Open))) w = &o;

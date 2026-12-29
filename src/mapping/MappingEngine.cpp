@@ -1208,9 +1208,9 @@ bool evaluerSegment(const String& seg, float& courant, Evt& e,
         courant = valeurArg(a.substring(from, to == -1 ? a.length() : to));
         return true;
     }
-    /* step.seq("name"), markov.seq("name") — a hit is a step, and the rest of the line has already run, once per note: the
+    /* step.seq("name"), drum.seq("name")... — a hit is a step, and the rest of the line has already run, once per note: the
      * line stops here (ScriptSequencers.h). */
-    if (verbe(seg, "step.seq", a) || verbe(seg, "markov.seq", a)) { sequence(ctx, e, sorties, max, n); return false; }
+    if (seg.indexOf(".seq(") > 0 && kindIn(seg, a)) { sequence(ctx, e, sorties, max, n); return false; }
     if (seg == "rand()") { courant = (float)rand() / (float)RAND_MAX; return true; }
     if (verbe(seg, "rand", a)) {
         String m[2];
@@ -2002,7 +2002,7 @@ void MappingEngine::forgetSequencers(const Etat* etats) {
 bool MappingEngine::changeSequencers(const std::function<const Etat*()>& where, const char* texts, String& why) {
     static const char* const WRONG[] = { "", "reglage inconnu", "nombre de valeurs", "valeur hors limites", "lien illisible",
                                          "un autre sequenceur", "deux sequenceurs dans un texte", "aucun reglage" };
-    struct Fresh { Sequencer::Text t; bool markov, empty; Sequencer::Step s; Sequencer::Markov m; };
+    struct Fresh { Sequencer::Text t; const Sequencer::Kind* kind; bool empty; Sequencer::Data d; };
     struct Aside {                                            // read before the lock: it only holds the swap
         Fresh* f = nullptr; char *merged = nullptr, *old = nullptr;
         ~Aside() { free(f); free(merged); free(old); }
@@ -2014,11 +2014,11 @@ bool MappingEngine::changeSequencers(const std::function<const Etat*()>& where, 
     for (const char* p = texts; Sequencer::next(p, texts + size, t); n++) {
         if (n == SEQUENCERS_MAX) { why = "trop de sequenceurs"; return false; }
         Fresh& f = *new (&a.f[n]) Fresh();
-        f.t = t; f.markov = Sequencer::is(t.word, t.words, Sequencer::Markov::WORD);
-        if (!f.markov && !Sequencer::is(t.word, t.words, Sequencer::Step::WORD)) { why = "sequenceur inconnu de cette carte"; return false; }
+        f.t = t;
+        if (!(f.kind = Sequencer::kindOf(t.word, t.words))) { why = "sequenceur inconnu de cette carte"; return false; }
         if (!t.len) { why = "un nom entre guillemets est attendu"; return false; }
-        Fresh& work = *new (&a.f[SEQUENCERS_MAX]) Fresh();
-        const Sequencer::Error e = f.markov ? Sequencer::read(t.from, t.size, f.m, work.m) : Sequencer::read(t.from, t.size, f.s, work.s);
+        f.kind->fresh(f.d.b);
+        const Sequencer::Error e = Sequencer::read(*f.kind, t.from, t.size, f.d, a.f[SEQUENCERS_MAX].d);
         f.empty = e.what == Sequencer::EMPTY;
         if (e.what && !f.empty) { why = "ligne " + String((unsigned)e.line) + " : " + WRONG[e.what]; return false; }
     }
@@ -2050,8 +2050,8 @@ bool MappingEngine::changeSequencers(const std::function<const Etat*()>& where, 
     for (int i = 0; i < n; i++)
         for (int k = 0; k < r->n; k++) {
             Sequence& q = *r->seq[k]; const Fresh& f = a.f[i];
-            if (q.markov != f.markov || strlen(q.name) != f.t.len || memcmp(q.name, f.t.name, f.t.len)) continue;
-            if (q.markov) q.m = f.m; else q.s = f.s;          // it plays on, from the same step
+            if (q.kind != f.kind || strlen(q.name) != f.t.len || memcmp(q.name, f.t.name, f.t.len)) continue;
+            q.d = f.d;                                        // it plays on, from the same step
             settled(q);
         }
     return true;
